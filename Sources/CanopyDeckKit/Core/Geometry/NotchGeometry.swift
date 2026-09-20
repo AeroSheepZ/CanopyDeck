@@ -56,9 +56,27 @@ public struct NotchGeometry: Equatable, Sendable, Identifiable {
     }
     
     /// 紧凑态胶囊有效宽度（全仓库唯一来源：渲染与 Hit-Test 均以此为唯一事实）
-    /// 刘海屏取物理刘海宽与最小紧凑宽之大者；平直外接屏折叠常态严格归零
+    /// 刘海屏：物理刘海宽度 + 左右两侧耳翼延伸；平直外接屏：折叠常态严格归零
     public var compactIslandWidth: CGFloat {
-        return hasPhysicalNotch ? max(physicalNotchRect.width, FluidTheme.Dimension.COMPACT_MIN_WIDTH) : 0.0
+        guard hasPhysicalNotch else { return 0.0 }
+        let totalSpan = physicalNotchRect.width + (FluidTheme.Dimension.EAR_WING_SPAN * 2.0)
+        return max(totalSpan, FluidTheme.Dimension.COMPACT_MIN_WIDTH)
+    }
+    
+    /// 展开态内容呈现的顶部安全内边距（确保文字、按钮与交互内容 100% 位于物理刘海下方安全区域）
+    /// 刘海屏：状态栏硬件刘海高度 + 呼吸边距；外接平直屏：顶边缘舒适间距
+    public var contentSafeTopInset: CGFloat {
+        if hasPhysicalNotch {
+            return statusBarHeight + FluidTheme.Dimension.NOTCH_CONTENT_SPACING
+        } else {
+            return FluidTheme.Dimension.FLAT_CONTENT_TOP_PADDING
+        }
+    }
+    
+    /// 刘海屏紧凑态单侧耳翼宽度
+    public var singleEarWingWidth: CGFloat {
+        guard hasPhysicalNotch else { return 0.0 }
+        return (compactIslandWidth - physicalNotchRect.width) / 2.0
     }
     
     /// 判断全局光标位置是否落在当前屏幕的顶边缘唤醒热区内

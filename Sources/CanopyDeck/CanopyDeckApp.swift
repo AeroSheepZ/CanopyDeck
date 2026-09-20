@@ -2,21 +2,18 @@ import SwiftUI
 import AppKit
 import CanopyDeckKit
 
+/// 应用生命周期代理与常驻托盘管理（纯原生 AppKit 入口，彻底消除独立原生窗口）
 @main
-struct CanopyDeckApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
-    
-    var body: some Scene {
-        Settings {
-            EmptyView()
-        }
-    }
-}
-
-/// 应用生命周期代理与常驻托盘管理
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
+    
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        _ = NSApplicationMain(CommandLine.argc, CommandLine.unsafeArgv)
+    }
     
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 设置为主应用，不显示在 Dock 栏上（纯背景/托盘工具）

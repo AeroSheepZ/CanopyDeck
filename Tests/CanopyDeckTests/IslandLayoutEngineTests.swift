@@ -43,7 +43,8 @@ struct IslandLayoutEngineTests {
             state: .compact,
             expandedSize: expandedSize
         )
-        #expect(layout.capsuleWidth == 160)
+        let expectedWidth = 160 + (FluidTheme.Dimension.EAR_WING_SPAN * 2.0)
+        #expect(layout.capsuleWidth == expectedWidth)
         #expect(layout.capsuleHeight == 32)
         #expect(layout.bottomCornerRadius == FluidTheme.CornerRadius.COMPACT_BOTTOM)
         #expect(layout.isVisible == true)

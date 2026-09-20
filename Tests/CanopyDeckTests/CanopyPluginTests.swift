@@ -35,7 +35,7 @@ struct CanopyPluginTests {
     func testBuiltinDemoPluginLifecycle() {
         let plugin = BuiltinDemoPlugin.shared
         
-        #expect(plugin.manifest.id == "com.canopydeck.demo")
+        #expect(plugin.manifest.id == "com.canopydeck.core")
         #expect(plugin.preferredExpandedSize.width > 0)
         #expect(plugin.preferredExpandedSize.height > 0)
         

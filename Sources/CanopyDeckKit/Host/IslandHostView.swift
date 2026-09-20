@@ -49,7 +49,7 @@ struct IslandHostView: View {
                 ZStack(alignment: .top) {
                     if isExpanded {
                         VStack(spacing: 0) {
-                            // 顶部快捷导航栏（设置态显示返回，插件态右上角显示齿轮入口）
+                            // 顶部快捷导航栏（根据屏幕类型自适应避让物理刘海）
                             HStack {
                                 if isSettingsMode {
                                     Button(action: {
@@ -87,9 +87,9 @@ struct IslandHostView: View {
                                 }
                             }
                             .padding(.horizontal, 14)
-                            .padding(.top, 6)
+                            .padding(.top, geometry.contentSafeTopInset)
                             
-                            // 页面主内容
+                            // 页面主内容（在物理刘海下方安全区完整呈现）
                             if isSettingsMode {
                                 if let provider = IslandWindowCoordinator.shared.settingsViewProvider {
                                     provider()
@@ -106,16 +106,16 @@ struct IslandHostView: View {
                         }
                         .frame(width: layout.capsuleWidth, height: layout.capsuleHeight)
                     } else if geometry.hasPhysicalNotch {
-                        // 紧凑态耳翼（仅在物理刘海屏呈现）
-                        HStack {
+                        // 紧凑态耳翼（精准布局于物理刘海左右两侧安全耳带中）
+                        HStack(spacing: 0) {
                             if let leading = plugin.compactLeadingView() {
                                 leading
-                                    .padding(.leading, 8)
+                                    .frame(width: geometry.singleEarWingWidth)
                             }
                             Spacer()
                             if let trailing = plugin.compactTrailingView() {
                                 trailing
-                                    .padding(.trailing, 8)
+                                    .frame(width: geometry.singleEarWingWidth)
                             }
                         }
                         .frame(width: layout.capsuleWidth, height: layout.capsuleHeight)

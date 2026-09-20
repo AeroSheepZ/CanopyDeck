@@ -58,10 +58,19 @@ public final class ScreenManager {
         
         var notchRect: CGRect = .zero
         if hasNotch {
-            // 系统安全区仅提供顶内边距，刘海物理宽度无公开 API，采用硬件实测估算值
-            let estimatedNotchWidth = NotchGeometry.ESTIMATED_PHYSICAL_NOTCH_WIDTH
-            let notchX = (screenFrame.width - estimatedNotchWidth) / 2.0
-            notchRect = CGRect(x: notchX, y: 0, width: estimatedNotchWidth, height: statusBarHeight)
+            // 优先通过 Apple 官方公开 API 实测像素级硬件物理刘海矩形
+            if let leftArea = screen.auxiliaryTopLeftArea,
+               let rightArea = screen.auxiliaryTopRightArea {
+                let notchWidth = rightArea.minX - leftArea.maxX
+                let notchX = leftArea.maxX - screenFrame.minX
+                let notchHeight = leftArea.height
+                notchRect = CGRect(x: notchX, y: 0, width: notchWidth, height: notchHeight)
+            } else {
+                // 辅助区域未就绪时安全回落至实测估算值
+                let estimatedNotchWidth = NotchGeometry.ESTIMATED_PHYSICAL_NOTCH_WIDTH
+                let notchX = (screenFrame.width - estimatedNotchWidth) / 2.0
+                notchRect = CGRect(x: notchX, y: 0, width: estimatedNotchWidth, height: statusBarHeight)
+            }
         }
         
         return NotchGeometry(

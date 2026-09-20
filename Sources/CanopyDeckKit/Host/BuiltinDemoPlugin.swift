@@ -1,30 +1,77 @@
 import SwiftUI
+import AppKit
 
-/// 地基验证用内置 Demo 插件
+/// CanopyDeck 琥珀色官方品牌 Logo 视图
+public struct CanopyLogoView: View {
+    let size: CGFloat
+    let cornerRadius: CGFloat
+    
+    public init(size: CGFloat = 24, cornerRadius: CGFloat = 6) {
+        self.size = size
+        self.cornerRadius = cornerRadius
+    }
+    
+    public var body: some View {
+        if let image = Self.loadedImage {
+            Image(nsImage: image)
+                .resizable()
+                .aspectRatio(contentMode: .fill)
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .stroke(Color.white.opacity(0.18), lineWidth: 0.5)
+                )
+                .shadow(color: Color(red: 0.9, green: 0.6, blue: 0.1).opacity(0.25), radius: 3, x: 0, y: 1)
+        } else {
+            ZStack {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(LinearGradient(
+                        colors: [Color(red: 0.95, green: 0.65, blue: 0.18), Color(red: 0.75, green: 0.45, blue: 0.1)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ))
+                Image(systemName: "sparkles")
+                    .font(.system(size: size * 0.48, weight: .bold))
+                    .foregroundColor(.black.opacity(0.85))
+            }
+            .frame(width: size, height: size)
+        }
+    }
+    
+    private static let loadedImage: NSImage? = {
+        if let url = Bundle.module.url(forResource: "AppLogo", withExtension: "jpg"),
+           let img = NSImage(contentsOf: url) {
+            return img
+        }
+        return nil
+    }()
+}
+
+/// CanopyDeck 核心内置宿主插件（Apple 原生流体质感）
 @MainActor
 public final class BuiltinDemoPlugin: CanopyPlugin {
     public static let shared = BuiltinDemoPlugin()
     
     public let manifest = PluginManifest(
-        id: "com.canopydeck.demo",
+        id: "com.canopydeck.core",
         name: "Canopy Deck",
         description: "灵动甲板核心宿主",
         iconSystemName: "sparkles",
         priority: .contextualMedia
     )
     
-    /// 展开态期望尺寸（按 Demo 插件内容实测适配）
-    private static let PREFERRED_EXPANDED_SIZE = CGSize(width: 360, height: 108)
-    
     public var preferredExpandedSize: CGSize {
-        return Self.PREFERRED_EXPANDED_SIZE
+        return CGSize(
+            width: FluidTheme.Dimension.DEFAULT_EXTENDED_WIDTH,
+            height: FluidTheme.Dimension.DEFAULT_EXTENDED_HEIGHT
+        )
     }
     
     public func compactLeadingView() -> AnyView? {
         AnyView(
-            Image(systemName: "sparkles")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundColor(.yellow)
+            CanopyLogoView(size: 16, cornerRadius: 4)
+                .padding(.horizontal, 4)
         )
     }
     
@@ -32,51 +79,94 @@ public final class BuiltinDemoPlugin: CanopyPlugin {
         AnyView(
             HStack(spacing: 3) {
                 Circle()
-                    .fill(Color.green)
+                    .fill(Color(red: 0.2, green: 0.85, blue: 0.4))
                     .frame(width: 5, height: 5)
-                Text("Ready")
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.8))
+                Text("Deck")
+                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.85))
             }
+            .padding(.horizontal, 4)
         )
     }
     
     public func expandedView() -> AnyView {
         AnyView(
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Image(systemName: "sparkles")
-                        .foregroundColor(.yellow)
-                    Text("CanopyDeck Foundation")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.white)
+                // 顶部品牌与实况标识
+                HStack(spacing: 8) {
+                    CanopyLogoView(size: 26, cornerRadius: 6)
+                    
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("CanopyDeck")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(.white)
+                        Text("灵动甲板 · 常驻就绪")
+                            .font(.system(size: 10))
+                            .foregroundColor(.white.opacity(0.55))
+                    }
+                    
                     Spacer()
-                    Text("120Hz Native")
-                        .font(.system(size: 10, weight: .bold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.white.opacity(0.12))
-                        .cornerRadius(4)
-                        .foregroundColor(.white.opacity(0.9))
+                    
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(Color(red: 0.2, green: 0.85, blue: 0.4))
+                            .frame(width: 5, height: 5)
+                        Text("活跃")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(.white.opacity(0.85))
+                    }
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Color.white.opacity(0.08))
+                    .clipShape(Capsule())
                 }
                 
                 Divider()
-                    .background(Color.white.opacity(0.15))
+                    .background(Color.white.opacity(0.12))
                 
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("屏幕之上的模块化灵动甲板")
-                            .font(.system(size: 11))
-                            .foregroundColor(.white.opacity(0.85))
-                        Text("纯原生 Swift 驱动 · 零 CGS 黑魔法 · 硬件穿透")
-                            .font(.system(size: 10))
-                            .foregroundColor(.white.opacity(0.5))
+                // 状态卡片网格
+                HStack(spacing: 8) {
+                    // 屏幕形态卡片
+                    HStack(spacing: 6) {
+                        Image(systemName: "display")
+                            .font(.system(size: 12))
+                            .foregroundColor(Color(red: 0.95, green: 0.65, blue: 0.2))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("显示拓扑")
+                                .font(.system(size: 9))
+                                .foregroundColor(.white.opacity(0.45))
+                            Text("硬件物理适配")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(.white.opacity(0.9))
+                        }
                     }
-                    Spacer()
+                    .padding(7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.white.opacity(0.06))
+                    .cornerRadius(7)
+                    
+                    // 触控交互卡片
+                    HStack(spacing: 6) {
+                        Image(systemName: "waveform.path.ecg")
+                            .font(.system(size: 12))
+                            .foregroundColor(Color(red: 0.4, green: 0.8, blue: 1.0))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("流体形变")
+                                .font(.system(size: 9))
+                                .foregroundColor(.white.opacity(0.45))
+                            Text("Apple 物理弹簧")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(.white.opacity(0.9))
+                        }
+                    }
+                    .padding(7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.white.opacity(0.06))
+                    .cornerRadius(7)
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.bottom, 12)
         )
     }
     

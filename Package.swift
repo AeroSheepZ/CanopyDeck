@@ -21,12 +21,14 @@ let package = Package(
         .target(
             name: "CanopyDeckKit",
             dependencies: [],
-            path: "Sources/CanopyDeckKit"
+            path: "Sources/CanopyDeckKit",
+            resources: [.process("Resources")]
         ),
         .executableTarget(
             name: "CanopyDeck",
             dependencies: ["CanopyDeckKit"],
-            path: "Sources/CanopyDeck"
+            path: "Sources/CanopyDeck",
+            resources: [.process("Resources")]
         ),
         .testTarget(
             name: "CanopyDeckTests",

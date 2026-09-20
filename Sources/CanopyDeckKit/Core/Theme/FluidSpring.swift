@@ -7,7 +7,7 @@ public enum FluidTheme {
         /// 默认紧凑态高度（无刘海屏幕回退）
         public static let DEFAULT_STATUS_BAR_HEIGHT: CGFloat = 24.0
         /// 展开态默认高度（可由插件自适应扩展）
-        public static let DEFAULT_EXTENDED_HEIGHT: CGFloat = 110.0
+        public static let DEFAULT_EXTENDED_HEIGHT: CGFloat = 136.0
         /// 紧凑态默认最小宽度
         public static let COMPACT_MIN_WIDTH: CGFloat = 160.0
         /// 展开态默认宽度
@@ -15,11 +15,17 @@ public enum FluidTheme {
         /// 展开态设置面板宽度
         public static let SETTINGS_EXPANDED_WIDTH: CGFloat = 420.0
         /// 展开态设置面板高度
-        public static let SETTINGS_EXPANDED_HEIGHT: CGFloat = 360.0
+        public static let SETTINGS_EXPANDED_HEIGHT: CGFloat = 380.0
+        /// 物理刘海硬件下方的呼吸间距（内容安全避让）
+        public static let NOTCH_CONTENT_SPACING: CGFloat = 8.0
+        /// 外接平直屏吸顶展开卡片顶部安全边距
+        public static let FLAT_CONTENT_TOP_PADDING: CGFloat = 10.0
+        /// 紧凑态在物理刘海两翼延伸的单侧耳翼跨度
+        public static let EAR_WING_SPAN: CGFloat = 26.0
         /// 常驻吸顶视口最大宽度（充裕容纳展开态卡片与设置面板）
         public static let MAX_VIEWPORT_WIDTH: CGFloat = 640.0
         /// 常驻吸顶视口固定高度（充裕容纳展开态卡片与设置面板）
-        public static let VIEWPORT_HEIGHT: CGFloat = 400.0
+        public static let VIEWPORT_HEIGHT: CGFloat = 440.0
     }
     
     /// 圆角度量

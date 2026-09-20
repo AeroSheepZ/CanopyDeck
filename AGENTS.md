@@ -203,7 +203,7 @@ bash scripts/build_app.sh
 - 自动完成以下流水线：
   1. 编译 Release 二进制文件；
   2. 组装标准 `.app` Bundle 目录结构与 `Info.plist`（配置 `LSUIElement = true`）；
-  3. 执行本地 Ad-hoc 代码签名（`codesign --force --deep --sign -`）；
+  3. 优先执行本地持久证书代码签名（`CanopyDeck Development`，确保 TCC 权限永久记忆），未命中时安全回落 Ad-hoc 签名；
   4. 生成产物：`build/CanopyDeck.app`。
 
 ### 4.4 运行验证

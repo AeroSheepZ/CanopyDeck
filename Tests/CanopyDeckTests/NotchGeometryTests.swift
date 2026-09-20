@@ -27,11 +27,16 @@ struct NotchGeometryTests {
         #expect(geometry.screenCenterX == 756.0)
         
         let compactBounds = geometry.defaultCompactBounds
-        let expectedX: CGFloat = (1512.0 - 204.0) / 2.0
+        let expectedWidth = 204.0 + (FluidTheme.Dimension.EAR_WING_SPAN * 2.0)
+        let expectedX: CGFloat = (1512.0 - expectedWidth) / 2.0
         #expect(abs(compactBounds.origin.x - expectedX) < 0.001)
         #expect(compactBounds.origin.y == 0)
-        #expect(compactBounds.width == 204.0)
+        #expect(compactBounds.width == expectedWidth)
         #expect(compactBounds.height == 34.0)
+        
+        // 验证刘海屏内容安全顶部内边距避让硬件刘海
+        #expect(geometry.contentSafeTopInset == 34.0 + FluidTheme.Dimension.NOTCH_CONTENT_SPACING)
+        #expect(geometry.singleEarWingWidth == FluidTheme.Dimension.EAR_WING_SPAN)
     }
     
     @Test("验证外接平直显示器默认折叠常态为 0 宽隐退")
