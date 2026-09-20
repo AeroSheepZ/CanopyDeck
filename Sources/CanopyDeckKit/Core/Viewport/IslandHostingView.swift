@@ -44,10 +44,14 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
             return .zero
         }
         
+        let targetExpandedSize: CGSize = (machine.presentationMode == .settings)
+            ? CGSize(width: FluidTheme.Dimension.SETTINGS_EXPANDED_WIDTH, height: FluidTheme.Dimension.SETTINGS_EXPANDED_HEIGHT)
+            : plugin.preferredExpandedSize
+        
         let layout = IslandLayoutEngine.layout(
             geometry: geom,
             state: machine.currentState,
-            expandedSize: plugin.preferredExpandedSize
+            expandedSize: targetExpandedSize
         )
         // 平直外接屏未展开常态严格归零，100% 物理穿透
         return layout.interactiveRect(inViewportSize: self.bounds.size)

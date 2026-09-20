@@ -40,10 +40,4 @@ public enum PermissionType: String, Sendable, CaseIterable, Identifiable {
     }
 }
 
-/// 权限授权状态
-public enum PermissionStatus: String, Sendable, Equatable {
-    /// 已获得系统授权
-    case granted
-    /// 尚未获得系统授权
-    case denied
-}
+

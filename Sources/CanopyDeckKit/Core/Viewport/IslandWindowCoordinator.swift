@@ -34,9 +34,43 @@ public final class IslandWindowCoordinator {
             .store(in: &cancellables)
     }
     
+    /// 灵动岛内嵌设置面板视图提供者（外部宿主通过 registerSettingsViewProvider 注入）
+    public private(set) var settingsViewProvider: (@MainActor () -> AnyView)?
+    
+    /// 注册灵动岛内嵌设置面板视图提供者
+    public func registerSettingsViewProvider(_ provider: @escaping @MainActor () -> AnyView) {
+        self.settingsViewProvider = provider
+    }
+    
     /// 获取指定屏幕的状态机
     public func stateMachine(for displayID: CGDirectDisplayID) -> IslandStateMachine? {
         return machinesByDisplay[displayID]
+    }
+    
+    /// 获取当前目标屏幕的 displayID（优先取光标当前所在屏幕，未命中取首屏，Fail-Fast 保证）
+    public var currentTargetDisplayID: CGDirectDisplayID {
+        let mouseLocation = NSEvent.mouseLocation
+        if let screen = NSScreen.screens.first(where: { NSPointInRect(mouseLocation, $0.frame) }) {
+            return screen.displayID
+        }
+        if let primaryID = screenManager.allGeometries.first?.displayID {
+            return primaryID
+        }
+        fatalError("CanopyDeck: 严重底层硬件拓扑异常，当前无法定位任何可用显示器")
+    }
+    
+    /// 展开指定屏幕（或当前光标所在屏幕）的灵动岛并直达内嵌设置面板
+    public func openSettings(on targetDisplayID: CGDirectDisplayID? = nil) {
+        let displayID = targetDisplayID ?? currentTargetDisplayID
+        guard let machine = machinesByDisplay[displayID] else { return }
+        machine.openSettings()
+    }
+    
+    /// 切换指定屏幕（或当前光标所在屏幕）灵动岛展开/收起
+    public func toggleIsland(on targetDisplayID: CGDirectDisplayID? = nil) {
+        let displayID = targetDisplayID ?? currentTargetDisplayID
+        guard let machine = machinesByDisplay[displayID] else { return }
+        machine.toggle()
     }
     
     /// 获取指定屏幕的视口面板（框架内部使用）

@@ -6,16 +6,14 @@ import Observation
 
 extension Notification.Name {
     static let canopyGeometryChanged = Notification.Name("CanopyDeck.GeometryChanged")
-    static let canopyActiveDisplayChanged = Notification.Name("CanopyDeck.ActiveDisplayChanged")
 }
 
-/// 管理多显示器枚举与刘海几何测量
+/// 管理多显示器枚举与刘海几何测量（按 displayID 严格隔离，无上限）
 @Observable
 @MainActor
 public final class ScreenManager {
     public static let shared = ScreenManager()
     
-    public private(set) var currentGeometry: NotchGeometry
     public private(set) var allGeometries: [NotchGeometry] = []
     
     @ObservationIgnored
@@ -23,27 +21,19 @@ public final class ScreenManager {
     
     private init() {
         let screens = NSScreen.screens
-        let geoms = screens.map { ScreenManager.calculateGeometry(for: $0) }
-        self.allGeometries = geoms
-        
-        let fallbackScreen = NSScreen.main ?? screens.first
-        if let main = fallbackScreen, let matched = geoms.first(where: { $0.displayID == main.displayID }) {
-            self.currentGeometry = matched
-        } else if let first = geoms.first {
-            self.currentGeometry = first
-        } else {
-            self.currentGeometry = ScreenManager.calculateGeometry(for: NSScreen())
-        }
+        self.allGeometries = screens.map { ScreenManager.calculateGeometry(for: $0) }
         
         // 监听屏幕参数变化（插拔、分辨率或旋转变更）
+        // 必须使用 .receive(on: RunLoop.main) 切断重入调度栈，杜绝 libdispatch 递归死锁
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                self?.handleScreenParametersChanged()
+                self?.refreshAllScreens()
             }
             .store(in: &cancellables)
     }
     
-    /// 获取指定屏幕 ID 的几何数据
+    /// 获取指定屏幕 ID 的几何数据（未命中时遵循 Fail-Fast 返回 nil，杜绝跨屏兜底）
     public func geometry(for displayID: CGDirectDisplayID) -> NotchGeometry? {
         return allGeometries.first(where: { $0.displayID == displayID })
     }
@@ -52,20 +42,7 @@ public final class ScreenManager {
     public func refreshAllScreens() {
         let screens = NSScreen.screens
         self.allGeometries = screens.map { ScreenManager.calculateGeometry(for: $0) }
-        
-        // 更新当前主屏
-        if let main = NSScreen.main, let matched = geometry(for: main.displayID) {
-            self.currentGeometry = matched
-        } else if let first = allGeometries.first {
-            self.currentGeometry = first
-        }
-        
         NotificationCenter.default.post(name: .canopyGeometryChanged, object: nil)
-    }
-    
-    /// 处理屏幕变动
-    private func handleScreenParametersChanged() {
-        refreshAllScreens()
     }
     
     /// 计算单个 NSScreen 的物理几何
@@ -107,7 +84,7 @@ extension NSScreen {
     public var displayID: CGDirectDisplayID {
         let key = NSDeviceDescriptionKey("NSScreenNumber")
         guard let num = deviceDescription[key] as? NSNumber else {
-            return 0
+            fatalError("CanopyDeck: 严重底层硬件异常，NSScreen 缺失系统 NSScreenNumber 描述字段")
         }
         return CGDirectDisplayID(num.uint32Value)
     }

@@ -89,4 +89,38 @@ struct NotchGeometryTests {
         #expect(g1 == g2)
         #expect(g1 != g3)
     }
+    
+    @Test("验证顶边缘唤醒热区判定 (刘海屏全顶边 vs 平直屏中央受限)")
+    func testIsPointInTopHotZone() {
+        let notchGeom = NotchGeometry(
+            displayID: 1,
+            isBuiltIn: true,
+            hasPhysicalNotch: true,
+            screenFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+            visibleFrame: CGRect(x: 0, y: 0, width: 1512, height: 948),
+            physicalNotchRect: CGRect(x: 654, y: 948, width: 204, height: 34)
+        )
+        
+        // 碰顶点 (y = 981，距离顶边 1pt <= 4pt)
+        #expect(notchGeom.isPointInTopHotZone(CGPoint(x: 100, y: 981)))
+        // 远离顶边点 (y = 970，距离顶边 12pt > 4pt)
+        #expect(!notchGeom.isPointInTopHotZone(CGPoint(x: 100, y: 970)))
+        
+        let flatGeom = NotchGeometry(
+            displayID: 2,
+            isBuiltIn: false,
+            hasPhysicalNotch: false,
+            screenFrame: CGRect(x: 1512, y: 0, width: 2560, height: 1440),
+            visibleFrame: CGRect(x: 1512, y: 0, width: 2560, height: 1416),
+            physicalNotchRect: .zero
+        )
+        let flatCenterX = 1512.0 + 1280.0
+        
+        // 中央受限热区内碰顶 (x 距中心 50pt < 140pt，y 距顶 2pt)
+        #expect(flatGeom.isPointInTopHotZone(CGPoint(x: flatCenterX + 50, y: 1438), enableExternalHotZone: true))
+        // 中央受限热区外碰顶 (x 距中心 200pt > 140pt)
+        #expect(!flatGeom.isPointInTopHotZone(CGPoint(x: flatCenterX + 200, y: 1438), enableExternalHotZone: true))
+        // 开关关闭时，即使在中央受限热区碰顶也不唤醒
+        #expect(!flatGeom.isPointInTopHotZone(CGPoint(x: flatCenterX, y: 1438), enableExternalHotZone: false))
+    }
 }

@@ -8,7 +8,7 @@ struct CanopyDeckApp: App {
     
     var body: some Scene {
         Settings {
-            SettingsView()
+            EmptyView()
         }
     }
 }
@@ -34,6 +34,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         
         // 注册内置插件（多插件仲裁的唯一注册入口）
         PluginRegistry.shared.register(BuiltinDemoPlugin.shared)
+        
+        // 注册灵动岛内嵌设置面板提供者（单一视口闭环不变量）
+        IslandWindowCoordinator.shared.registerSettingsViewProvider {
+            AnyView(SettingsView())
+        }
         
         // 启动灵动岛多屏视口管理
         IslandWindowCoordinator.shared.start()
@@ -77,16 +82,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     @objc private func toggleIsland() {
-        if let primaryID = ScreenManager.shared.allGeometries.first?.displayID,
-           let machine = IslandWindowCoordinator.shared.stateMachine(for: primaryID) {
-            machine.toggle()
-        }
+        IslandWindowCoordinator.shared.toggleIsland()
     }
     
     @objc private func openSettings() {
-        // 配件应用（LSUIElement）无 Dock 菜单，经响应链唤起 SwiftUI Settings 场景窗口
-        NSApp.activate()
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        IslandWindowCoordinator.shared.openSettings()
     }
     
     @objc private func quitApp() {

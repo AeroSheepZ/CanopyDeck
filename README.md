@@ -6,7 +6,7 @@
 [![Platform](https://img.shields.io/badge/Platform-macOS%2014.0%2B-orange.svg)](https://www.apple.com/macos/)
 [![Language](https://img.shields.io/badge/Language-Swift%206.4%2B-brightgreen.svg)](https://swift.org)
 [![Dependencies](https://img.shields.io/badge/Dependencies-0%20(Pure%20Native)-blue.svg)](Package.swift)
-[![Tests](https://img.shields.io/badge/Tests-22%20passed-success.svg)](Tests/CanopyDeckTests)
+[![Tests](https://img.shields.io/badge/Tests-25%20passed-success.svg)](Tests/CanopyDeckTests)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 ---

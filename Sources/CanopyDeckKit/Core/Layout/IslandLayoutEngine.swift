@@ -17,7 +17,7 @@ struct IslandLayout: Equatable, Sendable {
         return isVisible ? 1.0 : 0.0
     }
     
-    /// 胶囊在视口本地坐标系（原点左下角）中的矩形：水平居中、顶部贴合
+    /// 胶囊在 AppKit 窗口坐标系（原点在左下角，y 向上增长）中的交互矩形：水平居中、吸顶贴合 (originY = viewportSize.height - capsuleHeight)
     func capsuleRect(inViewportSize viewportSize: CGSize) -> CGRect {
         let originX = (viewportSize.width - capsuleWidth) / 2.0
         let originY = viewportSize.height - capsuleHeight

@@ -12,10 +12,14 @@ public enum FluidTheme {
         public static let COMPACT_MIN_WIDTH: CGFloat = 160.0
         /// 展开态默认宽度
         public static let DEFAULT_EXTENDED_WIDTH: CGFloat = 380.0
-        /// 常驻吸顶视口最大宽度（充裕容纳展开态卡片）
+        /// 展开态设置面板宽度
+        public static let SETTINGS_EXPANDED_WIDTH: CGFloat = 420.0
+        /// 展开态设置面板高度
+        public static let SETTINGS_EXPANDED_HEIGHT: CGFloat = 360.0
+        /// 常驻吸顶视口最大宽度（充裕容纳展开态卡片与设置面板）
         public static let MAX_VIEWPORT_WIDTH: CGFloat = 640.0
-        /// 常驻吸顶视口固定高度（充裕容纳展开态卡片）
-        public static let VIEWPORT_HEIGHT: CGFloat = 220.0
+        /// 常驻吸顶视口固定高度（充裕容纳展开态卡片与设置面板）
+        public static let VIEWPORT_HEIGHT: CGFloat = 400.0
     }
     
     /// 圆角度量

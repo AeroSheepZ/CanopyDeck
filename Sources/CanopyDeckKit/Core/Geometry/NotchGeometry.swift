@@ -61,6 +61,26 @@ public struct NotchGeometry: Equatable, Sendable, Identifiable {
         return hasPhysicalNotch ? max(physicalNotchRect.width, FluidTheme.Dimension.COMPACT_MIN_WIDTH) : 0.0
     }
     
+    /// 判断全局光标位置是否落在当前屏幕的顶边缘唤醒热区内
+    /// - Parameters:
+    ///   - mouseLocation: 全局屏幕坐标系下的光标点位
+    ///   - enableExternalHotZone: 平直外接屏是否开启中央受限热区唤出开关
+    public func isPointInTopHotZone(_ mouseLocation: CGPoint, enableExternalHotZone: Bool = true) -> Bool {
+        let distanceToTop = screenFrame.maxY - mouseLocation.y
+        guard distanceToTop >= 0 && distanceToTop <= Self.TOP_EDGE_HOT_ZONE_THRESHOLD else {
+            return false
+        }
+        
+        if hasPhysicalNotch {
+            return mouseLocation.x >= screenFrame.minX && mouseLocation.x <= screenFrame.maxX
+        } else {
+            guard enableExternalHotZone else { return false }
+            let centerX = screenFrame.midX
+            let halfSpan = Self.EXTERNAL_CENTER_HOT_ZONE_SPAN / 2.0
+            return abs(mouseLocation.x - centerX) <= halfSpan
+        }
+    }
+    
     /// 紧凑态默认尺寸
     public var defaultCompactBounds: CGRect {
         if hasPhysicalNotch {

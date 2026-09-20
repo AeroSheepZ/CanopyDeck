@@ -85,34 +85,28 @@ public final class InteractionMonitor {
         let screenFrame = screen.frame
         let displayID = screen.displayID
         
-        // 屏幕中下半部快速熔断（节约 CPU）：光标位于顶部监听带之下时不执行后续计算
-        let upperBandThreshold = screenFrame.maxY - (screenFrame.height * NotchGeometry.TOP_EDGE_FUSE_BAND_RATIO)
-        guard mouseLocation.y >= upperBandThreshold else {
-            return
-        }
-        
-        // 计算距离屏幕顶边缘的距离
-        let distanceToTop = screenFrame.maxY - mouseLocation.y
-        
         guard let machine = IslandWindowCoordinator.shared.stateMachine(for: displayID),
               let geom = ScreenManager.shared.geometry(for: displayID) else {
             return
         }
         
-        // 碰顶热区判断
-        if distanceToTop <= NotchGeometry.TOP_EDGE_HOT_ZONE_THRESHOLD {
-            if geom.hasPhysicalNotch {
-                // 刘海屏：只要在顶部或接近刘海区碰顶，即可唤醒
-                machine.handleMouseEnter()
-            } else {
-                // 外接平直屏：尊重用户热区唤出开关
-                guard settingsStore.settings.enableExternalHotZone else { return }
-                // 外接平直屏：中央受限热区碰顶唤醒
-                let centerX = screenFrame.midX
-                let halfSpan = NotchGeometry.EXTERNAL_CENTER_HOT_ZONE_SPAN / 2.0
-                if abs(mouseLocation.x - centerX) <= halfSpan {
-                    machine.handleMouseEnter()
-                }
+        // 屏幕中下半部快速熔断（节约 CPU）：光标位于顶部监听带之下时取消未决定时器后快速退出
+        let upperBandThreshold = screenFrame.maxY - (screenFrame.height * NotchGeometry.TOP_EDGE_FUSE_BAND_RATIO)
+        guard mouseLocation.y >= upperBandThreshold else {
+            if machine.currentState == .compact {
+                machine.cancelPendingExpand()
+            }
+            return
+        }
+        
+        // 碰顶热区判断（委托 NotchGeometry 纯几何计算，消除 Feature Envy）
+        let isExternalHotZoneEnabled = settingsStore.settings.enableExternalHotZone
+        if geom.isPointInTopHotZone(mouseLocation, enableExternalHotZone: isExternalHotZoneEnabled) {
+            machine.handleMouseEnter()
+        } else {
+            // 光标划出热区：若处于紧凑态，立即取消挂起的展开防抖定时器，避免快速划过误触发展开
+            if machine.currentState == .compact {
+                machine.cancelPendingExpand()
             }
         }
     }

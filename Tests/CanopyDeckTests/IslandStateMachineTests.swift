@@ -43,4 +43,54 @@ struct IslandStateMachineTests {
         machine.collapseNow()
         #expect(machine.currentState == .compact)
     }
+    
+    @Test("验证防抖期间快速划过移出，取消未决展开")
+    @MainActor
+    func testCancelPendingExpand() async {
+        let machine = IslandStateMachine(displayID: 1)
+        #expect(machine.currentState == .compact)
+        
+        // 模拟碰顶进入防抖
+        machine.handleMouseEnter()
+        
+        // 模拟快速划过热区，立即触发移出取消
+        machine.cancelPendingExpand()
+        
+        // 等待超过防抖时延 (HOVER_EXPAND_DELAY)
+        try? await Task.sleep(nanoseconds: 200_000_000) // 200ms
+        
+        // 状态必须稳固保持在 compact，不得误展开
+        #expect(machine.currentState == .compact)
+    }
+    
+    @Test("验证 openSettings 直达设置面板与模态流转")
+    @MainActor
+    func testPresentationModes() {
+        let machine = IslandStateMachine(displayID: 1)
+        #expect(machine.currentState == .compact)
+        #expect(machine.presentationMode == .plugin)
+        
+        // 直达设置
+        machine.openSettings()
+        #expect(machine.currentState == .extended)
+        #expect(machine.presentationMode == .settings)
+        
+        // 切换回插件实况
+        machine.showPlugin()
+        #expect(machine.presentationMode == .plugin)
+        #expect(machine.currentState == .extended)
+        
+        // 模态反转切换
+        machine.togglePresentationMode()
+        #expect(machine.presentationMode == .settings)
+        machine.togglePresentationMode()
+        #expect(machine.presentationMode == .plugin)
+        
+        // 展开设置态下立即收起，模态重置为 plugin
+        machine.openSettings()
+        #expect(machine.presentationMode == .settings)
+        machine.collapseNow()
+        #expect(machine.currentState == .compact)
+        #expect(machine.presentationMode == .plugin)
+    }
 }

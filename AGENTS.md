@@ -57,7 +57,7 @@ CanopyDeck/
 ├── Sources/CanopyDeck/               # 主应用入口
 │   ├── CanopyDeckApp.swift           # 应用生命周期代理、托盘常驻与权限启动引导
 │   ├── LoginItemManager.swift        # 基于 SMAppService 的登录自启动管理
-│   └── SettingsView.swift            # 设置窗口（交互时序、外接热区、登录启动、权限状态与插件列表）
+│   └── SettingsView.swift            # 灵动岛内嵌设置面板（交互时序、外接热区、登录启动、权限状态与插件列表）
 ├── Sources/CanopyDeckKit/            # 核心领域框架
 │   ├── Core/
 │   │   ├── Viewport/                 # 常驻吸顶视口、穿透 Hit-Test 与多屏调度 (IslandPanel, IslandWindowCoordinator, IslandHostingView)
@@ -152,6 +152,12 @@ CanopyDeck/
 - **零外部重型依赖（Zero External Dependencies）**：整个框架与应用坚持 100% 纯原生 Apple 官方 SDK 构建，禁止引入第三方外部库；
 - **原生网络请求**：若未来涉及更新检测或数据拉取，统一使用原生 `URLSession` + `async/await`，严禁引入 Alamofire 等重型网络包。
 
+### 2.10 灵动岛单一视口闭环不变量（Single Island Viewport Invariant）
+- **零独立窗口哲学**：CanopyDeck 坚守零独立原生系统窗口架构；
+- **灵动岛全量交互闭环**：平台所有用户界面（包括插件实况、系统偏好设置、权限引导等）强制在灵动岛展开态流体视口内自闭环呈现；
+- **严禁创建独立设置窗口**：严禁创建任何形式的独立辅助窗口（如 AppKit 独立设置面板、SwiftUI `Settings` / `WindowGroup` 场景）；
+- **托盘直通展开态导航**：系统托盘菜单中的设置项直接展开当前显示器的灵动岛并切换至内嵌设置面板，达成沉浸式统一交互。
+
 ---
 
 ## 3. 视口体系与流体交互准则
@@ -206,7 +212,7 @@ open build/CanopyDeck.app
 ```
 - 确认后台常驻进程正常启动；
 - 确认状态栏出现 Sparkles 托盘图标；
-- 确认托盘菜单「设置…」可唤起设置窗口，且时序/热区/登录启动改动即时生效；
+- 确认托盘菜单「设置…」直接展开并切换至灵动岛内嵌设置面板，且时序/热区/登录启动改动即时生效；
 - 确认刘海处/天顶处灵动岛响应悬停展开与收起；
 - 确认透明区域对底层窗口（如浏览器标签栏）点击 100% 物理直通。
 
