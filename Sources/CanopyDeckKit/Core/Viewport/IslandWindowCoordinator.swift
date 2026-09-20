@@ -1,0 +1,120 @@
+import Foundation
+import AppKit
+import SwiftUI
+import Combine
+
+/// 多显示器视口调度中心
+@MainActor
+public final class IslandWindowCoordinator {
+    public static let shared = IslandWindowCoordinator()
+    
+    /// 按 displayID 隔离的面板字典
+    private var panelsByDisplay: [CGDirectDisplayID: IslandPanel] = [:]
+    /// 按 displayID 隔离的状态机字典
+    private var machinesByDisplay: [CGDirectDisplayID: IslandStateMachine] = [:]
+    
+    private let screenManager: ScreenManager
+    private let interactionMonitor: InteractionMonitor
+    
+    private var cancellables = Set<AnyCancellable>()
+    
+    /// 依赖注入构造器（nil 时取全局单例，测试可注入替身；默认实参表达式非隔离域，故在隔离体内解析）
+    init(
+        screenManager: ScreenManager? = nil,
+        interactionMonitor: InteractionMonitor? = nil
+    ) {
+        self.screenManager = screenManager ?? .shared
+        self.interactionMonitor = interactionMonitor ?? .shared
+        
+        NotificationCenter.default.publisher(for: .canopyGeometryChanged)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.reconcilePanels()
+            }
+            .store(in: &cancellables)
+    }
+    
+    /// 获取指定屏幕的状态机
+    public func stateMachine(for displayID: CGDirectDisplayID) -> IslandStateMachine? {
+        return machinesByDisplay[displayID]
+    }
+    
+    /// 获取指定屏幕的视口面板（框架内部使用）
+    func panel(for displayID: CGDirectDisplayID) -> IslandPanel? {
+        return panelsByDisplay[displayID]
+    }
+    
+    /// 启动视口管理
+    public func start() {
+        reconcilePanels()
+        interactionMonitor.start()
+    }
+    
+    /// 对账已连接显示器的面板生命周期
+    public func reconcilePanels() {
+        let activeGeometries = screenManager.allGeometries
+        let activeIDs = Set(activeGeometries.map { $0.displayID })
+        
+        // 1. 卸载已拔出的显示器面板
+        for displayID in Array(panelsByDisplay.keys) {
+            if !activeIDs.contains(displayID) {
+                if let panel = panelsByDisplay.removeValue(forKey: displayID) {
+                    panel.orderOut(nil)
+                    panel.close()
+                }
+                machinesByDisplay.removeValue(forKey: displayID)
+            }
+        }
+        
+        // 2. 为新连入或现存显示器创建/更新面板
+        for geom in activeGeometries {
+            let displayID = geom.displayID
+            let machine = machinesByDisplay[displayID] ?? {
+                let m = IslandStateMachine(displayID: displayID)
+                machinesByDisplay[displayID] = m
+                return m
+            }()
+            
+            if let existingPanel = panelsByDisplay[displayID] {
+                updatePanelFrame(existingPanel, for: geom)
+            } else {
+                let newPanel = createPanel(for: geom, machine: machine)
+                panelsByDisplay[displayID] = newPanel
+                newPanel.orderFrontRegardless()
+            }
+        }
+    }
+    
+    /// 创建单个屏幕的吸顶面板
+    private func createPanel(for geometry: NotchGeometry, machine: IslandStateMachine) -> IslandPanel {
+        let frame = calculateViewportFrame(for: geometry)
+        let panel = IslandPanel(contentRect: frame)
+        
+        let rootView = IslandHostView(displayID: geometry.displayID, stateMachine: machine)
+        let hostingView = IslandHostingView(rootView: rootView, displayID: geometry.displayID)
+        hostingView.frame = NSRect(origin: .zero, size: frame.size)
+        hostingView.autoresizingMask = [.width, .height]
+        
+        panel.contentView = hostingView
+        panel.setFrame(frame, display: true)
+        return panel
+    }
+    
+    /// 更新已有面板的尺寸位置
+    private func updatePanelFrame(_ panel: IslandPanel, for geometry: NotchGeometry) {
+        let frame = calculateViewportFrame(for: geometry)
+        panel.setFrame(frame, display: true)
+    }
+    
+    /// 计算吸顶视口的物理 Frame（保持固定充裕空间，内部由 SwiftUI 形变）
+    private func calculateViewportFrame(for geometry: NotchGeometry) -> NSRect {
+        let screenFrame = geometry.screenFrame
+        let viewportWidth: CGFloat = min(screenFrame.width, FluidTheme.Dimension.MAX_VIEWPORT_WIDTH)
+        let viewportHeight: CGFloat = FluidTheme.Dimension.VIEWPORT_HEIGHT
+        
+        let x = screenFrame.minX + (screenFrame.width - viewportWidth) / 2.0
+        let y = screenFrame.maxY - viewportHeight
+        
+        return NSRect(x: x, y: y, width: viewportWidth, height: viewportHeight)
+    }
+}

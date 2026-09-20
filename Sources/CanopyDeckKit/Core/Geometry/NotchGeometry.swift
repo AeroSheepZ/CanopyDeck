@@ -1,0 +1,94 @@
+import Foundation
+import CoreGraphics
+import AppKit
+
+/// 屏幕与刘海硬件级几何测量数据模型
+public struct NotchGeometry: Equatable, Sendable, Identifiable {
+    public var id: CGDirectDisplayID { displayID }
+    
+    /// 顶边缘唤醒热区的垂直深度阈值（光标碰触顶边缘 <= 4pt 触发）
+    public static let TOP_EDGE_HOT_ZONE_THRESHOLD: CGFloat = 4.0
+    /// 外接平直屏中央受限热区的水平宽度
+    public static let EXTERNAL_CENTER_HOT_ZONE_SPAN: CGFloat = 280.0
+    /// 物理刘海估算宽度（MacBook Pro 14/16 硬件实测值，系统未公开精确宽度 API）
+    public static let ESTIMATED_PHYSICAL_NOTCH_WIDTH: CGFloat = 160.0
+    /// 顶边缘熔断监听带高度占屏高比例（带外区域不做距离计算，空闲 0 CPU）
+    public static let TOP_EDGE_FUSE_BAND_RATIO: CGFloat = 0.15
+    
+    public let displayID: CGDirectDisplayID
+    public let displayName: String
+    public let isBuiltIn: Bool
+    public let hasPhysicalNotch: Bool
+    public let scaleFactor: CGFloat
+    public let screenFrame: CGRect
+    public let visibleFrame: CGRect
+    public let safeAreaInsets: NSEdgeInsets
+    public let physicalNotchRect: CGRect
+    public let statusBarHeight: CGFloat
+    
+    public init(
+        displayID: CGDirectDisplayID,
+        displayName: String = "Display",
+        isBuiltIn: Bool,
+        hasPhysicalNotch: Bool,
+        scaleFactor: CGFloat = 2.0,
+        screenFrame: CGRect,
+        visibleFrame: CGRect,
+        safeAreaInsets: NSEdgeInsets = NSEdgeInsets(),
+        physicalNotchRect: CGRect,
+        statusBarHeight: CGFloat = FluidTheme.Dimension.DEFAULT_STATUS_BAR_HEIGHT
+    ) {
+        self.displayID = displayID
+        self.displayName = displayName
+        self.isBuiltIn = isBuiltIn
+        self.hasPhysicalNotch = hasPhysicalNotch
+        self.scaleFactor = scaleFactor
+        self.screenFrame = screenFrame
+        self.visibleFrame = visibleFrame
+        self.safeAreaInsets = safeAreaInsets
+        self.physicalNotchRect = physicalNotchRect
+        self.statusBarHeight = statusBarHeight
+    }
+    
+    /// 屏幕在全局屏幕拓扑中的绝对中心 X 坐标
+    public var screenCenterX: CGFloat {
+        return screenFrame.midX
+    }
+    
+    /// 紧凑态胶囊有效宽度（全仓库唯一来源：渲染与 Hit-Test 均以此为唯一事实）
+    /// 刘海屏取物理刘海宽与最小紧凑宽之大者；平直外接屏折叠常态严格归零
+    public var compactIslandWidth: CGFloat {
+        return hasPhysicalNotch ? max(physicalNotchRect.width, FluidTheme.Dimension.COMPACT_MIN_WIDTH) : 0.0
+    }
+    
+    /// 紧凑态默认尺寸
+    public var defaultCompactBounds: CGRect {
+        if hasPhysicalNotch {
+            return CGRect(
+                x: (screenFrame.width - compactIslandWidth) / 2.0,
+                y: 0,
+                width: compactIslandWidth,
+                height: statusBarHeight
+            )
+        } else {
+            // 平直外接屏折叠常态为 0 宽隐退
+            return CGRect(
+                x: screenFrame.width / 2.0,
+                y: 0,
+                width: 0,
+                height: statusBarHeight
+            )
+        }
+    }
+    
+    public static func == (lhs: NotchGeometry, rhs: NotchGeometry) -> Bool {
+        return lhs.displayID == rhs.displayID &&
+            lhs.isBuiltIn == rhs.isBuiltIn &&
+            lhs.hasPhysicalNotch == rhs.hasPhysicalNotch &&
+            lhs.scaleFactor == rhs.scaleFactor &&
+            lhs.screenFrame == rhs.screenFrame &&
+            lhs.visibleFrame == rhs.visibleFrame &&
+            lhs.physicalNotchRect == rhs.physicalNotchRect &&
+            lhs.statusBarHeight == rhs.statusBarHeight
+    }
+}

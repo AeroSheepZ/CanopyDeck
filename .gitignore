@@ -1,0 +1,9 @@
+.DS_Store
+/.build
+/build
+*.xcodeproj
+*.xcworkspace
+DerivedData/
+.swiftpm/
+# WorkBuddy 本地记忆与会话数据，不入库
+.workbuddy/
