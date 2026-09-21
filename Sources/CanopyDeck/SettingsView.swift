@@ -26,7 +26,6 @@ struct SettingsView: View {
                 }
             }
             .pickerStyle(.segmented)
-            .padding(.horizontal, 16)
             
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 10) {
@@ -36,11 +35,9 @@ struct SettingsView: View {
                         statusSection
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 4)
+                .padding(.vertical, 2)
             }
         }
-        .padding(.bottom, 12)
         .onAppear {
             permissionManager.refreshStatus()
         }

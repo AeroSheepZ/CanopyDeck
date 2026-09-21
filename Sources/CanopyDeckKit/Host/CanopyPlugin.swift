@@ -63,6 +63,12 @@ public protocol CanopyPlugin: AnyObject {
     
     /// 灵动岛收起时触发的生命周期通知（按需释放或暂停计时器）
     func onCollapse()
+    
+    /// 展开态（Expanded）左侧耳翼小部件（可选；nil 时回落宿主默认 Logo/返回按钮）
+    func expandedLeadingView() -> AnyView?
+    
+    /// 展开态（Expanded）右侧耳翼小部件（可选；nil 时回落宿主默认设置/状态按钮）
+    func expandedTrailingView() -> AnyView?
 }
 
 public extension CanopyPlugin {
@@ -71,4 +77,6 @@ public extension CanopyPlugin {
     
     func onExpand() {}
     func onCollapse() {}
+    func expandedLeadingView() -> AnyView? { nil }
+    func expandedTrailingView() -> AnyView? { nil }
 }

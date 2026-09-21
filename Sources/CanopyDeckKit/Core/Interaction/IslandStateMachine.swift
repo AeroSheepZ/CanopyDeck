@@ -28,6 +28,8 @@ public enum IslandPresentationMode: Equatable, Sendable {
 public final class IslandStateMachine {
     public private(set) var currentState: IslandState = .compact
     public private(set) var presentationMode: IslandPresentationMode = .plugin
+    /// 冷启动流体唤醒就绪标记（单一真实源：驱动首帧硬件刘海遮蔽与展翼拉伸，按屏持久记忆）
+    public private(set) var isAwakened: Bool = false
     
     private var expandWorkItem: DispatchWorkItem?
     private var collapseWorkItem: DispatchWorkItem?
@@ -36,6 +38,11 @@ public final class IslandStateMachine {
     
     public init(displayID: CGDirectDisplayID) {
         self.displayID = displayID
+    }
+    
+    /// 标记当前屏幕的灵动岛已完成冷启动流体唤醒
+    public func markAwakened() {
+        self.isAwakened = true
     }
     
     /// 鼠标移入热区：启动防抖定时器

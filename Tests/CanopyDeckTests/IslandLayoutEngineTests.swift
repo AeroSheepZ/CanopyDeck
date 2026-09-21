@@ -51,6 +51,21 @@ struct IslandLayoutEngineTests {
         #expect(layout.opacity == 1.0)
     }
     
+    @Test("刘海屏冷启动隐匿态：未唤醒时紧凑宽严格等于硬件刘海宽，实现硬件死区首帧隐匿")
+    func testNotchUnawakenedConcealedLayout() {
+        let layout = IslandLayoutEngine.layout(
+            geometry: makeNotchGeometry(),
+            state: .compact,
+            expandedSize: expandedSize,
+            isAwakened: false
+        )
+        // 未唤醒时，胶囊宽度刚好等于物理刘海自身宽度 (160)，两翼耳带未伸展
+        #expect(layout.capsuleWidth == 160)
+        #expect(layout.capsuleHeight == 32)
+        #expect(layout.spatial.leadingWingBounds.width == 0)
+        #expect(layout.spatial.trailingWingBounds.width == 0)
+    }
+    
     @Test("刘海屏展开态：取插件期望尺寸，圆角为展开值")
     func testNotchExpandedLayout() {
         let layout = IslandLayoutEngine.layout(
@@ -91,5 +106,62 @@ struct IslandLayoutEngineTests {
         let viewportSize = CGSize(width: 640, height: 220)
         let rect = layout.interactiveRect(inViewportSize: viewportSize)
         #expect(rect == CGRect(x: 140, y: 112, width: 360, height: 108))
+    }
+    
+    @Test("验证刘海屏空间拓扑：硬件死区居中、耳翼精准对称避让且展开态主内容严格下沉避让")
+    func testNotchSpatialTopology() {
+        // 1. 紧凑态
+        let compactLayout = IslandLayoutEngine.layout(
+            geometry: makeNotchGeometry(),
+            state: .compact,
+            expandedSize: expandedSize
+        )
+        let compactSpatial = compactLayout.spatial
+        #expect(compactSpatial.hasPhysicalNotch == true)
+        #expect(compactSpatial.isExpanded == false)
+        #expect(compactSpatial.hardwareNotchBounds.width == 160)
+        #expect(compactSpatial.hardwareNotchBounds.height == 32)
+        #expect(compactSpatial.leadingWingBounds.width > 0)
+        #expect(compactSpatial.trailingWingBounds.width > 0)
+        #expect(compactSpatial.subNotchContentBounds == .zero)
+        
+        // 2. 展开态
+        let expandedLayout = IslandLayoutEngine.layout(
+            geometry: makeNotchGeometry(),
+            state: .extended,
+            expandedSize: expandedSize
+        )
+        let expandedSpatial = expandedLayout.spatial
+        #expect(expandedSpatial.hasPhysicalNotch == true)
+        #expect(expandedSpatial.isExpanded == true)
+        
+        // 物理刘海在 360 宽胶囊中居中: originX = (360 - 160) / 2 = 100
+        #expect(expandedSpatial.hardwareNotchBounds == CGRect(x: 100, y: 0, width: 160, height: 32))
+        
+        // 左耳翼有效宽度: 100 - WING_OUTER_PADDING - WING_INNER_PADDING
+        let expectedWingWidth = 100 - FluidTheme.Dimension.WING_OUTER_PADDING - FluidTheme.Dimension.WING_INNER_PADDING
+        #expect(expandedSpatial.leadingWingBounds.width == expectedWingWidth)
+        #expect(expandedSpatial.trailingWingBounds.width == expectedWingWidth)
+        
+        // 下沉主内容严格位于刘海下方避让呼吸间距
+        let expectedTop = 32 + FluidTheme.Dimension.NOTCH_CONTENT_SPACING
+        #expect(expandedSpatial.subNotchContentBounds.minY == expectedTop)
+        #expect(expandedSpatial.subNotchContentBounds.width == 360 - (FluidTheme.Dimension.EXPANDED_HORIZONTAL_PADDING * 2.0))
+    }
+    
+    @Test("验证平直外接屏空间拓扑：无硬件死区，主内容直接从顶部安全间距展开")
+    func testFlatSpatialTopology() {
+        let expandedLayout = IslandLayoutEngine.layout(
+            geometry: makeFlatGeometry(),
+            state: .extended,
+            expandedSize: expandedSize
+        )
+        let spatial = expandedLayout.spatial
+        #expect(spatial.hasPhysicalNotch == false)
+        #expect(spatial.isExpanded == true)
+        #expect(spatial.hardwareNotchBounds == .zero)
+        #expect(spatial.leadingWingBounds == .zero)
+        #expect(spatial.trailingWingBounds == .zero)
+        #expect(spatial.subNotchContentBounds.minY == FluidTheme.Dimension.FLAT_CONTENT_TOP_PADDING)
     }
 }

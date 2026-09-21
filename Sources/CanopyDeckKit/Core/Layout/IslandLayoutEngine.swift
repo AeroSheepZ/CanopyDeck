@@ -1,6 +1,24 @@
 import Foundation
 import CoreGraphics
 
+/// 灵动岛局部坐标系下的空间分区拓扑（原点为胶囊左上角 (0, 0)，X 向右，Y 向下）
+public struct IslandSpatialLayout: Equatable, Sendable {
+    /// 胶囊总体画幅尺寸
+    public let capsuleSize: CGSize
+    /// 物理刘海硬件绝对盲区（在此范围内的像素将被硬件黑块遮挡；平直屏为 .zero）
+    public let hardwareNotchBounds: CGRect
+    /// 左耳翼可用安全区域（紧凑态放置状态图标，展开态放置标题/返回/徽标）
+    public let leadingWingBounds: CGRect
+    /// 右耳翼可用安全区域（紧凑态放置微型状态，展开态放置快捷操作/设置入口）
+    public let trailingWingBounds: CGRect
+    /// 刘海下方安全内容区（卡片主视口与展开面板安全停靠区）
+    public let subNotchContentBounds: CGRect
+    /// 是否具有物理刘海
+    public let hasPhysicalNotch: Bool
+    /// 是否处于展开状态
+    public let isExpanded: Bool
+}
+
 /// 灵动岛布局结果：渲染层（SwiftUI）与 Hit-Test 层（AppKit）共同消费的唯一事实
 struct IslandLayout: Equatable, Sendable {
     /// 胶囊有效宽度
@@ -11,6 +29,8 @@ struct IslandLayout: Equatable, Sendable {
     let bottomCornerRadius: CGFloat
     /// 胶囊是否可见并参与交互（平直外接屏未展开常态严格隐藏）
     let isVisible: Bool
+    /// 空间分区拓扑模型（三槽安全插槽与刘海避让唯一事实源）
+    let spatial: IslandSpatialLayout
     
     /// SwiftUI 不透明度（不可见时严格为 0，不制造视觉污染）
     var opacity: Double {
@@ -38,25 +58,161 @@ enum IslandLayoutEngine {
     ///   - geometry: 本屏硬件几何测绘（紧凑宽唯一来源为 NotchGeometry.compactIslandWidth）
     ///   - state: 本屏交互状态机当前状态
     ///   - expandedSize: 当前激活插件声明的展开态期望尺寸
+    ///   - isAwakened: 是否已完成冷启动流体唤醒（未唤醒时物理刘海屏胶囊隐匿于刘海硬件死区之内）
     static func layout(
         geometry: NotchGeometry,
         state: IslandState,
-        expandedSize: CGSize
+        expandedSize: CGSize,
+        isAwakened: Bool = true
     ) -> IslandLayout {
         let isExpanded = state.isExpanded
         
-        let capsuleWidth = isExpanded ? expandedSize.width : geometry.compactIslandWidth
+        let compactWidth: CGFloat
+        if geometry.hasPhysicalNotch {
+            compactWidth = isAwakened ? geometry.compactIslandWidth : geometry.physicalNotchRect.width
+        } else {
+            compactWidth = geometry.compactIslandWidth
+        }
+        
+        let capsuleWidth = isExpanded ? expandedSize.width : compactWidth
         let capsuleHeight = isExpanded ? expandedSize.height : geometry.statusBarHeight
         let cornerRadius = isExpanded
             ? FluidTheme.CornerRadius.EXTENDED_BOTTOM
             : FluidTheme.CornerRadius.COMPACT_BOTTOM
         let isVisible = geometry.hasPhysicalNotch || isExpanded
         
+        let spatial = calculateSpatialLayout(
+            capsuleWidth: capsuleWidth,
+            capsuleHeight: capsuleHeight,
+            geometry: geometry,
+            isExpanded: isExpanded
+        )
+        
         return IslandLayout(
             capsuleWidth: capsuleWidth,
             capsuleHeight: capsuleHeight,
             bottomCornerRadius: cornerRadius,
-            isVisible: isVisible
+            isVisible: isVisible,
+            spatial: spatial
         )
+    }
+    
+    /// 计算非对称多区拓扑安全空间
+    static func calculateSpatialLayout(
+        capsuleWidth: CGFloat,
+        capsuleHeight: CGFloat,
+        geometry: NotchGeometry,
+        isExpanded: Bool
+    ) -> IslandSpatialLayout {
+        let capsuleSize = CGSize(width: capsuleWidth, height: capsuleHeight)
+        
+        guard capsuleWidth > 0 && capsuleHeight > 0 else {
+            return IslandSpatialLayout(
+                capsuleSize: .zero,
+                hardwareNotchBounds: .zero,
+                leadingWingBounds: .zero,
+                trailingWingBounds: .zero,
+                subNotchContentBounds: .zero,
+                hasPhysicalNotch: geometry.hasPhysicalNotch,
+                isExpanded: isExpanded
+            )
+        }
+        
+        if geometry.hasPhysicalNotch {
+            let notchWidth = geometry.physicalNotchRect.width
+            let notchHeight = geometry.statusBarHeight
+            let notchX = (capsuleWidth - notchWidth) / 2.0
+            let hardwareNotchBounds = CGRect(x: notchX, y: 0, width: notchWidth, height: notchHeight)
+            
+            let outerPadding = FluidTheme.Dimension.WING_OUTER_PADDING
+            let innerPadding = FluidTheme.Dimension.WING_INNER_PADDING
+            
+            // 左耳翼：从胶囊左侧延伸到硬件刘海左边缘
+            let leadingRawWidth = notchX - outerPadding - innerPadding
+            let leadingWidth = max(0, leadingRawWidth)
+            let leadingWingBounds = CGRect(
+                x: outerPadding,
+                y: 0,
+                width: leadingWidth,
+                height: notchHeight
+            )
+            
+            // 右耳翼：从硬件刘海右边缘延伸到胶囊右侧边缘
+            let trailingX = notchX + notchWidth + innerPadding
+            let trailingRawWidth = capsuleWidth - trailingX - outerPadding
+            let trailingWidth = max(0, trailingRawWidth)
+            let trailingWingBounds = CGRect(
+                x: trailingX,
+                y: 0,
+                width: trailingWidth,
+                height: notchHeight
+            )
+            
+            // 刘海下方主安全区（仅在展开态下存在延伸）
+            let subNotchContentBounds: CGRect
+            if isExpanded {
+                let topInset = notchHeight + FluidTheme.Dimension.NOTCH_CONTENT_SPACING
+                let horizontalPadding = FluidTheme.Dimension.EXPANDED_HORIZONTAL_PADDING
+                let bottomPadding = FluidTheme.Dimension.EXPANDED_BOTTOM_PADDING
+                let availableWidth = max(0, capsuleWidth - (horizontalPadding * 2.0))
+                let availableHeight = max(0, capsuleHeight - topInset - bottomPadding)
+                subNotchContentBounds = CGRect(
+                    x: horizontalPadding,
+                    y: topInset,
+                    width: availableWidth,
+                    height: availableHeight
+                )
+            } else {
+                subNotchContentBounds = .zero
+            }
+            
+            return IslandSpatialLayout(
+                capsuleSize: capsuleSize,
+                hardwareNotchBounds: hardwareNotchBounds,
+                leadingWingBounds: leadingWingBounds,
+                trailingWingBounds: trailingWingBounds,
+                subNotchContentBounds: subNotchContentBounds,
+                hasPhysicalNotch: true,
+                isExpanded: isExpanded
+            )
+        } else {
+            // 外接平直显示器：无物理硬件刘海死区，展开态从顶部舒适内边距平滑下延
+            let hardwareNotchBounds = CGRect.zero
+            
+            if isExpanded {
+                let topInset = FluidTheme.Dimension.FLAT_CONTENT_TOP_PADDING
+                let horizontalPadding = FluidTheme.Dimension.EXPANDED_HORIZONTAL_PADDING
+                let bottomPadding = FluidTheme.Dimension.EXPANDED_BOTTOM_PADDING
+                let availableWidth = max(0, capsuleWidth - (horizontalPadding * 2.0))
+                let availableHeight = max(0, capsuleHeight - topInset - bottomPadding)
+                
+                let subNotchContentBounds = CGRect(
+                    x: horizontalPadding,
+                    y: topInset,
+                    width: availableWidth,
+                    height: availableHeight
+                )
+                
+                return IslandSpatialLayout(
+                    capsuleSize: capsuleSize,
+                    hardwareNotchBounds: hardwareNotchBounds,
+                    leadingWingBounds: .zero,
+                    trailingWingBounds: .zero,
+                    subNotchContentBounds: subNotchContentBounds,
+                    hasPhysicalNotch: false,
+                    isExpanded: true
+                )
+            } else {
+                return IslandSpatialLayout(
+                    capsuleSize: .zero,
+                    hardwareNotchBounds: .zero,
+                    leadingWingBounds: .zero,
+                    trailingWingBounds: .zero,
+                    subNotchContentBounds: .zero,
+                    hasPhysicalNotch: false,
+                    isExpanded: false
+                )
+            }
+        }
     }
 }

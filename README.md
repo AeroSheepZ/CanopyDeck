@@ -6,7 +6,7 @@
 [![Platform](https://img.shields.io/badge/Platform-macOS%2014.0%2B-orange.svg)](https://www.apple.com/macos/)
 [![Language](https://img.shields.io/badge/Language-Swift%206.4%2B-brightgreen.svg)](https://swift.org)
 [![Dependencies](https://img.shields.io/badge/Dependencies-0%20(Pure%20Native)-blue.svg)](Package.swift)
-[![Tests](https://img.shields.io/badge/Tests-25%20passed-success.svg)](Tests/CanopyDeckTests)
+[![Tests](https://img.shields.io/badge/Tests-29%20passed-success.svg)](Tests/CanopyDeckTests)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 ---
@@ -21,8 +21,10 @@
 
 - **100% 纯原生 Swift 6 驱动**：全面采用 Swift 6 原生 `@Observable` 宏实现属性级微秒级响应，辅以 AppKit 常驻吸顶视口（`StableViewport`）+ SwiftUI 声明式卡片渲染，内存占用极低，冷启动 < 100ms。
 - **硬件级事件物理穿透 (Zero-Occlusion Passthrough)**：仅在可见灵动岛胶囊有效像素区认领鼠标，透明区域 100% 物理直通底层应用（底层浏览器标签栏、书签栏点击毫无阻碍）。
+- **非对称三区空间拓扑与三槽架构 (`IslandSpatialLayout`)**：独创强类型空间拓扑网格，彻底避让物理刘海硬件盲区；展开态 100% 榨干刘海两翼空间（左翼导航/徽标、右翼操作/指示），主视口于刘海下方安全展开。
+- **冷启动流体物理唤醒 (Fluid Wake-up Sequence)**：首帧胶囊几何精准隐匿于硬件刘海死区内，随后在 Apple 物理弹簧驱动下如破茧展翅般向两侧自然舒展，彻底消除生硬突兀感。
 - **Apple 级流体弹簧形变**：纯黑实体吸光喇叭口底座，自适应内容尺寸丝滑拉伸，杜绝任何窗口频繁重分配与黑边闪烁。
-- **声明式微内核插件标准 (`CanopyPlugin`)**：提供紧凑态耳翼（Compact）与展开卡片（Expanded）的标准插件契约，支持生命周期感知（`onExpand` / `onCollapse`），折叠后自动休眠高频计算。
+- **声明式微内核插件标准 (`CanopyPlugin`)**：提供紧凑态耳翼（Compact）、展开态耳翼（Expanded Wings）与主卡片（Expanded Main）的标准插件契约，支持生命周期感知（`onExpand` / `onCollapse`），折叠后自动休眠高频计算。
 - **单一真实来源持久化 (`SettingsStore`)**：集中式强类型配置仓储，杜绝散落 `@AppStorage`，无缝联动 `SMAppService` 登录自启动管理。
 - **双权限安全探针 (`PermissionManager`)**：标准化前置检测 Accessibility（辅助功能）与 ScreenCapture（屏幕录制）状态，提供直达系统设置的深层路由引导。
 - **100% 官方公开 API 与零外部依赖**：零私有 CGS 黑魔法，零第三方包，无畏 macOS 大版本升级。
@@ -41,7 +43,7 @@
 | **网络层** | 原生 URLSession + async/await | 纯标准库实现，严禁引入 Alamofire 等冗余第三方包。 |
 | **扩展系统** | 进程内原生 Swift Plugin SPI (`CanopyPlugin`) | 严格遵循 `@MainActor` 与生命周期钩子，确保折叠态 0 CPU 占用；拒绝早期过早 XPC 引入渲染断层。 |
 | **权限管理** | Accessibility + ScreenCapture 双权限探针 | 遵循 Fail-Fast 原则，未授权时显式降级并在日志暴露，杜绝隐性失效。 |
-| **测试与质量** | Swift Testing + XCTest | 14 项全量测试用例 100% 覆盖几何测绘、状态机、持久化仓储、权限探针与插件 SPI。 |
+| **测试与质量** | Swift Testing + XCTest | 全量测试用例 100% 覆盖几何测绘、空间拓扑、状态机、持久化仓储、权限探针与插件 SPI。 |
 
 ---
 

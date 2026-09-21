@@ -93,4 +93,18 @@ struct IslandStateMachineTests {
         #expect(machine.currentState == .compact)
         #expect(machine.presentationMode == .plugin)
     }
+    
+    @Test("验证 isAwakened 唤醒标记与多屏隔离")
+    @MainActor
+    func testAwakenedState() {
+        let machine1 = IslandStateMachine(displayID: 1)
+        let machine2 = IslandStateMachine(displayID: 2)
+        
+        #expect(machine1.isAwakened == false)
+        #expect(machine2.isAwakened == false)
+        
+        machine1.markAwakened()
+        #expect(machine1.isAwakened == true)
+        #expect(machine2.isAwakened == false)
+    }
 }

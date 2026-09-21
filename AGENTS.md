@@ -64,14 +64,14 @@ CanopyDeck/
 │   │   ├── Theme/                    # 纯黑实体底座形变与流体弹簧曲线 (IslandBaseShape, FluidSpring)
 │   │   ├── Geometry/                 # 屏幕拓扑、刘海硬件几何测量与热区感知 (ScreenManager, NotchGeometry)
 │   │   ├── Interaction/              # 顶边缘光标节流感知与有限状态机 (InteractionMonitor, IslandStateMachine)
-│   │   ├── Layout/                   # 灵动岛布局唯一事实源，渲染与 Hit-Test 共同消费 (IslandLayoutEngine)
+│   │   ├── Layout/                   # 灵动岛布局与空间拓扑唯一事实源，渲染与 Hit-Test 共同消费 (IslandLayoutEngine, IslandSpatialLayout)
 │   │   ├── Permissions/              # 系统权限检测与授权引导 (PermissionManager, PermissionType)
 │   │   └── Persistence/              # 用户偏好单一真实来源与持久化 (SettingsStore, UserSettings)
 │   └── Host/                         # 灵动岛宿主视图、插件抽象标准与注册仲裁 (IslandHostView, CanopyPlugin, PluginRegistry, BuiltinDemoPlugin)
 └── Tests/CanopyDeckTests/            # Swift Testing 自动化单元测试套件
     ├── NotchGeometryTests.swift      # 物理刘海居中计算、外接屏 0 宽隐退与几何相等性测试
     ├── IslandStateMachineTests.swift # 紧凑态初始值、手动切换与幂等立接收起测试
-    ├── IslandLayoutEngineTests.swift # 紧凑/展开布局、平直屏隐藏归零与视口内矩形居中测试
+    ├── IslandLayoutEngineTests.swift # 空间拓扑、冷启动隐匿态、紧凑/展开布局、平直屏隐藏归零与视口内矩形居中测试
     ├── PluginRegistryTests.swift     # 注册排序、engaged 仲裁、回落常驻与生命周期引用计数测试
     ├── SettingsStoreTests.swift      # 偏好默认值、持久化更新重载与重置默认值测试
     ├── PermissionManagerTests.swift  # 权限类型枚举、深层路由 URL 与状态判定测试
@@ -158,6 +158,11 @@ CanopyDeck/
 - **严禁创建独立设置窗口**：严禁创建任何形式的独立辅助窗口（如 AppKit 独立设置面板、SwiftUI `Settings` / `WindowGroup` 场景）；
 - **托盘直通展开态导航**：系统托盘菜单中的设置项直接展开当前显示器的灵动岛并切换至内嵌设置面板，达成沉浸式统一交互。
 
+### 2.11 冷启动流体唤醒与空间拓扑不变量（Fluid Wake-up & Spatial Region Invariant）
+- **冷启动首帧硬件死区隐匿**：视口建立首帧，胶囊宽度必须严格钳制为物理刘海硬件宽度（`physicalNotchRect.width`），耳翼完全收拢于不可见硬件死区内，严禁首帧直接跳变为终态宽度导致视觉跳闪；
+- **流体弹簧展翅唤醒**：在微延迟（常量见 `FluidTheme.Timing.WAKEUP_ANIMATION_DELAY`）后由流体弹簧（常量见 `FluidTheme.Animation.FLUID_SPRING`）平滑向两端拉伸长出耳翼，耳翼内容同步执行微缩放与淡入；
+- **非对称三区拓扑唯一事实**：胶囊内部所有交互与内容必须严格由 `IslandSpatialLayout` 空间拓扑网格驱动，禁止任何内容与物理刘海硬件死区（`hardwareNotchBounds`）产生重叠；展开态必须 100% 榨干利用刘海左右两翼空间（`leadingWingBounds` 与 `trailingWingBounds`），主视口安全下沉坐落于 `subNotchContentBounds`。
+
 ---
 
 ## 3. 视口体系与流体交互准则
@@ -166,7 +171,8 @@ CanopyDeck/
 - **内建物理刘海屏 (`hasPhysicalNotch == true`)**：
   - 状态栏高度以系统安全区（`safeAreaTop`）实测为准；无安全区数据时兜底 `FluidTheme.Dimension.DEFAULT_STATUS_BAR_HEIGHT`；
   - 顶部保留硬件级平滑耳翼（半径常量见 `FluidTheme.CornerRadius.TOP_EAR`，上限常量见 `FluidTheme.CornerRadius.TOP_EAR_MAX`）；
-  - 紧凑态有效宽度统一由 `NotchGeometry.compactIslandWidth` 派生，微内核插件耳翼在紧凑态下贴合刘海轮廓呈现。
+  - 紧凑态有效宽度统一由 `NotchGeometry.compactIslandWidth` 派生，耳翼跨度由常量 `FluidTheme.Dimension.EAR_WING_SPAN` 定义，耳翼内容必须施加容器级单行截断（`.lineLimit(1)`）；
+  - 展开态下物理刘海两翼空间（外侧避让边距见 `FluidTheme.Dimension.WING_OUTER_PADDING`，内侧避让边距见 `FluidTheme.Dimension.WING_INNER_PADDING`）对称分配为左翼导航/徽标槽与右翼操作/指示槽，主视口以呼吸间距（常量见 `FluidTheme.Dimension.NOTCH_CONTENT_SPACING`）安全下沉避让。
 - **外接平直显示器 (`hasPhysicalNotch == false`)**：
   - 平直屏无硬件死区，折叠常态下 `compactIslandWidth == 0.0` 且 `physicalNotchRect == .zero`；
   - 常态下 100% 隐形且鼠标完全穿透，不制造视觉污染；
@@ -176,6 +182,7 @@ CanopyDeck/
 - **碰顶唤醒深度**：光标距离屏幕顶边缘小于等于阈值（常量见 `NotchGeometry.TOP_EDGE_HOT_ZONE_THRESHOLD`）判定为碰顶；
 - **移入意图识别防抖**：悬停展开延迟默认值派生自常量 `FluidTheme.Timing.HOVER_EXPAND_DELAY`，运行时以用户设置 `UserSettings.hoverExpandDelayMs` 为准，光标快速划过顶部不触发展开；
 - **移出离开缓冲**：离开灵动岛后保留宽限缓冲（默认值派生自常量 `FluidTheme.Timing.COLLAPSE_DELAY`，运行时以 `UserSettings.collapseDelayMs` 为准），防止轻微滑出误收起；
+- **冷启动流体唤醒微延迟**：视口就绪到启动展翅动画的等待时长由常量 `FluidTheme.Timing.WAKEUP_ANIMATION_DELAY` 唯一定义；
 - **50Hz 节流熔断**：`InteractionMonitor` 按节流间隔（常量见 `FluidTheme.Timing.MOUSE_THROTTLE_INTERVAL`）在顶部监听带（比例常量见 `NotchGeometry.TOP_EDGE_FUSE_BAND_RATIO`）之外快速熔断，不做无谓的距离计算，确保空闲时 0 CPU 占用。
 
 ---

@@ -71,7 +71,6 @@ public final class BuiltinDemoPlugin: CanopyPlugin {
     public func compactLeadingView() -> AnyView? {
         AnyView(
             CanopyLogoView(size: 16, cornerRadius: 4)
-                .padding(.horizontal, 4)
         )
     }
     
@@ -84,47 +83,50 @@ public final class BuiltinDemoPlugin: CanopyPlugin {
                 Text("Deck")
                     .font(.system(size: 9, weight: .semibold, design: .monospaced))
                     .foregroundColor(.white.opacity(0.85))
+                    .lineLimit(1)
             }
-            .padding(.horizontal, 4)
+        )
+    }
+    
+    public func expandedLeadingView() -> AnyView? {
+        AnyView(
+            HStack(spacing: 6) {
+                CanopyLogoView(size: 20, cornerRadius: 5)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("CanopyDeck")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.white)
+                    Text("常驻就绪")
+                        .font(.system(size: 8))
+                        .foregroundColor(.white.opacity(0.55))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        )
+    }
+    
+    public func expandedTrailingView() -> AnyView? {
+        AnyView(
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(Color(red: 0.2, green: 0.85, blue: 0.4))
+                    .frame(width: 5, height: 5)
+                Text("活跃")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundColor(.white.opacity(0.85))
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2.5)
+            .background(Color.white.opacity(0.08))
+            .clipShape(Capsule())
+            .frame(maxWidth: .infinity, alignment: .trailing)
         )
     }
     
     public func expandedView() -> AnyView {
         AnyView(
             VStack(alignment: .leading, spacing: 8) {
-                // 顶部品牌与实况标识
-                HStack(spacing: 8) {
-                    CanopyLogoView(size: 26, cornerRadius: 6)
-                    
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("CanopyDeck")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(.white)
-                        Text("灵动甲板 · 常驻就绪")
-                            .font(.system(size: 10))
-                            .foregroundColor(.white.opacity(0.55))
-                    }
-                    
-                    Spacer()
-                    
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(Color(red: 0.2, green: 0.85, blue: 0.4))
-                            .frame(width: 5, height: 5)
-                        Text("活跃")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundColor(.white.opacity(0.85))
-                    }
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Color.white.opacity(0.08))
-                    .clipShape(Capsule())
-                }
-                
-                Divider()
-                    .background(Color.white.opacity(0.12))
-                
-                // 状态卡片网格
+                // 状态卡片网格（刘海下方安全区完整呈现）
                 HStack(spacing: 8) {
                     // 屏幕形态卡片
                     HStack(spacing: 6) {
@@ -140,10 +142,10 @@ public final class BuiltinDemoPlugin: CanopyPlugin {
                                 .foregroundColor(.white.opacity(0.9))
                         }
                     }
-                    .padding(7)
+                    .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.white.opacity(0.06))
-                    .cornerRadius(7)
+                    .cornerRadius(8)
                     
                     // 触控交互卡片
                     HStack(spacing: 6) {
@@ -159,14 +161,13 @@ public final class BuiltinDemoPlugin: CanopyPlugin {
                                 .foregroundColor(.white.opacity(0.9))
                         }
                     }
-                    .padding(7)
+                    .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.white.opacity(0.06))
-                    .cornerRadius(7)
+                    .cornerRadius(8)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         )
     }
     
