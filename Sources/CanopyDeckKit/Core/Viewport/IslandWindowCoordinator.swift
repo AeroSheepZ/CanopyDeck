@@ -34,14 +34,6 @@ public final class IslandWindowCoordinator {
             .store(in: &cancellables)
     }
     
-    /// 灵动岛内嵌设置面板视图提供者（外部宿主通过 registerSettingsViewProvider 注入）
-    public private(set) var settingsViewProvider: (@MainActor () -> AnyView)?
-    
-    /// 注册灵动岛内嵌设置面板视图提供者
-    public func registerSettingsViewProvider(_ provider: @escaping @MainActor () -> AnyView) {
-        self.settingsViewProvider = provider
-    }
-    
     /// 获取指定屏幕的状态机
     public func stateMachine(for displayID: CGDirectDisplayID) -> IslandStateMachine? {
         return machinesByDisplay[displayID]
@@ -59,11 +51,13 @@ public final class IslandWindowCoordinator {
         fatalError("CanopyDeck: 严重底层硬件拓扑异常，当前无法定位任何可用显示器")
     }
     
-    /// 展开指定屏幕（或当前光标所在屏幕）的灵动岛并直达内嵌设置面板
-    public func openSettings(on targetDisplayID: CGDirectDisplayID? = nil) {
+    /// 展开指定屏幕（或当前光标所在屏幕）的灵动岛并直达指定插槽填充者
+    ///
+    /// 本调度中心不认识任何具体面板身份：面板标识由调用方（面板自身所在模块）提供。
+    public func showSurface(_ id: IslandSurfaceID, on targetDisplayID: CGDirectDisplayID? = nil) {
         let displayID = targetDisplayID ?? currentTargetDisplayID
         guard let machine = machinesByDisplay[displayID] else { return }
-        machine.openSettings()
+        machine.showSurface(id)
     }
     
     /// 切换指定屏幕（或当前光标所在屏幕）灵动岛展开/收起
@@ -141,14 +135,8 @@ public final class IslandWindowCoordinator {
     }
     
     /// 计算吸顶视口的物理 Frame（保持固定充裕空间，内部由 SwiftUI 形变）
+    /// 视口 Frame 是布局事实，唯一出处为 IslandLayoutEngine（渲染、Hit-Test 与悬停感知共同消费）
     private func calculateViewportFrame(for geometry: NotchGeometry) -> NSRect {
-        let screenFrame = geometry.screenFrame
-        let viewportWidth: CGFloat = min(screenFrame.width, FluidTheme.Dimension.MAX_VIEWPORT_WIDTH)
-        let viewportHeight: CGFloat = FluidTheme.Dimension.VIEWPORT_HEIGHT
-        
-        let x = screenFrame.minX + (screenFrame.width - viewportWidth) / 2.0
-        let y = screenFrame.maxY - viewportHeight
-        
-        return NSRect(x: x, y: y, width: viewportWidth, height: viewportHeight)
+        return IslandLayoutEngine.viewportFrame(for: geometry)
     }
 }

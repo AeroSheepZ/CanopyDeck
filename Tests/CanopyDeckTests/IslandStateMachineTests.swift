@@ -56,43 +56,61 @@ struct IslandStateMachineTests {
         // 模拟快速划过热区，立即触发移出取消
         machine.cancelPendingExpand()
         
-        // 等待超过防抖时延 (HOVER_EXPAND_DELAY)
-        try? await Task.sleep(nanoseconds: 200_000_000) // 200ms
+        // 等待超过防抖时延上限（SettingsLimits.HOVER_EXPAND_DELAY_MS.upperBound）
+        try? await Task.sleep(nanoseconds: Self.HOVER_SETTLE_NANOSECONDS)
         
         // 状态必须稳固保持在 compact，不得误展开
         #expect(machine.currentState == .compact)
     }
     
-    @Test("验证 openSettings 直达设置面板与模态流转")
+    @Test("验证 showSurface 直达指定面板与收起后身份复位")
     @MainActor
-    func testPresentationModes() {
+    func testSurfaceSwitching() {
         let machine = IslandStateMachine(displayID: 1)
+        let testSurfaceID = IslandSurfaceID("com.canopydeck.test.panel")
         #expect(machine.currentState == .compact)
-        #expect(machine.presentationMode == .plugin)
+        #expect(machine.activeSurfaceID == .pluginLive)
         
-        // 直达设置
-        machine.openSettings()
+        // 直达指定插槽填充者
+        machine.showSurface(testSurfaceID)
         #expect(machine.currentState == .extended)
-        #expect(machine.presentationMode == .settings)
+        #expect(machine.activeSurfaceID == testSurfaceID)
         
-        // 切换回插件实况
-        machine.showPlugin()
-        #expect(machine.presentationMode == .plugin)
-        #expect(machine.currentState == .extended)
-        
-        // 模态反转切换
-        machine.togglePresentationMode()
-        #expect(machine.presentationMode == .settings)
-        machine.togglePresentationMode()
-        #expect(machine.presentationMode == .plugin)
-        
-        // 展开设置态下立即收起，模态重置为 plugin
-        machine.openSettings()
-        #expect(machine.presentationMode == .settings)
+        // 收起后必须复位到插件实况通道，绝不残留上次浏览的面板
         machine.collapseNow()
         #expect(machine.currentState == .compact)
-        #expect(machine.presentationMode == .plugin)
+        #expect(machine.activeSurfaceID == .pluginLive)
+        
+        // 手动 toggle 同样复位
+        machine.showSurface(testSurfaceID)
+        #expect(machine.activeSurfaceID == testSurfaceID)
+        machine.toggle()
+        #expect(machine.currentState == .compact)
+        #expect(machine.activeSurfaceID == .pluginLive)
     }
+    
+    @Test("验证离开宽限可被悬停撤销，撤销后确实不收起")
+    @MainActor
+    func testCancelPendingCollapse() async {
+        let machine = IslandStateMachine(displayID: 1)
+        machine.toggle()
+        #expect(machine.currentState == .extended)
+        
+        // 光标离开又立刻回到岛内：离开宽限被撤销，必须保持展开
+        machine.handleMouseLeave()
+        machine.cancelPendingCollapse()
+        try? await Task.sleep(nanoseconds: Self.COLLAPSE_SETTLE_NANOSECONDS)
+        #expect(machine.currentState == .extended)
+        
+        // 真实离开且不撤销：超过最大可配宽限后必须收起
+        machine.handleMouseLeave()
+        try? await Task.sleep(nanoseconds: Self.COLLAPSE_SETTLE_NANOSECONDS)
+        #expect(machine.currentState == .compact)
+    }
+    
+    /// 等待时长一律取偏好可配区间上限之上，确保结论与用户当前偏好取值无关
+    private static let HOVER_SETTLE_NANOSECONDS = UInt64((SettingsLimits.HOVER_EXPAND_DELAY_MS.upperBound + 200)) * 1_000_000
+    private static let COLLAPSE_SETTLE_NANOSECONDS = UInt64((SettingsLimits.COLLAPSE_DELAY_MS.upperBound + 300)) * 1_000_000
     
     @Test("验证 isAwakened 唤醒标记与多屏隔离")
     @MainActor

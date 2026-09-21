@@ -31,6 +31,11 @@ public final class SettingsStore {
         save(current)
     }
     
+    /// 类型安全的单字段写入（统一收敛视图层的偏好写入路径）
+    public func set<Value>(_ keyPath: WritableKeyPath<UserSettings, Value>, to value: Value) {
+        update { $0[keyPath: keyPath] = value }
+    }
+    
     /// 保存设置
     public func save(_ newSettings: UserSettings) {
         self.settings = newSettings

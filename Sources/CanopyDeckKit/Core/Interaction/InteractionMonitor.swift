@@ -2,7 +2,11 @@ import Foundation
 import AppKit
 import CoreGraphics
 
-/// 交互与光标监控器：负责顶边缘碰顶唤醒、防抖以及屏幕下半部 0 CPU 节流熔断
+/// 交互与光标监控器：负责顶边缘碰顶唤醒、悬停感知、防抖以及屏幕下半部 0 CPU 节流熔断
+///
+/// **悬停意图的唯一所有者**。判定区域 = 本屏灵动岛胶囊交互矩形 ∪ 顶边缘唤醒热区，几何一律取自
+/// `IslandLayoutEngine`。视图层严禁再自行判定 hover——两个判定源各自撤销对方的未决定时器，
+/// 会让悬停展开被下一条鼠标事件立刻作废，表现为「只有点击能唤出」。
 @MainActor
 public final class InteractionMonitor {
     public static let shared = InteractionMonitor()
@@ -82,7 +86,6 @@ public final class InteractionMonitor {
             return
         }
         
-        let screenFrame = screen.frame
         let displayID = screen.displayID
         
         guard let machine = IslandWindowCoordinator.shared.stateMachine(for: displayID),
@@ -90,24 +93,55 @@ public final class InteractionMonitor {
             return
         }
         
-        // 屏幕中下半部快速熔断（节约 CPU）：光标位于顶部监听带之下时取消未决定时器后快速退出
-        let upperBandThreshold = screenFrame.maxY - (screenFrame.height * NotchGeometry.TOP_EDGE_FUSE_BAND_RATIO)
-        guard mouseLocation.y >= upperBandThreshold else {
-            if machine.currentState == .compact {
-                machine.cancelPendingExpand()
-            }
+        let preferences = settingsStore.settings
+        
+        // 屏幕下半部快速熔断（节约 CPU）：岛体恒属吸顶常驻视口，光标落在视口底沿之下时，
+        // 本屏岛体任何形态（含全高展开面板）都不可能覆盖光标，故可安全短路为离开。
+        // 严禁改用屏幕高度比例取阈值：展开面板高度可远超该比例带，会把面板下半部误判为离开，
+        // 表现为光标在面板内下移即触发收起、下半屏控件无法操作。
+        let viewportFrame = IslandLayoutEngine.viewportFrame(for: geom)
+        guard mouseLocation.y >= viewportFrame.minY else {
+            machine.handleMouseLeave()
             return
         }
         
-        // 碰顶热区判断（委托 NotchGeometry 纯几何计算，消除 Feature Envy）
-        let isExternalHotZoneEnabled = settingsStore.settings.enableExternalHotZone
-        if geom.isPointInTopHotZone(mouseLocation, enableExternalHotZone: isExternalHotZoneEnabled) {
-            machine.handleMouseEnter()
-        } else {
-            // 光标划出热区：若处于紧凑态，立即取消挂起的展开防抖定时器，避免快速划过误触发展开
-            if machine.currentState == .compact {
+        let isHovering = isCursorInsideIsland(mouseLocation, geometry: geom, machine: machine)
+                                    || geom.isPointInTopHotZone(
+                                        mouseLocation,
+                                        enableExternalHotZone: preferences.enableExternalHotZone,
+                                        externalHotZoneSpan: preferences.externalHotZoneSpan
+                                    )
+        
+        if isHovering {
+            if preferences.enableHoverToExpand {
+                machine.handleMouseEnter()
+            } else {
+                // 悬停自动展开已关闭：仅抑制展开，光标仍在岛内时依旧不得收起
                 machine.cancelPendingExpand()
+                machine.cancelPendingCollapse()
             }
+        } else {
+            // 移出即交给离开宽限定时器：紧凑态下等价于撤销未决展开，展开态下等价于启动收起宽限
+            machine.handleMouseLeave()
         }
+    }
+    
+    /// 光标是否落在本屏灵动岛胶囊的有效交互矩形内（全局 Cocoa 坐标，与 Hit-Test 同源同算）
+    private func isCursorInsideIsland(
+        _ mouseLocation: CGPoint,
+        geometry: NotchGeometry,
+        machine: IslandStateMachine
+    ) -> Bool {
+        guard let surface = IslandSurfaceResolver.shared.surface(for: machine.activeSurfaceID) else {
+            return false
+        }
+        let islandRect = IslandLayoutEngine.capsuleScreenRect(
+            for: geometry,
+            state: machine.currentState,
+            expandedSize: surface.preferredExpandedSize,
+            isAwakened: machine.isAwakened
+        )
+        guard !islandRect.isEmpty else { return false }
+        return islandRect.contains(mouseLocation)
     }
 }

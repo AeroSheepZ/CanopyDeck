@@ -6,7 +6,7 @@
 [![Platform](https://img.shields.io/badge/Platform-macOS%2014.0%2B-orange.svg)](https://www.apple.com/macos/)
 [![Language](https://img.shields.io/badge/Language-Swift%206.4%2B-brightgreen.svg)](https://swift.org)
 [![Dependencies](https://img.shields.io/badge/Dependencies-0%20(Pure%20Native)-blue.svg)](Package.swift)
-[![Tests](https://img.shields.io/badge/Tests-29%20passed-success.svg)](Tests/CanopyDeckTests)
+[![Tests](https://img.shields.io/badge/Tests-46%20passed-success.svg)](Tests/CanopyDeckTests)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 ---
@@ -25,7 +25,8 @@
 - **冷启动流体物理唤醒 (Fluid Wake-up Sequence)**：首帧胶囊几何精准隐匿于硬件刘海死区内，随后在 Apple 物理弹簧驱动下如破茧展翅般向两侧自然舒展，彻底消除生硬突兀感。
 - **Apple 级流体弹簧形变**：纯黑实体吸光喇叭口底座，自适应内容尺寸丝滑拉伸，杜绝任何窗口频繁重分配与黑边闪烁。
 - **声明式微内核插件标准 (`CanopyPlugin`)**：提供紧凑态耳翼（Compact）、展开态耳翼（Expanded Wings）与主卡片（Expanded Main）的标准插件契约，支持生命周期感知（`onExpand` / `onCollapse`），折叠后自动休眠高频计算。
-- **单一真实来源持久化 (`SettingsStore`)**：集中式强类型配置仓储，杜绝散落 `@AppStorage`，无缝联动 `SMAppService` 登录自启动管理。
+- **灵动岛内嵌设置面板**：偏好、插件与系统三个分组全量在灵动岛展开态视口内闭环呈现，可调交互时序与唤出行为、逐插件启用停用、申请双权限并一键恢复默认，全程不产生任何独立系统窗口。
+- **单一真实来源持久化 (`SettingsStore`)**：集中式强类型配置仓储，杜绝散落 `@AppStorage`，偏好结构演进不丢失既有设置，无缝联动 `SMAppService` 登录自启动管理。
 - **双权限安全探针 (`PermissionManager`)**：标准化前置检测 Accessibility（辅助功能）与 ScreenCapture（屏幕录制）状态，提供直达系统设置的深层路由引导。
 - **100% 官方公开 API 与零外部依赖**：零私有 CGS 黑魔法，零第三方包，无畏 macOS 大版本升级。
 

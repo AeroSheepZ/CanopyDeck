@@ -102,6 +102,17 @@ struct NotchShape: Shape {
             closesTopEdge: true
         )
     }
+    
+    /// 由灵动岛底座度量构建填充形状
+    ///
+    /// 顶部喇叭弧半径经 `FluidTheme.CornerRadius.topEarRadius(hasPhysicalNotch:)` 唯一定夺——
+    /// 底座填充、描边与内容裁剪一律经此构建，耳翼布局留白亦消费同一判定，严禁各自重算导致轮廓漂移。
+    init(cornerRadius: CGFloat, hasPhysicalNotch: Bool) {
+        self.init(
+            bottomCornerRadius: cornerRadius,
+            topEarRadius: FluidTheme.CornerRadius.topEarRadius(hasPhysicalNotch: hasPhysicalNotch)
+        )
+    }
 }
 
 /// 刘海下半部与侧边缘描边形状（顶部贴屏平直开口，绝无顶边反光白线）
@@ -130,6 +141,14 @@ struct NotchBorderShape: Shape {
             closesTopEdge: false
         )
     }
+    
+    /// 由灵动岛底座度量构建描边形状（耳半径判定与 `NotchShape` 同源）
+    init(cornerRadius: CGFloat, hasPhysicalNotch: Bool) {
+        self.init(
+            bottomCornerRadius: cornerRadius,
+            topEarRadius: FluidTheme.CornerRadius.topEarRadius(hasPhysicalNotch: hasPhysicalNotch)
+        )
+    }
 }
 
 /// 统一灵动岛流体底座视图
@@ -146,16 +165,18 @@ struct IslandBaseShape: View {
     }
     
     var body: some View {
-        let topEar = hasPhysicalNotch ? FluidTheme.CornerRadius.TOP_EAR : 0.0
-        
         ZStack {
-            NotchShape(bottomCornerRadius: cornerRadius, topEarRadius: topEar)
+            NotchShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
                 .fill(FluidTheme.ColorPalette.BACKGROUND)
             
-            NotchBorderShape(bottomCornerRadius: cornerRadius, topEarRadius: topEar)
+            NotchBorderShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
                 .stroke(
                     FluidTheme.ColorPalette.BORDER_GRADIENT,
-                    style: StrokeStyle(lineWidth: 1.0, lineCap: .round, lineJoin: .round)
+                    style: StrokeStyle(
+                        lineWidth: FluidTheme.Dimension.BORDER_LINE_WIDTH,
+                        lineCap: .round,
+                        lineJoin: .round
+                    )
                 )
         }
     }

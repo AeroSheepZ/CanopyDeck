@@ -76,10 +76,11 @@ public final class BuiltinDemoPlugin: CanopyPlugin {
     
     public func compactTrailingView() -> AnyView? {
         AnyView(
-            HStack(spacing: 3) {
+            HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
                 Circle()
                     .fill(Color(red: 0.2, green: 0.85, blue: 0.4))
-                    .frame(width: 5, height: 5)
+                    .frame(width: FluidTheme.Chrome.WING_STATUS_DOT_SIZE,
+                           height: FluidTheme.Chrome.WING_STATUS_DOT_SIZE)
                 Text("Deck")
                     .font(.system(size: 9, weight: .semibold, design: .monospaced))
                     .foregroundColor(.white.opacity(0.85))
@@ -90,36 +91,42 @@ public final class BuiltinDemoPlugin: CanopyPlugin {
     
     public func expandedLeadingView() -> AnyView? {
         AnyView(
-            HStack(spacing: 6) {
+            HStack(spacing: FluidTheme.Chrome.PLUGIN_ICON_NAME_SPACING) {
                 CanopyLogoView(size: 20, cornerRadius: 5)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("CanopyDeck")
-                        .font(.system(size: 11, weight: .semibold))
+                    // 名称唯一事实为 manifest.name，严禁在视图内另写一份字面量
+                    Text(manifest.name)
+                        .font(.system(size: FluidTheme.Chrome.PLUGIN_NAME_FONT_SIZE, weight: .semibold))
                         .foregroundColor(.white)
+                        .lineLimit(1)
                     Text("常驻就绪")
-                        .font(.system(size: 8))
+                        .font(.system(size: FluidTheme.Chrome.WING_STATUS_FONT_SIZE))
                         .foregroundColor(.white.opacity(0.55))
+                        .lineLimit(1)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // 刻意不声明槽内对齐、也不撑满宽度：插件只提供**固有尺寸**内容，
+            // 「撑满槽位 + 贴可见外沿」由支持层统一施加（见 CanopyPlugin 契约）。
         )
     }
     
     public func expandedTrailingView() -> AnyView? {
         AnyView(
-            HStack(spacing: 4) {
+            HStack(spacing: FluidTheme.Chrome.WING_STATUS_SPACING) {
                 Circle()
                     .fill(Color(red: 0.2, green: 0.85, blue: 0.4))
-                    .frame(width: 5, height: 5)
+                    .frame(width: FluidTheme.Chrome.WING_STATUS_DOT_SIZE,
+                           height: FluidTheme.Chrome.WING_STATUS_DOT_SIZE)
                 Text("活跃")
                     .font(.system(size: 9, weight: .medium))
                     .foregroundColor(.white.opacity(0.85))
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2.5)
-            .background(Color.white.opacity(0.08))
+            .padding(.horizontal, FluidTheme.Chrome.WING_STATUS_HORIZONTAL_PADDING)
+            .padding(.vertical, FluidTheme.Chrome.WING_STATUS_VERTICAL_PADDING)
+            .background(Color.white.opacity(FluidTheme.Chrome.WING_STATUS_BACKGROUND_OPACITY))
             .clipShape(Capsule())
-            .frame(maxWidth: .infinity, alignment: .trailing)
+            // 刻意不撑满宽度：插件只提供**固有尺寸**内容，
+            // 「撑满槽位 + 贴可见外沿（把宿主切换按钮顶到最外端）」由支持层统一施加。
         )
     }
     

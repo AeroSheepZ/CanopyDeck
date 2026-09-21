@@ -32,10 +32,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 注册内置插件（多插件仲裁的唯一注册入口）
         PluginRegistry.shared.register(BuiltinDemoPlugin.shared)
         
-        // 注册灵动岛内嵌设置面板提供者（单一视口闭环不变量）
-        IslandWindowCoordinator.shared.registerSettingsViewProvider {
-            AnyView(SettingsView())
-        }
+        // 登记灵动岛内嵌设置面板：与插件实况同构的插槽填充者，宿主呈现层不识别其身份
+        // （单一视口闭环不变量：所有界面一律经插槽契约在灵动岛展开态内呈现）
+        IslandSurfaceResolver.shared.registerBuiltin(SettingsIslandSurface(), for: .settings)
         
         // 启动灵动岛多屏视口管理
         IslandWindowCoordinator.shared.start()
@@ -57,7 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         
         let menu = NSMenu()
-        menu.addItem(NSMenuItem(title: "CanopyDeck v0.1.0", action: nil, keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: AppVersion.menuTitle, action: nil, keyEquivalent: ""))
         menu.addItem(NSMenuItem.separator())
         
         let toggleItem = NSMenuItem(title: "切换展开/收起", action: #selector(toggleIsland), keyEquivalent: "d")
@@ -83,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     @objc private func openSettings() {
-        IslandWindowCoordinator.shared.openSettings()
+        IslandWindowCoordinator.shared.showSurface(.settings)
     }
     
     @objc private func quitApp() {

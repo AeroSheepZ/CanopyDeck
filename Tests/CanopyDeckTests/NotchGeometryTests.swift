@@ -128,4 +128,46 @@ struct NotchGeometryTests {
         // 开关关闭时，即使在中央受限热区碰顶也不唤醒
         #expect(!flatGeom.isPointInTopHotZone(CGPoint(x: flatCenterX, y: 1438), enableExternalHotZone: false))
     }
+    
+    @Test("验证外接屏中央热区跨度可被偏好参数覆盖（默认参数派生自常量）")
+    func testExternalHotZoneSpanParameterization() {
+        let flatGeom = NotchGeometry(
+            displayID: 2,
+            isBuiltIn: false,
+            hasPhysicalNotch: false,
+            screenFrame: CGRect(x: 1512, y: 0, width: 2560, height: 1440),
+            visibleFrame: CGRect(x: 1512, y: 0, width: 2560, height: 1416),
+            physicalNotchRect: .zero
+        )
+        let centerX = 1512.0 + 1280.0
+        let topProbeY = 1438.0
+        
+        // 默认参数必须精确等价于常量半跨边界（单一来源不断链的回归保护）
+        let halfSpan = NotchGeometry.EXTERNAL_CENTER_HOT_ZONE_SPAN / 2.0
+        #expect(flatGeom.isPointInTopHotZone(
+            CGPoint(x: centerX + halfSpan - 1.0, y: topProbeY),
+            enableExternalHotZone: true
+        ))
+        #expect(!flatGeom.isPointInTopHotZone(
+            CGPoint(x: centerX + halfSpan + 1.0, y: topProbeY),
+            enableExternalHotZone: true
+        ))
+        
+        // 收窄跨度：原本命中热区的探针点被排除
+        let nearProbe = CGPoint(x: centerX + 100.0, y: topProbeY)
+        #expect(flatGeom.isPointInTopHotZone(nearProbe, enableExternalHotZone: true, externalHotZoneSpan: 280.0))
+        #expect(!flatGeom.isPointInTopHotZone(nearProbe, enableExternalHotZone: true, externalHotZoneSpan: 120.0))
+        
+        // 放宽跨度：原本在热区之外的探针点被纳入
+        let farProbe = CGPoint(x: centerX + 260.0, y: topProbeY)
+        #expect(!flatGeom.isPointInTopHotZone(farProbe, enableExternalHotZone: true, externalHotZoneSpan: 280.0))
+        #expect(flatGeom.isPointInTopHotZone(farProbe, enableExternalHotZone: true, externalHotZoneSpan: 560.0))
+        
+        // 跨度参数不改变开关语义：热区关闭时任何跨度均不唤醒
+        #expect(!flatGeom.isPointInTopHotZone(
+            CGPoint(x: centerX, y: topProbeY),
+            enableExternalHotZone: false,
+            externalHotZoneSpan: 560.0
+        ))
+    }
 }

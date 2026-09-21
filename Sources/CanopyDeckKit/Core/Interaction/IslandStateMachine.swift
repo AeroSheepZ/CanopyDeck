@@ -14,20 +14,16 @@ public enum IslandState: Equatable, Sendable {
     }
 }
 
-/// 灵动岛展开态呈现模态
-public enum IslandPresentationMode: Equatable, Sendable {
-    /// 插件实况视图
-    case plugin
-    /// 灵动岛内嵌设置面板
-    case settings
-}
-
 /// 状态机：负责防抖、时序与状态流转
+///
+/// 只认识「紧凑 / 展开」与「当前由哪个插槽填充者接手」，**不认识任何具体面板身份**：
+/// 面板身份一律以 `IslandSurfaceID` 表达，由插槽填充者注册中心解析，状态机自身不做任何面板名判定。
 @Observable
 @MainActor
 public final class IslandStateMachine {
     public private(set) var currentState: IslandState = .compact
-    public private(set) var presentationMode: IslandPresentationMode = .plugin
+    /// 当前激活的插槽填充者标识（默认回落插件实况通道）
+    public private(set) var activeSurfaceID: IslandSurfaceID = .pluginLive
     /// 冷启动流体唤醒就绪标记（单一真实源：驱动首帧硬件刘海遮蔽与展翼拉伸，按屏持久记忆）
     public private(set) var isAwakened: Bool = false
     
@@ -47,8 +43,7 @@ public final class IslandStateMachine {
     
     /// 鼠标移入热区：启动防抖定时器
     public func handleMouseEnter() {
-        collapseWorkItem?.cancel()
-        collapseWorkItem = nil
+        cancelPendingCollapse()
         
         guard currentState == .compact else { return }
         
@@ -72,7 +67,19 @@ public final class IslandStateMachine {
         expandWorkItem = nil
     }
     
+    /// 取消未决的收起宽限定时器（光标仍停留在灵动岛内时保持展开）
+    ///
+    /// 与 `cancelPendingExpand` 成对：悬停意图的进与出各有一个可撤销的未决定时器，
+    /// 二者只由悬停意图的唯一所有者调用，严禁出现第二个判定源各自撤销对方。
+    public func cancelPendingCollapse() {
+        collapseWorkItem?.cancel()
+        collapseWorkItem = nil
+    }
+    
     /// 鼠标离开灵动岛：启动离开宽限定时器
+    ///
+    /// 收起时把插槽填充者复位到插件实况通道：下次唤出永远从用户的常驻面孔开始，
+    /// 不会残留上一次浏览的面板。
     public func handleMouseLeave() {
         expandWorkItem?.cancel()
         expandWorkItem = nil
@@ -83,7 +90,7 @@ public final class IslandStateMachine {
         let work = DispatchWorkItem { [weak self] in
             guard let self = self else { return }
             self.currentState = .compact
-            self.presentationMode = .plugin
+            self.activeSurfaceID = .pluginLive
         }
         self.collapseWorkItem = work
         // 宽限取用户配置（默认值由 FluidTheme.Timing.COLLAPSE_DELAY 派生，单一来源不断链）
@@ -98,33 +105,18 @@ public final class IslandStateMachine {
     public func toggle() {
         expandWorkItem?.cancel()
         collapseWorkItem?.cancel()
-        if currentState == .compact {
-            currentState = .extended
-            presentationMode = .plugin
-        } else {
-            currentState = .compact
-            presentationMode = .plugin
-        }
+        activeSurfaceID = .pluginLive
+        currentState = (currentState == .compact) ? .extended : .compact
     }
     
-    /// 展开并直达灵动岛内嵌设置面板
-    public func openSettings() {
+    /// 展开并直达指定插槽填充者
+    public func showSurface(_ id: IslandSurfaceID) {
         collapseWorkItem?.cancel()
         collapseWorkItem = nil
         expandWorkItem?.cancel()
         expandWorkItem = nil
-        presentationMode = .settings
+        activeSurfaceID = id
         currentState = .extended
-    }
-    
-    /// 切换回插件实况视图
-    public func showPlugin() {
-        presentationMode = .plugin
-    }
-    
-    /// 在插件实况与设置面板之间切换
-    public func togglePresentationMode() {
-        presentationMode = (presentationMode == .plugin) ? .settings : .plugin
     }
     
     /// 立即收起
@@ -132,6 +124,6 @@ public final class IslandStateMachine {
         expandWorkItem?.cancel()
         collapseWorkItem?.cancel()
         currentState = .compact
-        presentationMode = .plugin
+        activeSurfaceID = .pluginLive
     }
 }

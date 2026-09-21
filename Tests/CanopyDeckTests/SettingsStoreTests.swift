@@ -5,6 +5,16 @@ import Testing
 @Suite("SettingsStore 偏好仓储测试")
 struct SettingsStoreTests {
     
+    /// v0.2.0 时期的历史持久化载荷（仅含当时已存在的四个字段）
+    private let legacyPayloadJSON = """
+    {
+        "hoverExpandDelayMs": 320,
+        "collapseDelayMs": 800,
+        "launchAtLogin": true,
+        "enableExternalHotZone": false
+    }
+    """
+    
     private func makeIsolatedDefaults() -> UserDefaults {
         let suiteName = "test.canopydeck.settings.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
@@ -25,6 +35,56 @@ struct SettingsStoreTests {
         #expect(store.settings.collapseDelayMs == expectedCollapseMs)
         #expect(store.settings.launchAtLogin == false)
         #expect(store.settings.enableExternalHotZone == true)
+    }
+    
+    @Test("验证新增偏好字段默认值派生自常量与确定性初始值")
+    @MainActor
+    func testExtendedDefaultSettings() {
+        let defaults = UserSettings()
+        
+        // 热区跨度默认值必须派生自 NotchGeometry 常量，单一来源不断链
+        #expect(defaults.externalHotZoneSpan == NotchGeometry.EXTERNAL_CENTER_HOT_ZONE_SPAN)
+        #expect(defaults.enableHoverToExpand == true)
+        #expect(defaults.isMotionReduced == false)
+        #expect(defaults.showWingContent == true)
+        #expect(defaults.disabledPluginIDs.isEmpty)
+    }
+    
+    @Test("验证旧版本持久化载荷在新增字段后可兼容解码（schema 演进不清空既有偏好）")
+    @MainActor
+    func testLegacyPayloadDecoding() throws {
+        let payload = try #require(legacyPayloadJSON.data(using: .utf8))
+        let decoded = try JSONDecoder().decode(UserSettings.self, from: payload)
+        let defaults = UserSettings()
+        
+        // 历史字段完整保留
+        #expect(decoded.hoverExpandDelayMs == 320)
+        #expect(decoded.collapseDelayMs == 800)
+        #expect(decoded.launchAtLogin == true)
+        #expect(decoded.enableExternalHotZone == false)
+        
+        // 新增字段各自回落至默认值
+        #expect(decoded.enableHoverToExpand == defaults.enableHoverToExpand)
+        #expect(decoded.externalHotZoneSpan == defaults.externalHotZoneSpan)
+        #expect(decoded.isMotionReduced == defaults.isMotionReduced)
+        #expect(decoded.showWingContent == defaults.showWingContent)
+        #expect(decoded.disabledPluginIDs == defaults.disabledPluginIDs)
+    }
+    
+    @Test("验证仓储加载历史载荷时保留既有偏好而非整体回落默认")
+    @MainActor
+    func testStoreLoadsLegacyPayload() throws {
+        let defaults = makeIsolatedDefaults()
+        let payload = try #require(legacyPayloadJSON.data(using: .utf8))
+        defaults.set(payload, forKey: SettingsStore.SETTINGS_KEY)
+        
+        let store = SettingsStore(userDefaults: defaults)
+        
+        #expect(store.settings.hoverExpandDelayMs == 320)
+        #expect(store.settings.collapseDelayMs == 800)
+        #expect(store.settings.launchAtLogin == true)
+        #expect(store.settings.enableExternalHotZone == false)
+        #expect(store.settings.enableHoverToExpand == UserSettings().enableHoverToExpand)
     }
     
     @Test("验证 update 修改并持久化生效")
@@ -50,6 +110,26 @@ struct SettingsStoreTests {
         #expect(reloadedStore.settings.enableExternalHotZone == false)
     }
     
+    @Test("验证 set 单字段写入与新增字段持久化")
+    @MainActor
+    func testSetSingleField() {
+        let defaults = makeIsolatedDefaults()
+        let store = SettingsStore(userDefaults: defaults)
+        
+        store.set(\.isMotionReduced, to: true)
+        store.set(\.externalHotZoneSpan, to: 420)
+        store.set(\.disabledPluginIDs, to: ["com.canopydeck.core"])
+        
+        #expect(store.settings.isMotionReduced == true)
+        #expect(store.settings.externalHotZoneSpan == 420)
+        #expect(store.settings.disabledPluginIDs == ["com.canopydeck.core"])
+        
+        let reloadedStore = SettingsStore(userDefaults: defaults)
+        #expect(reloadedStore.settings.isMotionReduced == true)
+        #expect(reloadedStore.settings.externalHotZoneSpan == 420)
+        #expect(reloadedStore.settings.disabledPluginIDs == ["com.canopydeck.core"])
+    }
+    
     @Test("验证重置为默认值")
     @MainActor
     func testResetToDefaults() {
@@ -67,5 +147,27 @@ struct SettingsStoreTests {
         let expectedHoverMs = Int(FluidTheme.Timing.HOVER_EXPAND_DELAY * 1000)
         #expect(store.settings.hoverExpandDelayMs == expectedHoverMs)
         #expect(store.settings.launchAtLogin == false)
+    }
+    
+    @Test("验证重置默认值同时清空新增偏好（含插件停用集合）")
+    @MainActor
+    func testResetClearsExtendedSettings() {
+        let defaults = makeIsolatedDefaults()
+        let store = SettingsStore(userDefaults: defaults)
+        let expected = UserSettings()
+        
+        store.update { settings in
+            settings.enableHoverToExpand = false
+            settings.enableExternalHotZone = false
+            settings.externalHotZoneSpan = 560
+            settings.isMotionReduced = true
+            settings.showWingContent = false
+            settings.disabledPluginIDs = ["com.canopydeck.core"]
+        }
+        
+        store.resetToDefaults()
+        
+        #expect(store.settings == expected)
+        #expect(store.settings.disabledPluginIDs.isEmpty)
     }
 }

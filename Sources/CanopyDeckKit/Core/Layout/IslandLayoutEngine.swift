@@ -53,6 +53,37 @@ struct IslandLayout: Equatable, Sendable {
 
 /// 灵动岛布局引擎：纯函数计算，消灭渲染与 Hit-Test 双份算法的漂移风险
 enum IslandLayoutEngine {
+    /// 计算常驻吸顶视口在本屏屏幕坐标系（Cocoa，原点左下、Y 向上）中的 Frame
+    /// 视口尺寸恒定不随交互态变化，由 2.2 常驻吸顶视口决定；渲染、Hit-Test 与悬停感知共同消费此唯一事实
+    static func viewportFrame(for geometry: NotchGeometry) -> CGRect {
+        let screenFrame = geometry.screenFrame
+        let viewportWidth = min(screenFrame.width, FluidTheme.Dimension.MAX_VIEWPORT_WIDTH)
+        let viewportHeight = FluidTheme.Dimension.VIEWPORT_HEIGHT
+        let originX = screenFrame.minX + (screenFrame.width - viewportWidth) / 2.0
+        let originY = screenFrame.maxY - viewportHeight
+        return CGRect(x: originX, y: originY, width: viewportWidth, height: viewportHeight)
+    }
+    
+    /// 计算灵动岛胶囊在本屏屏幕坐标系中的有效交互矩形（全局 Cocoa 坐标）
+    /// 悬停感知与 Hit-Test 必须同源于此：视图层不得再自行判定 hover，否则悬停意图将出现两个所有者
+    static func capsuleScreenRect(
+        for geometry: NotchGeometry,
+        state: IslandState,
+        expandedSize: CGSize,
+        isAwakened: Bool = true
+    ) -> CGRect {
+        let layout = layout(
+            geometry: geometry,
+            state: state,
+            expandedSize: expandedSize,
+            isAwakened: isAwakened
+        )
+        let viewportFrame = viewportFrame(for: geometry)
+        let localRect = layout.interactiveRect(inViewportSize: viewportFrame.size)
+        guard !localRect.isEmpty else { return .zero }
+        return localRect.offsetBy(dx: viewportFrame.minX, dy: viewportFrame.minY)
+    }
+    
     /// 计算当前灵动岛布局
     /// - Parameters:
     ///   - geometry: 本屏硬件几何测绘（紧凑宽唯一来源为 NotchGeometry.compactIslandWidth）
@@ -124,27 +155,26 @@ enum IslandLayoutEngine {
             let notchX = (capsuleWidth - notchWidth) / 2.0
             let hardwareNotchBounds = CGRect(x: notchX, y: 0, width: notchWidth, height: notchHeight)
             
-            let outerPadding = FluidTheme.Dimension.WING_OUTER_PADDING
-            let innerPadding = FluidTheme.Dimension.WING_INNER_PADDING
+            // 耳翼内容留白：到可见外边缘与到物理刘海边缘等宽，且紧凑/展开两态同值，视觉才统一。
+            // 可见外边缘位于标称胶囊框内侧一个喇叭弧半径处（底座主竖边取 minX + topEarRadius），
+            // 故外侧起点必须先退掉 earRadius——否则留白会被喇叭弧整段吃掉（紧凑态曾因此实际为 0）。
+            let earRadius = FluidTheme.CornerRadius.topEarRadius(hasPhysicalNotch: geometry.hasPhysicalNotch)
+            let contentPadding = FluidTheme.Dimension.WING_CONTENT_PADDING
             
-            // 左耳翼：从胶囊左侧延伸到硬件刘海左边缘
-            let leadingRawWidth = notchX - outerPadding - innerPadding
-            let leadingWidth = max(0, leadingRawWidth)
+            // 左耳翼：自可见体左边缘内侧留白处，延至硬件刘海左边缘的留白处
             let leadingWingBounds = CGRect(
-                x: outerPadding,
+                x: earRadius + contentPadding,
                 y: 0,
-                width: leadingWidth,
+                width: max(0, notchX - earRadius - contentPadding * 2.0),
                 height: notchHeight
             )
             
-            // 右耳翼：从硬件刘海右边缘延伸到胶囊右侧边缘
-            let trailingX = notchX + notchWidth + innerPadding
-            let trailingRawWidth = capsuleWidth - trailingX - outerPadding
-            let trailingWidth = max(0, trailingRawWidth)
+            // 右耳翼：与左耳翼镜像对称，宽度对任意胶囊宽度自适应，左右严格恒等
+            let trailingX = notchX + notchWidth + contentPadding
             let trailingWingBounds = CGRect(
                 x: trailingX,
                 y: 0,
-                width: trailingWidth,
+                width: max(0, capsuleWidth - earRadius - contentPadding - trailingX),
                 height: notchHeight
             )
             

@@ -14,6 +14,11 @@ final class IslandPanel: NSPanel {
         )
         
         // 1. 窗口外观与全透明度保证
+        // 岛体底座恒为吸光纯黑（见 AGENTS.md 2.3），故外观必须在此显式锁定为深色：
+        // borderless 透明面板默认继承系统外观，浅色系统下 AppKit 桥接控件（Segmented Picker
+        // 未选中标签、Stepper 等）会取到浅色外观的深色前景色，落在纯黑底座上等同隐形。
+        // 只锁面板不改 NSApp.appearance：菜单栏状态项菜单仍应随系统外观走。
+        self.appearance = NSAppearance(named: .darkAqua)
         self.isOpaque = false
         self.backgroundColor = .clear
         self.hasShadow = false

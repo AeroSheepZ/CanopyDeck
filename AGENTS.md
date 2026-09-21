@@ -56,24 +56,32 @@ CanopyDeck 是一款专为 macOS 打造的原生模块化灵动岛宿主平台�
 CanopyDeck/
 ├── Sources/CanopyDeck/               # 主应用入口
 │   ├── CanopyDeckApp.swift           # 应用生命周期代理、托盘常驻与权限启动引导
+│   ├── AppVersion.swift              # 版本号读取（唯一来源为打包脚本注入的 Info.plist 键值）
 │   ├── LoginItemManager.swift        # 基于 SMAppService 的登录自启动管理
-│   └── SettingsView.swift            # 灵动岛内嵌设置面板（交互时序、外接热区、登录启动、权限状态与插件列表）
+│   └── Settings/                     # 灵动岛内嵌设置面板（双层结构：页面层负责组合，组件层承载视觉契约）
+│       ├── SettingsIslandSurface.swift # 面板的插槽填充适配器（与插件实况同构接入，宿主对它一无所知）
+│       ├── SettingsPanelView.swift   # 面板壳：导航分组与滚动内容区
+│       ├── SettingsTab.swift         # 导航分组枚举
+│       ├── SettingsBindings.swift    # 偏好字段的泛型双向绑定工厂
+│       ├── Pages/                    # 页面层：偏好 / 插件 / 系统三页
+│       └── Components/               # 组件层：卡片容器、行容器、数值步进、权限状态行
 ├── Sources/CanopyDeckKit/            # 核心领域框架
 │   ├── Core/
 │   │   ├── Viewport/                 # 常驻吸顶视口、穿透 Hit-Test 与多屏调度 (IslandPanel, IslandWindowCoordinator, IslandHostingView)
-│   │   ├── Theme/                    # 纯黑实体底座形变与流体弹簧曲线 (IslandBaseShape, FluidSpring)
+│   │   ├── Theme/                    # 纯黑实体底座形变、流体弹簧曲线与岛内面板视觉度量 (IslandBaseShape, FluidSpring)
 │   │   ├── Geometry/                 # 屏幕拓扑、刘海硬件几何测量与热区感知 (ScreenManager, NotchGeometry)
-│   │   ├── Interaction/              # 顶边缘光标节流感知与有限状态机 (InteractionMonitor, IslandStateMachine)
-│   │   ├── Layout/                   # 灵动岛布局与空间拓扑唯一事实源，渲染与 Hit-Test 共同消费 (IslandLayoutEngine, IslandSpatialLayout)
+│   │   ├── Interaction/              # 悬停意图唯一感知源、插槽填充者标识与有限状态机 (InteractionMonitor, IslandStateMachine, IslandSurfaceID)
+│   │   ├── Layout/                   # 灵动岛布局、视口 Frame 与屏幕坐标系交互矩形的唯一事实源，渲染 / Hit-Test / 悬停感知共同消费 (IslandLayoutEngine, IslandSpatialLayout)
 │   │   ├── Permissions/              # 系统权限检测与授权引导 (PermissionManager, PermissionType)
-│   │   └── Persistence/              # 用户偏好单一真实来源与持久化 (SettingsStore, UserSettings)
-│   └── Host/                         # 灵动岛宿主视图、插件抽象标准与注册仲裁 (IslandHostView, CanopyPlugin, PluginRegistry, BuiltinDemoPlugin)
+│   │   └── Persistence/              # 用户偏好单一真实来源、持久化与取值边界 (SettingsStore, UserSettings, SettingsLimits)
+│   └── Host/                         # 灵动岛宿主视图、插槽通用支持层、插件抽象标准与注册启用仲裁 (IslandHostView, IslandSurface, IslandSurfaceResolver, PluginLiveSurface, CanopyPlugin, PluginRegistry, BuiltinDemoPlugin)
 └── Tests/CanopyDeckTests/            # Swift Testing 自动化单元测试套件
-    ├── NotchGeometryTests.swift      # 物理刘海居中计算、外接屏 0 宽隐退与几何相等性测试
-    ├── IslandStateMachineTests.swift # 紧凑态初始值、手动切换与幂等立接收起测试
-    ├── IslandLayoutEngineTests.swift # 空间拓扑、冷启动隐匿态、紧凑/展开布局、平直屏隐藏归零与视口内矩形居中测试
-    ├── PluginRegistryTests.swift     # 注册排序、engaged 仲裁、回落常驻与生命周期引用计数测试
-    ├── SettingsStoreTests.swift      # 偏好默认值、持久化更新重载与重置默认值测试
+    ├── NotchGeometryTests.swift      # 物理刘海居中计算、外接屏 0 宽隐退、热区跨度参数化与几何相等性测试
+    ├── IslandStateMachineTests.swift # 紧凑态初始值、手动切换、插槽填充者流转复位与防抖撤销测试
+    ├── IslandLayoutEngineTests.swift # 空间拓扑、冷启动隐匿态、紧凑/展开布局、平直屏隐藏归零、视口 Frame 与屏幕坐标系交互矩形合成测试
+    ├── IslandSurfaceResolverTests.swift # 插槽填充者登记解析、未登记 Fail-Fast 与切换入口聚合测试
+    ├── PluginRegistryTests.swift     # 注册排序、engaged 仲裁、启用停用仲裁、回落常驻与生命周期引用计数测试
+    ├── SettingsStoreTests.swift      # 偏好默认值、持久化更新重载、schema 演进兼容解码与重置默认值测试
     ├── PermissionManagerTests.swift  # 权限类型枚举、深层路由 URL 与状态判定测试
     └── CanopyPluginTests.swift       # 插件优先级排序、生命周期钩子与默认协议容错测试
 ```
@@ -156,12 +164,26 @@ CanopyDeck/
 - **零独立窗口哲学**：CanopyDeck 坚守零独立原生系统窗口架构；
 - **灵动岛全量交互闭环**：平台所有用户界面（包括插件实况、系统偏好设置、权限引导等）强制在灵动岛展开态流体视口内自闭环呈现；
 - **严禁创建独立设置窗口**：严禁创建任何形式的独立辅助窗口（如 AppKit 独立设置面板、SwiftUI `Settings` / `WindowGroup` 场景）；
-- **托盘直通展开态导航**：系统托盘菜单中的设置项直接展开当前显示器的灵动岛并切换至内嵌设置面板，达成沉浸式统一交互。
+- **面板一律经插槽契约接入**：内嵌设置面板与插件实况同构，经 `IslandSurface` 契约在展开态视口内呈现（详见 2.13）；严禁以「专属视图注入口」等形式为某单一面板另开后门，那会让下一个面板又回到改呈现代码的老路；
+- **托盘直通展开态导航**：系统托盘菜单中的设置项直接展开当前显示器的灵动岛并切换至内嵌设置面板，达成沉浸式统一交互（经 `IslandWindowCoordinator.showSurface(_:)` 通用入口实现，调度中心不认识面板身份）。
 
 ### 2.11 冷启动流体唤醒与空间拓扑不变量（Fluid Wake-up & Spatial Region Invariant）
 - **冷启动首帧硬件死区隐匿**：视口建立首帧，胶囊宽度必须严格钳制为物理刘海硬件宽度（`physicalNotchRect.width`），耳翼完全收拢于不可见硬件死区内，严禁首帧直接跳变为终态宽度导致视觉跳闪；
 - **流体弹簧展翅唤醒**：在微延迟（常量见 `FluidTheme.Timing.WAKEUP_ANIMATION_DELAY`）后由流体弹簧（常量见 `FluidTheme.Animation.FLUID_SPRING`）平滑向两端拉伸长出耳翼，耳翼内容同步执行微缩放与淡入；
 - **非对称三区拓扑唯一事实**：胶囊内部所有交互与内容必须严格由 `IslandSpatialLayout` 空间拓扑网格驱动，禁止任何内容与物理刘海硬件死区（`hardwareNotchBounds`）产生重叠；展开态必须 100% 榨干利用刘海左右两翼空间（`leadingWingBounds` 与 `trailingWingBounds`），主视口安全下沉坐落于 `subNotchContentBounds`。
+
+### 2.12 岛体深色外观锁定不变量（Dark Appearance Lock Invariant）
+- **窗口外观必须显式锁定深色**：`IslandPanel` 建立时必须声明 `appearance = NSAppearance(named: .darkAqua)`。borderless 透明面板默认继承系统外观，一旦系统处于浅色外观，桥接进岛的 AppKit 系控件（`Picker(.segmented)` 的未选中标签、`Stepper`、`NSTextField` 等）会取到浅色外观下的**深色前景色**，落在 2.3 的吸光纯黑底座上对比度趋近 1.0，文字等同隐形；
+- **只锁面板，不锁 App**：严禁改写 `NSApp.appearance`——菜单栏状态项菜单等系统级 UI 仍须随用户外观偏好走，仅灵动岛自身因基底恒黑而固定深色；
+- **错配一律在窗口层根治**：若出现前景色与黑底同色的显示异常，修正点恒为本不变量声明的窗口外观，严禁退化成逐个控件手工刷前景色的补丁（同 2.4 精神）。
+
+### 2.13 插槽通用支持层不变量（Generic Slot Support Layer Invariant）
+- **三槽位是稳定支持层**：左右两侧耳翼槽（`leadingWingBounds` / `trailingWingBounds`）与刘海下方主槽位（`subNotchContentBounds`）构成灵动岛唯一的通用支持层；槽位几何、展开画幅解析与屏幕坐标系交互矩形一律由 `IslandLayoutEngine` 唯一定义，渲染层、Hit-Test 层与悬停感知层共同消费；
+- **一切界面都是消费者**：插件实况、内嵌设置面板以及未来任何界面，一律实现 `IslandSurface` 契约接入槽位；插件实况经宿主内建的 `PluginLiveSurface` 把 `PluginRegistry` 仲裁结果适配为同一契约，设置面板经 `SettingsIslandSurface` 适配。二者地位完全同构；
+- **呈现层严禁出现面板身份分支**：`IslandHostView` / `IslandHostingView` / `IslandWindowCoordinator` 以及状态机内部，严禁出现任何具体面板的标识字面量或「若处于某面板则……」的分支。面板标识常量必须由该面板自身所在模块声明（如设置面板标识声明在设置面板目录内）。新增面板只需「实现契约 + 登记」两步，**不得改动任何一行呈现代码**；
+- **宿主 chrome 由契约驱动自动注入**：面板切换按钮由宿主依据已登记的 `IslandSwitchableSurface` 统一注入右侧耳翼，按钮的数量与图标完全由登记结果决定，严禁在呈现层硬编码任何具体入口；
+- **视觉度量不跨层命名**：岛内面板通用视觉度量统一收敛于 `FluidTheme.Panel`，宿主耳翼面孔与切换 chrome 度量收敛于 `FluidTheme.Chrome`；支持层视图严禁引用任何具体面板专用的度量命名空间；
+- **面板身份解析 Fail-Fast**：`IslandSurfaceResolver.surface(for:)` 未命中一律返回 nil，绝不回退到其他面板（同 2.4 精神）。
 
 ---
 
@@ -171,8 +193,12 @@ CanopyDeck/
 - **内建物理刘海屏 (`hasPhysicalNotch == true`)**：
   - 状态栏高度以系统安全区（`safeAreaTop`）实测为准；无安全区数据时兜底 `FluidTheme.Dimension.DEFAULT_STATUS_BAR_HEIGHT`；
   - 顶部保留硬件级平滑耳翼（半径常量见 `FluidTheme.CornerRadius.TOP_EAR`，上限常量见 `FluidTheme.CornerRadius.TOP_EAR_MAX`）；
-  - 紧凑态有效宽度统一由 `NotchGeometry.compactIslandWidth` 派生，耳翼跨度由常量 `FluidTheme.Dimension.EAR_WING_SPAN` 定义，耳翼内容必须施加容器级单行截断（`.lineLimit(1)`）；
-  - 展开态下物理刘海两翼空间（外侧避让边距见 `FluidTheme.Dimension.WING_OUTER_PADDING`，内侧避让边距见 `FluidTheme.Dimension.WING_INNER_PADDING`）对称分配为左翼导航/徽标槽与右翼操作/指示槽，主视口以呼吸间距（常量见 `FluidTheme.Dimension.NOTCH_CONTENT_SPACING`）安全下沉避让。
+  - 紧凑态有效宽度统一由 `NotchGeometry.compactIslandWidth` 派生，耳翼跨度由常量 `FluidTheme.Dimension.EAR_WING_SPAN` 定义；耳翼跨度须按「最宽单侧紧凑内容 + 两侧统一留白 + 少量余量」取值，严禁显著宽于内容而在胶囊两端留下大片空黑；
+  - **耳翼内容降级策略**：紧凑态与展开态耳翼内容一律由宿主施加容器级单行等比缩放降级（`.lineLimit(1)` + `.minimumScaleFactor(...)`，下限常量见 `FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE` 与 `FluidTheme.Scale.EXPANDED_WING_TEXT_MIN_SCALE`），**杜绝尾部硬截断**；插件名称等可变长文本严禁依赖固定槽位宽度恰好容纳；
+  - 展开态下物理刘海两翼空间（统一留白常量见 `FluidTheme.Dimension.WING_CONTENT_PADDING`）对称分配为左翼导航/徽标槽与右翼操作/指示槽，主视口以呼吸间距（常量见 `FluidTheme.Dimension.NOTCH_CONTENT_SPACING`）安全下沉避让；
+  - **耳翼留白跨态统一且自可见体边缘起算**：耳翼内容「到岛体可见外边缘」与「到物理刘海边缘」的距离必须**等宽**，且在紧凑/展开两态下**同值恒定**（对任意胶囊宽度自适应），视觉才统一。度量基准是**可见体边缘**——底座轮廓的主竖边位于 `minX + topEarRadius` / `maxX − topEarRadius`，标称胶囊框与可见轮廓之间恒差一个喇叭弧半径。因此布局必须先经 `FluidTheme.CornerRadius.topEarRadius(hasPhysicalNotch:)` 退让再留白，否则留白会被喇叭弧整段吃掉（紧凑态曾因此实际为 0，展开态取 8 亦只兑现约 3）。喇叭弧半径与耳翼留白各只有一处出处，**严禁在布局、形状、描边、裁剪任一处自行书写 `hasPhysicalNotch ? TOP_EAR : 0` 或另立同义常量**，否则判定会各自漂移；
+  - **耳翼留白一致的是「槽位」两侧，不是内容两侧**：槽位到岛体可见外边缘与到物理刘海边缘的两段留白必须**等宽**（各 `WING_CONTENT_PADDING`），且在紧凑/展开两态下**同值恒定**，视觉才统一。度量基准是**可见体边缘**——底座轮廓的主竖边位于 `minX + topEarRadius` / `maxX − topEarRadius`，标称胶囊框与可见轮廓之间恒差一个喇叭弧半径。因此布局必须先经 `FluidTheme.CornerRadius.topEarRadius(hasPhysicalNotch:)` 退让再留白，否则留白会被喇叭弧整段吃掉（紧凑态曾因此实际为 0，展开态取 8 亦只兑现约 3）。喇叭弧半径与耳翼留白各只有一处出处，**严禁在布局、形状、描边、裁剪任一处自行书写 `hasPhysicalNotch ? TOP_EAR : 0` 或另立同义常量**，否则判定会各自漂移；
+  - **内容在槽内撑满并贴可见外沿，严禁居中**：耳翼空间宝贵，内容须占满槽位、把留白集中到靠刘海一侧；居中会在内容两侧各摊一大块空白，属于浪费空间。槽位几何由 `IslandLayoutEngine` 定夺，槽内排布由支持层（`PluginLiveSurface` / `IslandHostView`）统一施加；`CanopyPlugin` 的四个耳翼视图方法只准返回固有尺寸内容，**严禁**在插件内声明槽内对齐或撑满宽度——内层一旦撑满就会吃掉整个槽位，外层排布随即失效。**注意区分两层契约**：需要一致的是槽位的两段留白，而不是内容到两侧的距离（后者随内容宽度变化，强求相等只会逼出居中浪费）。
 - **外接平直显示器 (`hasPhysicalNotch == false`)**：
   - 平直屏无硬件死区，折叠常态下 `compactIslandWidth == 0.0` 且 `physicalNotchRect == .zero`；
   - 常态下 100% 隐形且鼠标完全穿透，不制造视觉污染；
@@ -180,10 +206,21 @@ CanopyDeck/
 
 ### 3.2 交互防抖与时序
 - **碰顶唤醒深度**：光标距离屏幕顶边缘小于等于阈值（常量见 `NotchGeometry.TOP_EDGE_HOT_ZONE_THRESHOLD`）判定为碰顶；
+- **悬停意图唯一所有者**：悬停的进入与离开判定**只由 `InteractionMonitor` 作出**，判定区域 = 本屏灵动岛胶囊交互矩形（`IslandLayoutEngine.capsuleScreenRect`）∪ 顶边缘唤醒热区。视图层严禁再自行判定 hover（如 SwiftUI `onHover`）。两个判定源会让各自的可撤销未决定时器互相抵消——视图层刚请求展开，监控层的下一条鼠标事件就把它撤销，表现为「只能点击唤出」。该缺陷属 2.1 单一真实来源被破坏，**是应用层缺陷而非 macOS 机制限制**；
 - **移入意图识别防抖**：悬停展开延迟默认值派生自常量 `FluidTheme.Timing.HOVER_EXPAND_DELAY`，运行时以用户设置 `UserSettings.hoverExpandDelayMs` 为准，光标快速划过顶部不触发展开；
-- **移出离开缓冲**：离开灵动岛后保留宽限缓冲（默认值派生自常量 `FluidTheme.Timing.COLLAPSE_DELAY`，运行时以 `UserSettings.collapseDelayMs` 为准），防止轻微滑出误收起；
+- **移出离开缓冲**：离开灵动岛后保留宽限缓冲（默认值派生自常量 `FluidTheme.Timing.COLLAPSE_DELAY`，运行时以 `UserSettings.collapseDelayMs` 为准），防止轻微滑出误收起；光标仍在判定区域内时必须撤销该宽限（`cancelPendingCollapse`）；
+- **展开态内容入场次序**：主槽位内容必须被胶囊轮廓裁剪（裁剪形状与底座同取一个 `NotchShape` 轮廓），且入场曲线与胶囊形变**同源并带次序延迟**（常量见 `FluidTheme.Animation.EXPANDED_CONTENT_REVEAL` 与 `FluidTheme.Timing.EXPANDED_CONTENT_REVEAL_DELAY`）。严禁改用比形变更快的曲线（如 `SMOOTH_EASE`），否则内容会在岛体尚未长出时就位并溢出轮廓，呈现为「内容先于灵动岛出现」；
 - **冷启动流体唤醒微延迟**：视口就绪到启动展翅动画的等待时长由常量 `FluidTheme.Timing.WAKEUP_ANIMATION_DELAY` 唯一定义；
-- **50Hz 节流熔断**：`InteractionMonitor` 按节流间隔（常量见 `FluidTheme.Timing.MOUSE_THROTTLE_INTERVAL`）在顶部监听带（比例常量见 `NotchGeometry.TOP_EDGE_FUSE_BAND_RATIO`）之外快速熔断，不做无谓的距离计算，确保空闲时 0 CPU 占用。
+- **50Hz 节流熔断**：`InteractionMonitor` 按节流间隔（常量见 `FluidTheme.Timing.MOUSE_THROTTLE_INTERVAL`）熔断，视口底沿（`IslandLayoutEngine.viewportFrame`）之下不做无谓的距离计算，确保空闲时 0 CPU 占用。熔断阈值**必须**取自几何（岛体恒属吸顶常驻视口），**严禁**改用屏幕高度比例：展开面板高度可远超任何比例带，会把面板下半部误判为「移出」而触发收起，使下半屏控件不可操作。
+
+### 3.3 内嵌设置面板结构与偏好治理
+- **与插件实况同构接入**：设置面板不享有任何特殊通路，经 `SettingsIslandSurface` 实现 `IslandSurface` 契约接入三个槽位（详见 2.13）；返回按钮等面板自有 chrome 属该面板的槽位内容，不得回流到宿主呈现层；
+- **双层结构与职责边界**：页面层（`Settings/Pages`）只负责组合分组卡片与控件，组件层（`Settings/Components`）统一承载卡片容器、行容器、数值步进与权限状态行的视觉契约；页面层严禁自行重写卡片背景、圆角、行距或文字层级；
+- **视觉度量唯一出处**：内嵌设置面板的一切字号、透明度、圆角与内距一律引用 `FluidTheme.Panel` 具名常量（该命名空间即「岛内面板通用视觉度量」，支持层的空态引导视图与设置面板共用同一出处）；控件取值边界与步进一律引用 `SettingsLimits` 具名常量。页面层与组件层严禁出现**未具名**的数值字面量；确属单文件独用的行为参数（如重置确认的等待时长）可在该文件内声明为文件级私有具名常量，不必强行收口到公共常量命名空间；
+- **偏好 schema 演进纪律（2.4 的唯一边界性例外）**：`UserSettings` 每新增字段，必须同步在逐字段容错解码中登记，使旧版本持久化载荷中缺失的字段回落至各自默认值，确保用户既有偏好不因新增字段而被整体清空。该例外的适用边界**严格限于持久化格式的跨版本差异**——它处理的是「数据版本低于代码版本」这一客观事实，而非某处数据异常；严禁以此为由替运行时数据不可解、几何测量失败或架构缺陷开脱，那些场景 2.4 的 Fail-Fast 依旧完全生效；
+- **设置项覆盖常量的派生纪律**：任何由偏好驱动的可调量，其默认值必须派生自既有具名常量（如 `UserSettings.externalHotZoneSpan` 派生自 `NotchGeometry.EXTERNAL_CENTER_HOT_ZONE_SPAN`），严禁将常量本身改写为可变字段；
+- **插件启用状态归属**：插件启用与停用由 `UserSettings.disabledPluginIDs` 单一持久化，`PluginRegistry` 仅据此过滤激活仲裁；全部插件停用时激活插件 Fail-Fast 返回 nil，宿主以空态引导卡片承载，严禁伪造兜底面孔；
+- **重置偏好的视口内闭环**：恢复默认设置须经面板内两段式确认并设超时自动解除，严禁以独立模态窗口承载确认交互（坚守 2.10 单一视口闭环不变量）。
 
 ---
 

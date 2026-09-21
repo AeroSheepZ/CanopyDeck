@@ -15,17 +15,23 @@ public enum FluidTheme {
         /// 展开态设置面板宽度
         public static let SETTINGS_EXPANDED_WIDTH: CGFloat = 420.0
         /// 展开态设置面板高度
-        public static let SETTINGS_EXPANDED_HEIGHT: CGFloat = 380.0
+        /// 取值依据：偏好页滚动区起点(topInset + Picker + NAVIGATION_SPACING) + 三张分组卡片总高 + 底部内边距，
+        /// 使最长页面（偏好页）一屏放全、无需滚动。
+        public static let SETTINGS_EXPANDED_HEIGHT: CGFloat = 450.0
         /// 物理刘海硬件下方的呼吸间距（内容安全避让）
         public static let NOTCH_CONTENT_SPACING: CGFloat = 8.0
         /// 外接平直屏吸顶展开卡片顶部安全边距
         public static let FLAT_CONTENT_TOP_PADDING: CGFloat = 10.0
         /// 紧凑态在物理刘海两翼延伸的单侧耳翼跨度
-        public static let EAR_WING_SPAN: CGFloat = 52.0
-        /// 耳翼外侧边缘避让边距
-        public static let WING_OUTER_PADDING: CGFloat = 8.0
-        /// 耳翼靠硬件刘海侧呼吸边距
-        public static let WING_INNER_PADDING: CGFloat = 6.0
+        /// 取值依据：容纳最宽的单侧紧凑内容（右耳翼状态点 + 等宽文本）加两侧统一留白后留少量余量，
+        /// 避免跨度显著大于内容导致胶囊两端出现大片空黑。
+        public static let EAR_WING_SPAN: CGFloat = 44.0
+        /// 耳翼内容与「岛体可见外边缘」及「物理刘海边缘」的统一留白
+        /// 取值依据：内容两侧留白必须等宽（到边 == 到刘海）且跨紧凑/展开两态恒定，视觉才统一。
+        /// 度量基准是**可见体边缘**而非标称胶囊框——底座轮廓的主竖边位于
+        /// `CornerRadius.topEarRadius(hasPhysicalNotch:)` 之后，布局必须先退掉该喇叭弧半径再留白，
+        /// 否则留白会被喇叭弧整体吃掉（紧凑态曾因此实际留白为 0，展开态 8 只兑现 3）。
+        public static let WING_CONTENT_PADDING: CGFloat = 4.0
         /// 展开态卡片内容水平内边距
         public static let EXPANDED_HORIZONTAL_PADDING: CGFloat = 14.0
         /// 展开态卡片底部内边距
@@ -34,8 +40,10 @@ public enum FluidTheme {
         public static let FLAT_HEADER_HEIGHT: CGFloat = 30.0
         /// 常驻吸顶视口最大宽度（充裕容纳展开态卡片与设置面板）
         public static let MAX_VIEWPORT_WIDTH: CGFloat = 640.0
-        /// 常驻吸顶视口固定高度（充裕容纳展开态卡片与设置面板）
-        public static let VIEWPORT_HEIGHT: CGFloat = 440.0
+        /// 常驻吸顶视口固定高度（充裕容纳展开态卡片与设置面板，并为弹簧形变预留过冲余量）
+        public static let VIEWPORT_HEIGHT: CGFloat = 510.0
+        /// 岛体底座描边线宽
+        public static let BORDER_LINE_WIDTH: CGFloat = 1.0
     }
     
     /// 圆角度量
@@ -48,6 +56,15 @@ public enum FluidTheme {
         public static let TOP_EAR: CGFloat = 5.0
         /// 喇叭弧半径钳制上限，防止极端形变下贝塞尔曲线自交
         public static let TOP_EAR_MAX: CGFloat = 6.0
+        /// 顶部喇叭弧半径的唯一出处：底座形状绘制与耳翼布局度量共同消费
+        ///
+        /// 物理刘海屏需要喇叭口与硬件无缝衔接，平直外接屏无此需求故取 0。
+        /// 该值同时决定「可见体边缘相对标称胶囊框的内缩量」——底座轮廓的主竖边位于
+        /// `minX + topEarRadius` / `maxX - topEarRadius`，因此布局层度量耳翼留白前必须先经此退让；
+        /// 严禁各处自行书写 `hasPhysicalNotch ? TOP_EAR : 0` 造成双份判定漂移。
+        public static func topEarRadius(hasPhysicalNotch: Bool) -> CGFloat {
+            hasPhysicalNotch ? TOP_EAR : 0.0
+        }
     }
     
     /// 颜色与渐变
@@ -74,6 +91,65 @@ public enum FluidTheme {
         public static let EXPANDED_CONTENT_ENTRY: CGFloat = 0.96
         /// 紧凑态文本自适应最小缩放比例（杜绝直接尾部截断）
         public static let COMPACT_TEXT_MIN_SCALE: CGFloat = 0.85
+        /// 展开态耳翼文本自适应最小缩放比例
+        /// 展开态耳翼宽度由展开画幅推导而来，插件名称长度不可预知，故允许等比缩放到此下限以杜绝硬截断。
+        ///
+        /// **此下限必须给足余量，严禁卡在「刚好放得下」的边界上**：实测 `Canopy Deck`
+        /// （11pt 半粗，自然宽 71.89pt）在可用 61.5pt 下所需缩放恰为 0.855，与旧值 0.85 仅差
+        /// 0.5% 余量，SwiftUI 布局舍入后会**选择截断而非缩放**，渲染出 `Canopy De…`。
+        /// 下调到此值后，可容纳的自然文本宽度上限由 72.4pt 提升到 82.0pt，留出足够安全余量。
+        public static let EXPANDED_WING_TEXT_MIN_SCALE: CGFloat = 0.75
+    }
+    
+    /// 宿主耳翼面孔与面板切换 chrome 视觉度量
+    ///
+    /// 属支持层自身的观感契约：既不隶属任何具体面板，也不因面板实现变更而变动。
+    /// 默认插件面孔与切换按钮的观感一律引用此处，严禁在呈现层内联数值。
+    public enum Chrome {
+        /// 默认插件面孔图标字号
+        public static let PLUGIN_ICON_FONT_SIZE: CGFloat = 13.0
+        /// 默认插件面孔图标白色不透明度
+        public static let PLUGIN_ICON_OPACITY: Double = 0.9
+        /// 默认插件面孔图标与名称之间的间距
+        public static let PLUGIN_ICON_NAME_SPACING: CGFloat = 6.0
+        /// 默认插件面孔名称字号
+        public static let PLUGIN_NAME_FONT_SIZE: CGFloat = 11.0
+        /// 默认插件面孔副标题（状态行）字号
+        public static let WING_STATUS_FONT_SIZE: CGFloat = 8.0
+        /// 默认插件面孔状态胶囊内的状态点直径
+        public static let WING_STATUS_DOT_SIZE: CGFloat = 5.0
+        /// 默认插件面孔状态胶囊内状态点与文案之间的间距
+        public static let WING_STATUS_SPACING: CGFloat = 4.0
+        /// 默认插件面孔紧凑态状态胶囊内状态点与文案之间的间距
+        public static let WING_COMPACT_STATUS_SPACING: CGFloat = 3.0
+        /// 默认插件面孔状态胶囊水平内边距
+        public static let WING_STATUS_HORIZONTAL_PADDING: CGFloat = 6.0
+        /// 默认插件面孔状态胶囊垂直内边距
+        public static let WING_STATUS_VERTICAL_PADDING: CGFloat = 2.5
+        /// 默认插件面孔状态胶囊底色白色不透明度
+        public static let WING_STATUS_BACKGROUND_OPACITY: Double = 0.08
+        /// 面板切换按钮图标字号
+        public static let SWITCH_ICON_FONT_SIZE: CGFloat = 11.0
+        /// 面板切换按钮图标内边距
+        public static let SWITCH_ICON_PADDING: CGFloat = 5.0
+        /// 面板切换按钮图标白色不透明度
+        public static let SWITCH_ICON_OPACITY: Double = 0.7
+        /// 面板切换按钮底色白色不透明度
+        public static let SWITCH_ICON_BACKGROUND_OPACITY: Double = 0.1
+        /// 插件自定义右耳翼内容与切换按钮之间的间距
+        public static let TRAILING_WING_SPACING: CGFloat = 8.0
+        /// 展开态左耳翼导航按钮图标与文字之间的间距
+        public static let NAV_ICON_TEXT_SPACING: CGFloat = 4.0
+        /// 展开态左耳翼导航按钮字号
+        public static let NAV_FONT_SIZE: CGFloat = 11.0
+        /// 展开态左耳翼导航按钮文字白色不透明度
+        public static let NAV_TEXT_OPACITY: Double = 0.9
+        /// 展开态左耳翼导航按钮水平内边距
+        public static let NAV_HORIZONTAL_PADDING: CGFloat = 8.0
+        /// 展开态左耳翼导航按钮垂直内边距
+        public static let NAV_VERTICAL_PADDING: CGFloat = 3.0
+        /// 展开态左耳翼导航按钮底色白色不透明度
+        public static let NAV_BACKGROUND_OPACITY: Double = 0.12
     }
     
     /// 原生 Apple 级物理弹簧阻尼曲线
@@ -84,8 +160,11 @@ public enum FluidTheme {
             dampingFraction: 0.82,
             blendDuration: 0.1
         )
-        /// 退出与淡出过渡曲线
-        public static let SMOOTH_EASE = SwiftUI.Animation.easeInOut(duration: 0.22)
+        /// 展开态主槽位内容入场曲线
+        ///
+        /// 必须与胶囊形变同源（流体弹簧）并叠加次序延迟：先让胶囊轮廓长出，内容随后在已长出的轮廓内显影。
+        /// 严禁改用比形变更快的曲线——那会让内容先于岛体就位，出现内容悬在岛体之外的观感。
+        public static let EXPANDED_CONTENT_REVEAL = FLUID_SPRING.delay(Timing.EXPANDED_CONTENT_REVEAL_DELAY)
     }
     
     /// 防抖时序
@@ -98,5 +177,83 @@ public enum FluidTheme {
         public static let MOUSE_THROTTLE_INTERVAL: TimeInterval = 0.02
         /// 启动唤醒展翅动画触发微延迟（确保首帧在刘海硬件遮挡区完成静默上屏）
         public static let WAKEUP_ANIMATION_DELAY: TimeInterval = 0.08
+        /// 展开态主槽位内容入场的次序延迟（让胶囊轮廓先行长出，内容随后在轮廓内显影）
+        public static let EXPANDED_CONTENT_REVEAL_DELAY: TimeInterval = 0.06
+    }
+    
+    /// 岛内面板通用视觉度量
+    ///
+    /// 唯一出处：内嵌设置面板的页面层与组件层，以及支持层的空态引导视图，一律引用此命名空间。
+    /// 严禁在任一消费方出现未具名的数值字面量，亦严禁另立平行命名空间复制同一数值。
+    public enum Panel {
+        // MARK: - 容器度量
+        /// 分组卡片底部圆角半径
+        public static let CARD_CORNER_RADIUS: CGFloat = 8.0
+        /// 分组卡片内容内边距
+        public static let CARD_PADDING: CGFloat = 10.0
+        /// 分组卡片内部各设置行之间的竖向间距
+        public static let CARD_ROW_SPACING: CGFloat = 8.0
+        /// 分组标题与其下方卡片之间的竖向间距
+        public static let SECTION_SPACING: CGFloat = 6.0
+        /// 相邻分组卡片之间的竖向间距
+        public static let SECTION_GAP: CGFloat = 10.0
+        /// 设置面板滚动内容区的顶部外边距
+        public static let PANEL_TOP_PADDING: CGFloat = 2.0
+        /// 导航分段控件与下方内容区之间的间距
+        public static let NAVIGATION_SPACING: CGFloat = 8.0
+        /// 设置行点击反馈区的底部内边距
+        public static let ROW_HIT_AREA_BOTTOM_PADDING: CGFloat = 4.0
+        /// 设置行分隔线厚度
+        public static let ROW_DIVIDER_HEIGHT: CGFloat = 1.0
+        /// 设置行标签与右侧控件之间的水平间距
+        public static let ROW_HORIZONTAL_SPACING: CGFloat = 6.0
+        /// 设置行主标签与次级说明之间的竖向间距
+        public static let ROW_LABEL_SUB_SPACING: CGFloat = 3.0
+        /// 行内操作按钮水平内边距
+        public static let ACTION_HORIZONTAL_PADDING: CGFloat = 6.0
+        /// 行内操作按钮垂直内边距
+        public static let ACTION_VERTICAL_PADDING: CGFloat = 2.0
+        /// 插件行图标尺寸
+        public static let PLUGIN_ICON_FONT_SIZE: CGFloat = 11.0
+        /// 空态引导卡片图标字号（全部插件被停用时由主槽位承载）
+        public static let PLACEHOLDER_ICON_FONT_SIZE: CGFloat = 22.0
+        /// 空态引导卡片图标与其下方文案之间的竖向间距
+        public static let PLACEHOLDER_ICON_TEXT_SPACING: CGFloat = 8.0
+        
+        // MARK: - 透明度度量
+        /// 分组卡片底色白色不透明度
+        public static let CARD_BACKGROUND_OPACITY: Double = 0.06
+        /// 设置行分隔线白色不透明度
+        public static let DIVIDER_OPACITY: Double = 0.1
+        /// 主文字不透明度（设置行标签）
+        public static let TEXT_PRIMARY_OPACITY: Double = 0.9
+        /// 次文字不透明度（分组标题）
+        public static let TEXT_SECONDARY_OPACITY: Double = 0.6
+        /// 弱文字不透明度（数值与状态说明）
+        public static let TEXT_TERTIARY_OPACITY: Double = 0.5
+        /// 极弱文字不透明度（空态提示）
+        public static let TEXT_DISABLED_OPACITY: Double = 0.35
+        /// 行内操作按钮底色白色不透明度
+        public static let ACTION_BACKGROUND_OPACITY: Double = 0.12
+        /// 行内主操作按钮底色白色不透明度
+        public static let ACTION_PROMINENT_BACKGROUND_OPACITY: Double = 0.22
+        
+        // MARK: - 字号度量
+        /// 分组标题字号
+        public static let GROUP_TITLE_FONT_SIZE: CGFloat = 11.0
+        /// 设置行主标签字号
+        public static let ROW_LABEL_FONT_SIZE: CGFloat = 12.0
+        /// 设置行数值字号（等宽字体）
+        public static let ROW_VALUE_FONT_SIZE: CGFloat = 11.0
+        /// 设置行次级说明与行内按钮字号
+        public static let ROW_HINT_FONT_SIZE: CGFloat = 10.0
+        
+        // MARK: - 语义色
+        /// 授权通过状态色
+        public static let STATUS_GRANTED_COLOR = Color.green
+        /// 未授权警示色
+        public static let STATUS_WARNING_COLOR = Color.orange
+        /// 插件图标与品牌强调色（琥珀）
+        public static let ACCENT_COLOR = Color(red: 0.95, green: 0.65, blue: 0.2)
     }
 }

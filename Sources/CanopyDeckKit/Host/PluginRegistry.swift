@@ -14,8 +14,13 @@ public final class PluginRegistry {
     /// 持有生命周期的插件（收起时向同一插件闭环派发 onCollapse，杜绝派发对象漂移）
     private var lifecycleOwner: (any CanopyPlugin)?
     
-    /// 内部可见构造器：生产环境使用 shared 单例，测试通过 @testable 注入独立实例
-    init() {}
+    /// 集中式偏好仓储（插件启用状态唯一事实来源）
+    private let settingsStore: SettingsStore
+    
+    /// 内部可见构造器：生产环境使用 shared 单例，测试通过 @testable 注入独立实例与隔离仓储
+    init(settingsStore: SettingsStore? = nil) {
+        self.settingsStore = settingsStore ?? .shared
+    }
     
     /// 注册插件（Fail-Fast：重复插件 ID 属集成错误，原地阻断）
     public func register(_ plugin: any CanopyPlugin) {
@@ -37,16 +42,42 @@ public final class PluginRegistry {
         return allPlugins.first { $0.manifest.id == pluginID }
     }
     
+    /// 插件是否处于启用状态（读取集中式偏好仓储的唯一事实）
+    public func isEnabled(pluginID: String) -> Bool {
+        return !settingsStore.settings.disabledPluginIDs.contains(pluginID)
+    }
+    
+    /// 切换插件启用状态（Fail-Fast：未注册的插件 ID 属集成错误，原地阻断）
+    public func setEnabled(_ isEnabled: Bool, forPluginID pluginID: String) {
+        precondition(
+            plugin(forID: pluginID) != nil,
+            "PluginRegistry: 尝试切换未注册插件的启用状态 - \(pluginID)"
+        )
+        settingsStore.update { settings in
+            if isEnabled {
+                settings.disabledPluginIDs.remove(pluginID)
+            } else {
+                settings.disabledPluginIDs.insert(pluginID)
+            }
+        }
+    }
+    
+    /// 当前处于启用状态的插件（始终按优先级升序）
+    public var enabledPlugins: [any CanopyPlugin] {
+        return allPlugins.filter { isEnabled(pluginID: $0.manifest.id) }
+    }
+    
     /// 当前激活插件（仲裁唯一规则）：
-    /// 持有实况内容（isEngaged）的插件中优先级最高者胜出；
-    /// 全部无实况时回落至优先级最低的常驻插件，保证岛上始终有待命面孔
+    /// 在启用中的插件里，持有实况内容（isEngaged）且优先级最高者胜出；
+    /// 全部无实况时回落至优先级最低的常驻插件；全部被用户停用时 Fail-Fast 返回 nil
     public var activePlugin: (any CanopyPlugin)? {
-        let engaged = allPlugins.filter { $0.isEngaged }
+        let candidates = enabledPlugins
+        let engaged = candidates.filter { $0.isEngaged }
         if let top = engaged.max(by: { $0.manifest.priority < $1.manifest.priority }) {
             return top
         }
-        // allPlugins 已按优先级升序，首元素即最低优先级常驻插件
-        return allPlugins.first
+        // enabledPlugins 已按优先级升序，首元素即最低优先级常驻插件
+        return candidates.first
     }
     
     /// 屏幕展开态变化上报（多屏引用计数）：

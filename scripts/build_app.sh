@@ -7,9 +7,25 @@ cd "${PROJECT_DIR}"
 
 APP_NAME="CanopyDeck"
 # 版本号单一来源：CFBundleShortVersionString 须与 git 发布标签保持一致
-APP_VERSION="0.2.0"
+APP_VERSION="0.3.0"
 # 构建序号：CFBundleVersion，每次发版递增
-APP_BUILD_VERSION="2"
+APP_BUILD_VERSION="3"
+
+# 版本一致性闸门
+# 若当前 HEAD 恰好打有标签，其版本号必须与 APP_VERSION 一致，杜绝「git 标签版本 != .app
+# 自述版本」的漂移。HEAD 未打标签时静默跳过——本地开发构建不应被此闸门打断。
+# 兼容 v 前缀（v0.2.0 与 0.2.0 视为同一版本）。
+GIT_TAG="$(git describe --exact-match --tags HEAD 2>/dev/null || true)"
+if [[ -n "${GIT_TAG}" ]]; then
+    TAG_VERSION="${GIT_TAG#v}"
+    if [[ "${TAG_VERSION}" != "${APP_VERSION}" ]]; then
+        echo "错误：HEAD 标签版本 ${TAG_VERSION} 与脚本 APP_VERSION ${APP_VERSION} 不一致" >&2
+        echo "      请同步 scripts/build_app.sh 顶部的 APP_VERSION 后再打包" >&2
+        exit 1
+    fi
+    echo "==> 0. 版本一致性校验通过：git 标签 ${GIT_TAG} == APP_VERSION ${APP_VERSION}"
+fi
+
 BUILD_DIR="${PROJECT_DIR}/build"
 APP_BUNDLE="${BUILD_DIR}/${APP_NAME}.app"
 CONTENTS_DIR="${APP_BUNDLE}/Contents"

@@ -38,6 +38,20 @@ public struct PluginManifest: Sendable, Identifiable {
 }
 
 /// CanopyDeck 插件标准声明式契约（整体主线程隔离，契合 120Hz 渲染树直读铁律）
+///
+/// **耳翼槽位契约（两层，别混）**：
+/// 1. **需保持一致的量是「槽位」的两段留白**——槽位到岛体可见外边缘、到物理刘海边缘各
+///    `FluidTheme.Dimension.WING_CONTENT_PADDING`，且跨紧凑/展开两态恒定。由
+///    `IslandLayoutEngine` 自可见体边缘（已退掉 `topEarRadius`）对称起算，与插件无关。
+/// 2. **内容在槽内撑满并贴可见外沿**，留白集中到靠刘海一侧。耳翼空间宝贵，**严禁居中**——
+///    居中会在内容两侧各摊一大块空白，那是真正的浪费空间。
+///
+/// 因此 `compactLeadingView` / `compactTrailingView` / `expandedLeadingView` /
+/// `expandedTrailingView` 一律只提供**固有尺寸**内容，**严禁**在插件内声明槽内对齐
+/// （如 `.frame(maxWidth: .infinity, alignment: .leading/.trailing)`）或自行撑满宽度：
+/// 插件内若先撑满宽度，会吃掉整个槽位，使支持层的排布设置形同虚设（曾发生的分层漂移）。
+/// 「撑满 + 贴外沿」与溢出兜底（`lineLimit(1) + minimumScaleFactor`）统一由支持层
+/// （`PluginLiveSurface` / `IslandHostView`）施加，插件无需自行钳制宽度。
 @MainActor
 public protocol CanopyPlugin: AnyObject {
     /// 插件静态描述信息

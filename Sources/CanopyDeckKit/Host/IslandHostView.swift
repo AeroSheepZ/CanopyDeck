@@ -1,7 +1,6 @@
 import SwiftUI
 import AppKit
 
-/// CanopyDeck 灵动岛核心宿主渲染容器
 /// 耳翼插槽通用容器：统一管理几何定位、不透明度与流体唤醒缩放，杜绝重复布局代码
 private struct WingSlotContainer<Content: View>: View {
     let bounds: CGRect
@@ -24,11 +23,16 @@ private struct WingSlotContainer<Content: View>: View {
 }
 
 /// CanopyDeck 灵动岛核心宿主渲染容器
+///
+/// 只做三件事：解析空间拓扑、把三个槽位交给当前插槽填充者、驱动胶囊形变。
+/// **不认识任何具体面板身份**——面板一律经 `IslandSurface` 契约接入，新增面板无需改动本文件。
 struct IslandHostView: View {
     let displayID: CGDirectDisplayID
     var stateMachine: IslandStateMachine
     var screenManager = ScreenManager.shared
+    var surfaceResolver = IslandSurfaceResolver.shared
     var pluginRegistry = PluginRegistry.shared
+    var settingsStore = SettingsStore.shared
     
     init(displayID: CGDirectDisplayID, stateMachine: IslandStateMachine) {
         self.displayID = displayID
@@ -37,29 +41,45 @@ struct IslandHostView: View {
     
     var body: some View {
         if let geometry = screenManager.geometry(for: displayID),
-           let plugin = pluginRegistry.activePlugin {
-            contentView(for: geometry, plugin: plugin)
+           let surface = surfaceResolver.surface(for: stateMachine.activeSurfaceID) {
+            contentView(for: geometry, surface: surface)
         }
     }
     
+    /// 胶囊形变过渡曲线（降低动效开启时瞬时切换）
+    private var shapeAnimation: SwiftUI.Animation? {
+        settingsStore.settings.isMotionReduced ? nil : FluidTheme.Animation.FLUID_SPRING
+    }
+    
+    /// 主槽位内容入场曲线：与形变同源并带次序延迟，确保岛体轮廓先行长出（详见 FluidTheme.Animation）
+    private var contentRevealAnimation: SwiftUI.Animation? {
+        settingsStore.settings.isMotionReduced ? nil : FluidTheme.Animation.EXPANDED_CONTENT_REVEAL
+    }
+    
+    /// 构建插槽填充上下文：面板借此导航与自我描述，全程无需认识任何其他面板的身份
+    private func makeContext() -> IslandSurfaceContext {
+        let machine = stateMachine
+        return IslandSurfaceContext(
+            showSurface: { id in machine.showSurface(id) },
+            switchableSurfaces: surfaceResolver.switchableSurfaces(excluding: machine.activeSurfaceID)
+        )
+    }
+    
     @ViewBuilder
-    private func contentView(for geometry: NotchGeometry, plugin: any CanopyPlugin) -> some View {
+    private func contentView(for geometry: NotchGeometry, surface: any IslandSurface) -> some View {
         let isExpanded = stateMachine.currentState.isExpanded
-        let isSettingsMode = stateMachine.presentationMode == .settings
-        
-        let targetExpandedSize: CGSize = isSettingsMode
-            ? CGSize(width: FluidTheme.Dimension.SETTINGS_EXPANDED_WIDTH, height: FluidTheme.Dimension.SETTINGS_EXPANDED_HEIGHT)
-            : plugin.preferredExpandedSize
+        let context = makeContext()
         
         // 布局唯一事实源：渲染与 Hit-Test 由同一引擎驱动，杜绝双份算法漂移
         let layout = IslandLayoutEngine.layout(
             geometry: geometry,
             state: stateMachine.currentState,
-            expandedSize: targetExpandedSize,
+            expandedSize: surface.preferredExpandedSize,
             isAwakened: stateMachine.isAwakened
         )
         let spatial = layout.spatial
         let wingVisible = stateMachine.isAwakened || isExpanded
+        let switchers = isExpanded ? context.switchableSurfaces : []
         
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
@@ -69,49 +89,60 @@ struct IslandHostView: View {
                     hasPhysicalNotch: geometry.hasPhysicalNotch
                 )
                 .frame(width: layout.capsuleWidth, height: layout.capsuleHeight)
+                .animation(shapeAnimation, value: layout.capsuleWidth)
+                .animation(shapeAnimation, value: layout.capsuleHeight)
+                .animation(shapeAnimation, value: layout.bottomCornerRadius)
                 
-                // 2. 左耳翼插槽 (Leading Slot)：精准布局于硬件刘海左侧安全区
-                if spatial.leadingWingBounds.width > 0 {
-                    WingSlotContainer(bounds: spatial.leadingWingBounds, isVisible: wingVisible) {
-                        leadingWingContent(plugin: plugin)
+                // 2. 三个插槽的内容层：整体按胶囊轮廓裁剪
+                //
+                // 主槽位内容按终态几何静态布局，其可见性完全交由随形变生长的轮廓决定。
+                // 缺少此裁剪时，内容会直接绘制到尚未长出的胶囊之外，造成「内容先于岛体出现」。
+                // 仅裁剪内容层而不裁剪底座：底座描边居中压在轮廓上，一并裁剪会把外半线宽削掉。
+                ZStack(alignment: .top) {
+                    // 2a. 左耳翼插槽 (Leading Slot)：精准布局于硬件刘海左侧安全区
+                    if spatial.leadingWingBounds.width > 0 {
+                        WingSlotContainer(bounds: spatial.leadingWingBounds, isVisible: wingVisible) {
+                            leadingWingContent(surface: surface, context: context, isExpanded: isExpanded)
+                        }
+                    }
+                    
+                    // 2b. 右耳翼插槽 (Trailing Slot)：精准布局于硬件刘海右侧安全区
+                    if spatial.trailingWingBounds.width > 0 {
+                        WingSlotContainer(bounds: spatial.trailingWingBounds, isVisible: wingVisible) {
+                            trailingWingContent(surface: surface,
+                                                context: context,
+                                                isExpanded: isExpanded,
+                                                switchers: switchers)
+                        }
+                    }
+                    
+                    // 2c. 刘海下方全宽安全内容插槽 (Sub-Notch Content Slot)
+                    if isExpanded && spatial.subNotchContentBounds.height > 0 {
+                        surface.expandedMainView(context: context)
+                            .frame(width: spatial.subNotchContentBounds.width, height: spatial.subNotchContentBounds.height)
+                            .position(
+                                x: spatial.subNotchContentBounds.midX,
+                                y: spatial.subNotchContentBounds.midY
+                            )
+                            .transition(.asymmetric(
+                                insertion: .opacity.combined(with: .scale(scale: FluidTheme.Scale.EXPANDED_CONTENT_ENTRY, anchor: .top)),
+                                removal: .opacity
+                            ))
                     }
                 }
-                
-                // 3. 右耳翼插槽 (Trailing Slot)：精准布局于硬件刘海右侧安全区
-                if spatial.trailingWingBounds.width > 0 {
-                    WingSlotContainer(bounds: spatial.trailingWingBounds, isVisible: wingVisible) {
-                        trailingWingContent(plugin: plugin)
-                    }
-                }
-                
-                // 4. 刘海下方全宽安全内容插槽 (Sub-Notch Content Slot)
-                if isExpanded && spatial.subNotchContentBounds.height > 0 {
-                    subNotchContent(plugin: plugin, isSettingsMode: isSettingsMode)
-                        .frame(width: spatial.subNotchContentBounds.width, height: spatial.subNotchContentBounds.height)
-                        .position(
-                            x: spatial.subNotchContentBounds.midX,
-                            y: spatial.subNotchContentBounds.midY
-                        )
-                        .transition(.asymmetric(
-                            insertion: .opacity.combined(with: .scale(scale: FluidTheme.Scale.EXPANDED_CONTENT_ENTRY, anchor: .top)),
-                            removal: .opacity
-                        ))
-                }
+                .frame(width: layout.capsuleWidth, height: layout.capsuleHeight)
+                .clipShape(NotchShape(
+                    cornerRadius: layout.bottomCornerRadius,
+                    hasPhysicalNotch: geometry.hasPhysicalNotch
+                ))
+                .animation(shapeAnimation, value: layout.capsuleWidth)
+                .animation(shapeAnimation, value: layout.capsuleHeight)
+                .animation(shapeAnimation, value: layout.bottomCornerRadius)
+                .animation(contentRevealAnimation, value: isExpanded)
             }
             .frame(width: layout.capsuleWidth, height: layout.capsuleHeight)
-            .animation(FluidTheme.Animation.FLUID_SPRING, value: layout.capsuleWidth)
-            .animation(FluidTheme.Animation.FLUID_SPRING, value: layout.capsuleHeight)
-            .animation(FluidTheme.Animation.FLUID_SPRING, value: layout.bottomCornerRadius)
             .opacity(layout.opacity)
-            .animation(FluidTheme.Animation.SMOOTH_EASE, value: isExpanded)
             .contentShape(Rectangle())
-            .onHover { isHovered in
-                if isHovered {
-                    stateMachine.handleMouseEnter()
-                } else {
-                    stateMachine.handleMouseLeave()
-                }
-            }
             .onTapGesture {
                 if !isExpanded {
                     stateMachine.toggle()
@@ -122,7 +153,7 @@ struct IslandHostView: View {
         .onAppear {
             if !stateMachine.isAwakened {
                 DispatchQueue.main.asyncAfter(deadline: .now() + FluidTheme.Timing.WAKEUP_ANIMATION_DELAY) {
-                    withAnimation(FluidTheme.Animation.FLUID_SPRING) {
+                    withAnimation(shapeAnimation) {
                         stateMachine.markAwakened()
                     }
                 }
@@ -134,113 +165,60 @@ struct IslandHostView: View {
         }
     }
     
-    // MARK: - 耳翼与主内容组件构建
+    // MARK: - 耳翼槽渲染（紧凑 / 展开由灵动岛自身交互态决定，与面板身份无关）
     
     @ViewBuilder
-    private func leadingWingContent(plugin: any CanopyPlugin) -> some View {
-        let isExpanded = stateMachine.currentState.isExpanded
-        let isSettingsMode = stateMachine.presentationMode == .settings
-        
+    private func leadingWingContent(
+        surface: any IslandSurface,
+        context: IslandSurfaceContext,
+        isExpanded: Bool
+    ) -> some View {
         if isExpanded {
-            if isSettingsMode {
-                // 展开设置态：返回按钮置于左耳翼
-                Button(action: {
-                    stateMachine.showPlugin()
-                }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.backward")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text("返回")
-                            .font(.system(size: 11, weight: .medium))
-                    }
-                    .foregroundColor(.white.opacity(0.9))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.white.opacity(0.12))
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            } else if let customLeading = plugin.expandedLeadingView() {
-                customLeading
-            } else {
-                // 默认展开左耳翼：显示插件图标与名称
-                HStack(spacing: 6) {
-                    Image(systemName: plugin.manifest.iconSystemName)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.9))
-                    Text(plugin.manifest.name)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            // 面板未提供左耳翼内容时该槽保持空白，绝不伪造兜底面孔
+            if let content = surface.expandedLeadingView(context: context) {
+                content
             }
-        } else {
-            // 紧凑态左耳翼
-            if let compactLeading = plugin.compactLeadingView() {
-                compactLeading
-                    .lineLimit(1)
-                    .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            }
+        } else if let content = surface.compactLeadingView() {
+            content
         }
     }
     
     @ViewBuilder
-    private func trailingWingContent(plugin: any CanopyPlugin) -> some View {
-        let isExpanded = stateMachine.currentState.isExpanded
-        let isSettingsMode = stateMachine.presentationMode == .settings
-        
+    private func trailingWingContent(
+        surface: any IslandSurface,
+        context: IslandSurfaceContext,
+        isExpanded: Bool,
+        switchers: [IslandSwitchDescriptor]
+    ) -> some View {
         if isExpanded {
-            if isSettingsMode {
-                // 展开设置态：指示标签置于右耳翼
-                Text("偏好设置")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.6))
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            } else {
-                // 展开实况态：插件自定义右耳翼视图 + 设置按钮快捷入口
-                HStack(spacing: 8) {
-                    if let customTrailing = plugin.expandedTrailingView() {
-                        customTrailing
-                    }
-                    
-                    Button(action: {
-                        stateMachine.openSettings()
-                    }) {
-                        Image(systemName: "gearshape")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.7))
-                            .padding(5)
-                            .background(Color.white.opacity(0.1))
+            HStack(spacing: FluidTheme.Chrome.TRAILING_WING_SPACING) {
+                if let content = surface.expandedTrailingView(context: context) {
+                    content
+                }
+                
+                // 宿主统一注入的面板切换 chrome：按钮集合完全由已登记的可切换面板决定
+                ForEach(switchers, id: \.id) { target in
+                    Button {
+                        context.showSurface(target.id)
+                    } label: {
+                        Image(systemName: target.iconSystemName)
+                            .font(.system(size: FluidTheme.Chrome.SWITCH_ICON_FONT_SIZE, weight: .semibold))
+                            .foregroundColor(.white.opacity(FluidTheme.Chrome.SWITCH_ICON_OPACITY))
+                            .padding(FluidTheme.Chrome.SWITCH_ICON_PADDING)
+                            .background(Color.white.opacity(FluidTheme.Chrome.SWITCH_ICON_BACKGROUND_OPACITY))
                             .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(target.name)
                 }
-                .frame(maxWidth: .infinity, alignment: .trailing)
             }
-        } else {
-            // 紧凑态右耳翼
-            if let compactTrailing = plugin.compactTrailingView() {
-                compactTrailing
-                    .lineLimit(1)
-                    .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            }
-        }
-    }
-    
-    @ViewBuilder
-    private func subNotchContent(plugin: any CanopyPlugin, isSettingsMode: Bool) -> some View {
-        if isSettingsMode {
-            if let provider = IslandWindowCoordinator.shared.settingsViewProvider {
-                provider()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        } else {
-            plugin.expandedView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // 整个「插件内容 + 切换按钮」占满耳翼槽，并贴住岛体可见外边缘：
+            // 耳翼空间宝贵，留白集中到靠刘海一侧，而不是两侧各摊一块（居中）造成浪费。
+            // 需要一致的量是**槽位**到可见边与到刘海的两段留白（各 WING_CONTENT_PADDING），
+            // 而不是内容到两侧的距离 —— 后者随内容宽度变化，强求相等只会逼出居中浪费。
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        } else if let content = surface.compactTrailingView() {
+            content
         }
     }
 }

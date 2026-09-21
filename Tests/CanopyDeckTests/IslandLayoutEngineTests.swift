@@ -121,9 +121,32 @@ struct IslandLayoutEngineTests {
         #expect(compactSpatial.isExpanded == false)
         #expect(compactSpatial.hardwareNotchBounds.width == 160)
         #expect(compactSpatial.hardwareNotchBounds.height == 32)
-        #expect(compactSpatial.leadingWingBounds.width > 0)
-        #expect(compactSpatial.trailingWingBounds.width > 0)
+        // 紧凑态胶囊宽 = 刘海宽 + 单侧耳翼跨度 × 2，故 notchX == EAR_WING_SPAN
+        // 耳翼留白统一自「可见体边缘」起算：标称胶囊框与可见轮廓之间还差一个喇叭弧半径
+        // （底座主竖边取 minX + topEarRadius），故槽位左起点 = topEarRadius + WING_CONTENT_PADDING，
+        // 槽位右端点落在 notchX − WING_CONTENT_PADDING，两侧留白严格等宽。
+        let earRadius = FluidTheme.CornerRadius.topEarRadius(hasPhysicalNotch: true)
+        let contentPadding = FluidTheme.Dimension.WING_CONTENT_PADDING
+        let expectedCompactWingWidth = FluidTheme.Dimension.EAR_WING_SPAN
+            - earRadius
+            - contentPadding * 2.0
+        #expect(compactSpatial.leadingWingBounds.width == expectedCompactWingWidth)
+        #expect(compactSpatial.trailingWingBounds.width == expectedCompactWingWidth)
         #expect(compactSpatial.subNotchContentBounds == .zero)
+        
+        // 紧凑态：到可见外边缘 == 到物理刘海边缘
+        let compactLeadingToEdge = compactSpatial.leadingWingBounds.minX - earRadius
+        let compactLeadingToNotch = compactSpatial.hardwareNotchBounds.minX
+            - compactSpatial.leadingWingBounds.maxX
+        let compactTrailingToNotch = compactSpatial.trailingWingBounds.minX
+            - compactSpatial.hardwareNotchBounds.maxX
+        let compactTrailingToEdge = compactSpatial.capsuleSize.width
+            - earRadius
+            - compactSpatial.trailingWingBounds.maxX
+        #expect(compactLeadingToEdge == contentPadding)
+        #expect(compactLeadingToNotch == contentPadding)
+        #expect(compactTrailingToNotch == contentPadding)
+        #expect(compactTrailingToEdge == contentPadding)
         
         // 2. 展开态
         let expandedLayout = IslandLayoutEngine.layout(
@@ -138,10 +161,35 @@ struct IslandLayoutEngineTests {
         // 物理刘海在 360 宽胶囊中居中: originX = (360 - 160) / 2 = 100
         #expect(expandedSpatial.hardwareNotchBounds == CGRect(x: 100, y: 0, width: 160, height: 32))
         
-        // 左耳翼有效宽度: 100 - WING_OUTER_PADDING - WING_INNER_PADDING
-        let expectedWingWidth = 100 - FluidTheme.Dimension.WING_OUTER_PADDING - FluidTheme.Dimension.WING_INNER_PADDING
+        // 左耳翼有效宽度: notchX(100) − topEarRadius − WING_CONTENT_PADDING × 2
+        // 关键不变式：留白与紧凑态**同值**——边距随胶囊宽度自适应，但「到边 == 到刘海」的
+        // 视觉契约跨态恒定，用户视觉上才不会出现展开态内容贴边框、紧凑态内容贴刘海的不统一。
+        let expectedWingWidth = 100 - earRadius - contentPadding * 2.0
         #expect(expandedSpatial.leadingWingBounds.width == expectedWingWidth)
         #expect(expandedSpatial.trailingWingBounds.width == expectedWingWidth)
+        
+        // 展开态：到可见外边缘 == 到物理刘海边缘 == 紧凑态同值
+        let expandedLeadingToEdge = expandedSpatial.leadingWingBounds.minX - earRadius
+        let expandedLeadingToNotch = expandedSpatial.hardwareNotchBounds.minX
+            - expandedSpatial.leadingWingBounds.maxX
+        let expandedTrailingToNotch = expandedSpatial.trailingWingBounds.minX
+            - expandedSpatial.hardwareNotchBounds.maxX
+        let expandedTrailingToEdge = expandedSpatial.capsuleSize.width
+            - earRadius
+            - expandedSpatial.trailingWingBounds.maxX
+        #expect(expandedLeadingToEdge == contentPadding)
+        #expect(expandedLeadingToNotch == contentPadding)
+        #expect(expandedTrailingToNotch == contentPadding)
+        #expect(expandedTrailingToEdge == contentPadding)
+        
+        // 跨态一致性守卫：紧凑与展开的四段留白逐项恒等
+        #expect(expandedLeadingToEdge == compactLeadingToEdge)
+        #expect(expandedLeadingToNotch == compactLeadingToNotch)
+        #expect(expandedTrailingToNotch == compactTrailingToNotch)
+        #expect(expandedTrailingToEdge == compactTrailingToEdge)
+        
+        // 左右耳翼槽位严格镜像对称
+        #expect(expandedSpatial.leadingWingBounds.width == expandedSpatial.trailingWingBounds.width)
         
         // 下沉主内容严格位于刘海下方避让呼吸间距
         let expectedTop = 32 + FluidTheme.Dimension.NOTCH_CONTENT_SPACING
@@ -163,5 +211,81 @@ struct IslandLayoutEngineTests {
         #expect(spatial.leadingWingBounds == .zero)
         #expect(spatial.trailingWingBounds == .zero)
         #expect(spatial.subNotchContentBounds.minY == FluidTheme.Dimension.FLAT_CONTENT_TOP_PADDING)
+    }
+    
+    @Test("视口 Frame：水平居中吸顶，高度恒为固定视口高，不随交互态变化")
+    func testViewportFrameIsStableAndTopPinned() {
+        let geometry = makeNotchGeometry()
+        let frame = IslandLayoutEngine.viewportFrame(for: geometry)
+        
+        let expectedWidth = min(geometry.screenFrame.width, FluidTheme.Dimension.MAX_VIEWPORT_WIDTH)
+        #expect(frame.width == expectedWidth)
+        #expect(frame.height == FluidTheme.Dimension.VIEWPORT_HEIGHT)
+        #expect(frame.midX == geometry.screenFrame.midX)
+        // 吸顶：视口顶边必须与屏幕顶边严格重合
+        #expect(frame.maxY == geometry.screenFrame.maxY)
+    }
+    
+    /// 回归守卫：`InteractionMonitor` 的 CPU 熔断阈值取视口底沿，只有当它不高于岛体最大展开高度时
+    /// 才是安全的短路。一旦熔断阈值切入展开面板范围，光标在面板内下移就会被误判为「移出」而收起，
+    /// 面板下半屏控件全部失效。故此处钉死：视口底沿必须覆盖岛内最高展开面板。
+    @Test("熔断阈值守卫：视口底沿不得切入岛内最高展开面板范围")
+    func testFuseThresholdCoversTallestExpandedSurface() {
+        for geometry in [makeNotchGeometry(), makeFlatGeometry()] {
+            let viewportFrame = IslandLayoutEngine.viewportFrame(for: geometry)
+            // 熔断阈值即视口底沿（Cocoa 坐标），其下方不可能出现岛体任何形态
+            let fuseThresholdY = viewportFrame.minY
+            // 岛内最高的内建展开面板：设置面板
+            let tallestPanelBottomY = viewportFrame.maxY - FluidTheme.Dimension.SETTINGS_EXPANDED_HEIGHT
+            #expect(fuseThresholdY <= tallestPanelBottomY)
+            // 且熔断阈值必须仍在屏内，否则熔断形同虚设
+            #expect(fuseThresholdY >= geometry.screenFrame.minY)
+        }
+    }
+    
+    @Test("屏幕坐标系交互矩形：由视口 Frame 与胶囊矩形合成，与 Hit-Test 同源同算")
+    func testCapsuleScreenRectComposition() {
+        let geometry = makeNotchGeometry()
+        let viewportFrame = IslandLayoutEngine.viewportFrame(for: geometry)
+        let localLayout = IslandLayoutEngine.layout(
+            geometry: geometry,
+            state: .compact,
+            expandedSize: expandedSize
+        )
+        let localRect = localLayout.capsuleRect(inViewportSize: viewportFrame.size)
+        let screenRect = IslandLayoutEngine.capsuleScreenRect(
+            for: geometry,
+            state: .compact,
+            expandedSize: expandedSize
+        )
+        
+        #expect(screenRect == localRect.offsetBy(dx: viewportFrame.minX, dy: viewportFrame.minY))
+        // 紧凑态胶囊吸顶：屏幕坐标系下顶边与屏幕顶边重合
+        #expect(screenRect.maxY == geometry.screenFrame.maxY)
+        #expect(screenRect.width == localLayout.capsuleWidth)
+    }
+    
+    @Test("平直外接屏未展开：屏幕坐标系交互矩形严格归零，100% 物理穿透")
+    func testFlatCompactScreenRectIsZero() {
+        let screenRect = IslandLayoutEngine.capsuleScreenRect(
+            for: makeFlatGeometry(),
+            state: .compact,
+            expandedSize: expandedSize
+        )
+        #expect(screenRect == .zero)
+    }
+    
+    @Test("平直外接屏展开态：屏幕坐标系交互矩形非空并吸顶贴合")
+    func testFlatExpandedScreenRectIsTopPinned() {
+        let geometry = makeFlatGeometry()
+        let screenRect = IslandLayoutEngine.capsuleScreenRect(
+            for: geometry,
+            state: .extended,
+            expandedSize: expandedSize
+        )
+        #expect(screenRect.isEmpty == false)
+        #expect(screenRect.maxY == geometry.screenFrame.maxY)
+        #expect(screenRect.width == expandedSize.width)
+        #expect(screenRect.height == expandedSize.height)
     }
 }

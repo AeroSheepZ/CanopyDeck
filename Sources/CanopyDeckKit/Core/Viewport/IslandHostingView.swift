@@ -37,21 +37,20 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
     }
     
     /// 计算当前在本地视图坐标系内的有效灵动岛胶囊区域（布局由 IslandLayoutEngine 统一驱动）
+    ///
+    /// 展开画幅取自当前插槽填充者契约，命中测试层**不得识别任何具体面板身份**：
+    /// 它只需问「当前谁在填充槽位、要多大画幅」，与面板是什么无关。
     private var currentIslandBounds: NSRect {
         guard let geom = ScreenManager.shared.geometry(for: displayID),
               let machine = IslandWindowCoordinator.shared.stateMachine(for: displayID),
-              let plugin = PluginRegistry.shared.activePlugin else {
+              let surface = IslandSurfaceResolver.shared.surface(for: machine.activeSurfaceID) else {
             return .zero
         }
-        
-        let targetExpandedSize: CGSize = (machine.presentationMode == .settings)
-            ? CGSize(width: FluidTheme.Dimension.SETTINGS_EXPANDED_WIDTH, height: FluidTheme.Dimension.SETTINGS_EXPANDED_HEIGHT)
-            : plugin.preferredExpandedSize
         
         let layout = IslandLayoutEngine.layout(
             geometry: geom,
             state: machine.currentState,
-            expandedSize: targetExpandedSize,
+            expandedSize: surface.preferredExpandedSize,
             isAwakened: machine.isAwakened
         )
         // 平直外接屏未展开常态严格归零，100% 物理穿透
