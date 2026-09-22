@@ -20,13 +20,11 @@ public enum FluidTheme {
         /// 增减而变（当前共 8 行，其中 4 行带副说明——副说明在行内额外占高，复核总高时必须计入），
         /// 故此处须与偏好页行数同步复核。
         ///
-        /// **上限硬约束：本值不得大于 `VIEWPORT_HEIGHT`（510.0）**。视口底沿同时是 `InteractionMonitor`
+        /// **上限硬约束：本值不得大于 `VIEWPORT_HEIGHT`（560.0）**。视口底沿同时是 `InteractionMonitor`
         /// 的 CPU 熔断阈值，而熔断阈值必须覆盖岛内最高展开面板（即本面板），否则光标在面板内下移会被
         /// 误判为「移出」而收起、下半屏控件全部失效。该约束有用例钉死
-        /// （`IslandLayoutEngineTests.testFuseThresholdCoversTallestExpandedSurface`），
-        /// 故本值当前仅余 30pt 余量——偏好页再加约 2 行即触顶，届时须同步抬高 `VIEWPORT_HEIGHT`
-        /// 或改为滚动承载，严禁只改本值。
-        public static let SETTINGS_EXPANDED_HEIGHT: CGFloat = 480.0
+        /// （`IslandLayoutEngineTests.testFuseThresholdCoversTallestExpandedSurface`）。
+        public static let SETTINGS_EXPANDED_HEIGHT: CGFloat = 520.0
         /// 物理刘海硬件下方的呼吸间距（内容安全避让）
         public static let NOTCH_CONTENT_SPACING: CGFloat = 8.0
         /// 外接平直屏吸顶展开卡片顶部安全边距
@@ -50,7 +48,7 @@ public enum FluidTheme {
         /// 常驻吸顶视口最大宽度（充裕容纳展开态卡片与设置面板）
         public static let MAX_VIEWPORT_WIDTH: CGFloat = 640.0
         /// 常驻吸顶视口固定高度（充裕容纳展开态卡片与设置面板，并为弹簧形变预留过冲余量）
-        public static let VIEWPORT_HEIGHT: CGFloat = 510.0
+        public static let VIEWPORT_HEIGHT: CGFloat = 560.0
         /// 岛体底座描边线宽
         public static let BORDER_LINE_WIDTH: CGFloat = 1.0
     }
@@ -104,6 +102,14 @@ public enum FluidTheme {
         public static let UNCONCEALED_WING: CGFloat = 0.7
         /// 展开态主内容视口入场缩放比例
         public static let EXPANDED_CONTENT_ENTRY: CGFloat = 0.96
+        /// 「折叠隐藏」的渲染透明度下限（邻近 0 而非严格 0）
+        ///
+        /// SwiftUI 会把 `opacity == 0` 的视图判定为「已移出屏幕」并移除，同帧内的全部属性动画
+        /// （形状弹簧收缩、透明度淡出）会被整体跳过——平直外接屏收起因此表现为「突然整个消失」。
+        /// 折叠态取此极限小值使视图始终被视为「在屏上」，收起动画得以正常播放；
+        /// 残余 alpha（0.1%）属肉眼不可见，且交互穿透由 `interactiveRect` 独立归零保证，
+        /// 不松绑 2.2 的「折叠常态有效交互区严格归零」不变量。
+        public static let HIDDEN_OPACITY_FLOOR: Double = 0.001
         /// 紧凑态文本自适应最小缩放比例（杜绝直接尾部截断）
         public static let COMPACT_TEXT_MIN_SCALE: CGFloat = 0.85
         /// 展开态耳翼文本自适应最小缩放比例
@@ -230,6 +236,13 @@ public enum FluidTheme {
         public static let WAKEUP_ANIMATION_DELAY: TimeInterval = 0.08
         /// 展开态主槽位内容入场的次序延迟（让胶囊轮廓先行长出，内容随后在轮廓内显影）
         public static let EXPANDED_CONTENT_REVEAL_DELAY: TimeInterval = 0.06
+        /// 岛体透明度淡入时长（展开侧）：无回弹曲线，避免弹簧在透明度上过冲造成闪亮感
+        public static let EXPAND_FADE_DURATION: TimeInterval = 0.18
+        /// 岛体透明度淡出时长（收起侧）：与形状弹簧收缩（`Animation.FLUID_SPRING`）大体同步收尾，
+        /// 让「弹簧收缩淡出」的收缩过程清晰可辨，而非被快速塌陷的透明度抢先把岛体整块抹掉
+        public static let COLLAPSE_FADE_DURATION: TimeInterval = 0.20
+        /// 收起侧透明度淡出启动延迟：先保持不透明让形状弹簧收缩主导视觉，再进入淡出段
+        public static let COLLAPSE_FADE_DELAY: TimeInterval = 0.12
     }
     
     /// 岛内面板通用视觉度量

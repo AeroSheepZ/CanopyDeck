@@ -91,9 +91,27 @@ struct PreferencesSettingsPage: View {
             
             SettingsRow("外接屏唤出区跨度", hint: Self.EXTERNAL_ONLY_HINT, isEnabled: isExternalHotZoneEditable) {
                 SettingsStepper(
-                    value: externalHotZoneSpanBinding,
+                    value: settingsStore.integerBinding(
+                        \.externalHotZoneSpan,
+                        range: SettingsLimits.EXTERNAL_HOT_ZONE_SPAN
+                    ),
                     range: SettingsLimits.EXTERNAL_HOT_ZONE_SPAN,
                     step: SettingsLimits.EXTERNAL_HOT_ZONE_SPAN_STEP,
+                    unit: "pt",
+                    isEnabled: isExternalHotZoneEditable
+                )
+            }
+            
+            SettingsRowDivider()
+            
+            SettingsRow("外接屏唤出区高度", hint: Self.EXTERNAL_ONLY_HINT, isEnabled: isExternalHotZoneEditable) {
+                SettingsStepper(
+                    value: settingsStore.integerBinding(
+                        \.externalHotZoneDepth,
+                        range: SettingsLimits.EXTERNAL_HOT_ZONE_DEPTH
+                    ),
+                    range: SettingsLimits.EXTERNAL_HOT_ZONE_DEPTH,
+                    step: SettingsLimits.EXTERNAL_HOT_ZONE_DEPTH_STEP,
                     unit: "pt",
                     isEnabled: isExternalHotZoneEditable
                 )
@@ -110,28 +128,13 @@ struct PreferencesSettingsPage: View {
                 hint: "关闭后耳翼收拢，胶囊与物理刘海等宽",
                 isOn: settingsStore.binding(\.showWingContent)
             )
-            
-            SettingsRowDivider()
-            
-            SettingsToggleRow(
-                label: "降低动效",
-                isOn: settingsStore.binding(\.isMotionReduced)
-            )
         }
     }
     
     // MARK: - 派生绑定
     
-    /// 唤出区跨度可编辑的前提：本屏确为平直屏，且唤出区本身已启用
+    /// 唤出区可编辑的前提：本屏确为平直屏，且唤出区本身已启用
     private var isExternalHotZoneEditable: Bool {
         isFlatExternalScreen && settingsStore.settings.enableExternalHotZone
-    }
-    
-    /// 热区跨度为几何量（CGFloat），界面以整数点步进编辑
-    private var externalHotZoneSpanBinding: Binding<Int> {
-        Binding(
-            get: { Int(settingsStore.settings.externalHotZoneSpan) },
-            set: { settingsStore.set(\.externalHotZoneSpan, to: CGFloat($0)) }
-        )
     }
 }

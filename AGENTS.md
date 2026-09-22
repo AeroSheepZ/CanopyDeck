@@ -29,7 +29,7 @@
 
 **推论（须自觉遵守）**：
 
-- 需要引用数值时写常量名（如 `FluidTheme.Dimension.DEFAULT_EXTENDED_WIDTH`、`NotchGeometry.topEdgeHotZoneThreshold(hasPhysicalNotch:)`、`FluidTheme.Timing.MOUSE_THROTTLE_INTERVAL`），**禁止写出数值本身**；代码若尚无具名常量，先抽常量再引名。
+- 需要引用数值时写常量名（如 `FluidTheme.Dimension.DEFAULT_EXTENDED_WIDTH`、`NotchGeometry.topEdgeHotZoneThreshold(hasPhysicalNotch:externalHotZoneDepth:)`、`FluidTheme.Timing.MOUSE_THROTTLE_INTERVAL`），**禁止写出数值本身**；代码若尚无具名常量，先抽常量再引名。
 
 - 若某事实无处安放、或与既有文档冲突，**先向用户澄清再落笔**，不要新增第二处出处。
 
@@ -310,7 +310,7 @@ CanopyDeck/
 
   - 点击与键盘**不得并入移动节流**：被 20ms 节流吞掉的点击直接表现为「点了没反应」；岛外点击收起的判定必须**早于**屏幕下半部熔断短路，否则屏幕下半部的点击无法收起，收起通路随即残缺。
 
-- **唤出区深度按屏形态分立**：光标距离屏幕顶边缘小于等于阈值即判定进入唤出区，阈值唯一出处为 `NotchGeometry.topEdgeHotZoneThreshold(hasPhysicalNotch:)`——刘海屏取浅阈值（紧凑胶囊常态可见可悬停，唤出区仅作补位），平直外接屏取深阈值（常态完全隐退、屏上无任何可见目标，顶边唤出区是唯一唤出通路）；**二者严禁合并为同一常量**，否则外接屏唤出会因判定带过窄而退化成「盲戳一片看不见的极窄区域」；
+- **唤出区深度按屏形态分立**：光标距离屏幕顶边缘小于等于阈值即判定进入唤出区，阈值唯一出处为 `NotchGeometry.topEdgeHotZoneThreshold(hasPhysicalNotch:externalHotZoneDepth:)`——刘海屏取**固定浅阈值**（紧凑胶囊常态可见可悬停，唤出区仅作补位），平直外接屏取**偏好驱动的深阈值**（常态完全隐退、屏上无任何可见目标，顶边唤出区是唯一唤出通路），其默认值对标估算物理刘海高（`NotchGeometry.ESTIMATED_PHYSICAL_NOTCH_HEIGHT`），并随偏好 `UserSettings.externalHotZoneDepth` 可调；**二者严禁合并为同一常量**，否则外接屏唤出会因判定带过窄而退化成「盲戳一片看不见的极窄区域」；平直屏热区宽度与高度两组参数（`externalHotZoneSpan` / `externalHotZoneDepth`）各自独立可调，最小档位以「等效紧凑胶囊」占地为下限语义（见 `SettingsLimits` 与 0 章单一来源纪律），确保悬停命中带与内建屏一致；
 
 - **悬停意图唯一所有者**：悬停的进入与离开判定**只由** **`InteractionMonitor`** **作出**，判定区域 = 本屏灵动岛胶囊交互矩形（`IslandLayoutEngine.capsuleScreenRect`）∪ 顶边缘唤出区。视图层严禁再自行判定 hover（如 SwiftUI `onHover`）。两个判定源会让各自的可撤销未决定时器互相抵消——视图层刚请求展开，监控层的下一条鼠标事件就把它撤销，表现为「只能点击唤出」。该缺陷属 2.1 单一真实来源被破坏，**是应用层缺陷而非 macOS 机制限制**；
 

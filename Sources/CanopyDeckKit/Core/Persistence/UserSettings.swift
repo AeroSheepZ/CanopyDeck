@@ -20,8 +20,12 @@ public struct UserSettings: Codable, Sendable, Equatable {
     public var enableEscapeToCollapse: Bool
     /// 外接平直屏中央受限唤出区的水平跨度（默认值派生自 NotchGeometry 常量，单一来源不断链）
     public var externalHotZoneSpan: CGFloat
-    /// 是否降低动效（跳过弹簧形变过渡，尺寸切换改为瞬时生效）
-    public var isMotionReduced: Bool
+    /// 外接平直屏中央受限唤出区的垂直深度，即「热区高度」
+    ///
+    /// 平直屏无物理刘海，默认值对标**内建屏估算物理刘海高**（派生自
+    /// `NotchGeometry.ESTIMATED_PHYSICAL_NOTCH_HEIGHT`，单一来源不断链），
+    /// 而非菜单栏默认高度——热区高度须与紧凑态胶囊的「刘海高」语义一致。
+    public var externalHotZoneDepth: CGFloat
     /// 紧凑态是否在左右耳翼展示插件内容
     ///
     /// 耳翼是紧凑态插件内容的**唯一**落点：关闭后耳翼没有任何存在理由，紧凑胶囊须整体收拢至物理刘海宽度
@@ -39,7 +43,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         enableClickOutsideToCollapse: Bool = true,
         enableEscapeToCollapse: Bool = true,
         externalHotZoneSpan: CGFloat = NotchGeometry.EXTERNAL_CENTER_HOT_ZONE_SPAN,
-        isMotionReduced: Bool = false,
+        externalHotZoneDepth: CGFloat = NotchGeometry.ESTIMATED_PHYSICAL_NOTCH_HEIGHT,
         showWingContent: Bool = true,
         disabledPluginIDs: Set<String> = []
     ) {
@@ -50,7 +54,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.enableClickOutsideToCollapse = enableClickOutsideToCollapse
         self.enableEscapeToCollapse = enableEscapeToCollapse
         self.externalHotZoneSpan = externalHotZoneSpan
-        self.isMotionReduced = isMotionReduced
+        self.externalHotZoneDepth = externalHotZoneDepth
         self.showWingContent = showWingContent
         self.disabledPluginIDs = disabledPluginIDs
     }
@@ -63,18 +67,23 @@ public struct UserSettings: Codable, Sendable, Equatable {
         case enableClickOutsideToCollapse
         case enableEscapeToCollapse
         case externalHotZoneSpan
-        case isMotionReduced
+        case externalHotZoneDepth
         case showWingContent
         case disabledPluginIDs
     }
     
     /// 已废弃字段登记：仅供历史持久化载荷识别，解码时显式读取并丢弃，不参与任何运行时语义
     ///
-    /// `enableHoverToExpand`（碰顶自动展开）于唤出/收起交互模型改造中移除——它既不是必要通路，
-    /// 关闭后还会让「悬停唤出」这条唯一常规通路失效（见 AGENTS.md 3.2 I1）。旧载荷中的该字段在此
-    /// **显式登记为已废弃并忽略**：既不留无出处的字段，也不因它影响其余偏好的解码。
+    /// - `enableHoverToExpand`（碰顶自动展开）于唤出/收起交互模型改造中移除——它既不是必要通路，
+    ///   关闭后还会让「悬停唤出」这条唯一常规通路失效（见 AGENTS.md 3.2 I1）。
+    /// - `isMotionReduced`（降低动效）于动画治理中移除——宿主动画曲线本就收敛于具名常量且足够轻，
+    ///   单一开关造成「开则全瞬切、关则全弹簧」的粗暴二分，删去后动画语义更简单确定。
+    ///
+    /// 旧载荷中的上述字段在此**显式登记为已废弃并忽略**：既不留无出处的字段，
+    /// 也不因它们影响其余偏好的解码。
     private enum DeprecatedCodingKeys: String, CodingKey {
         case enableHoverToExpand
+        case isMotionReduced
     }
     
     /// 逐字段容错解码：设置 schema 演进后，旧版本持久化 JSON 中缺失的新字段回落至各自默认值，
@@ -91,11 +100,12 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.enableClickOutsideToCollapse = try container.decodeIfPresent(Bool.self, forKey: .enableClickOutsideToCollapse) ?? defaults.enableClickOutsideToCollapse
         self.enableEscapeToCollapse = try container.decodeIfPresent(Bool.self, forKey: .enableEscapeToCollapse) ?? defaults.enableEscapeToCollapse
         self.externalHotZoneSpan = try container.decodeIfPresent(CGFloat.self, forKey: .externalHotZoneSpan) ?? defaults.externalHotZoneSpan
-        self.isMotionReduced = try container.decodeIfPresent(Bool.self, forKey: .isMotionReduced) ?? defaults.isMotionReduced
+        self.externalHotZoneDepth = try container.decodeIfPresent(CGFloat.self, forKey: .externalHotZoneDepth) ?? defaults.externalHotZoneDepth
         self.showWingContent = try container.decodeIfPresent(Bool.self, forKey: .showWingContent) ?? defaults.showWingContent
         self.disabledPluginIDs = try container.decodeIfPresent(Set<String>.self, forKey: .disabledPluginIDs) ?? defaults.disabledPluginIDs
         
         // 已废弃字段的唯一消费者：显式声明「历史上存在该字段且此处有意忽略」
         _ = try deprecated.decodeIfPresent(Bool.self, forKey: .enableHoverToExpand)
+        _ = try deprecated.decodeIfPresent(Bool.self, forKey: .isMotionReduced)
     }
 }

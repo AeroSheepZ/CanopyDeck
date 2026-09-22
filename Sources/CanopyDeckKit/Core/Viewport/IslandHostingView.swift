@@ -1,16 +1,23 @@
 import Foundation
 import AppKit
 import SwiftUI
+import Observation
 
 /// 专为 CanopyDeck 定制的高精度 Hit-Test 宿主视图
 /// 胶囊外的所有透明空白区域一律返回 nil，100% 物理穿透到底层应用（Chrome, Safari 等）
 final class IslandHostingView<Content: View>: NSHostingView<Content> {
     
     private let displayID: CGDirectDisplayID
+    /// 有效交互矩形缓存：hitTest 是 AppKit 高频调用的热点路径，命中时直接返回缓存，
+    /// 避免每次重复解析几何 / 状态机 / 插槽填充者并重算布局。
+    /// 缓存失效点只有两类：①任一几何 / 状态 / 偏好可观察依赖变更（观察追踪递归重挂）；
+    /// ②视图自身 Frame 或 Bounds 变化（吸顶视口尺寸理论恒稳，仍做防御性失效）。
+    private var cachedIslandBounds: NSRect?
     
     init(rootView: Content, displayID: CGDirectDisplayID) {
         self.displayID = displayID
         super.init(rootView: rootView)
+        registerBoundsInvalidation()
     }
     
     required init(rootView: Content) {
@@ -20,6 +27,11 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("不支持从归档解码")
+    }
+    
+    override func setFrameSize(_ newSize: NSSize) {
+        cachedIslandBounds = nil
+        super.setFrameSize(newSize)
     }
     
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -41,9 +53,13 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
     /// 展开画幅取自当前插槽填充者契约，命中测试层**不得识别任何具体面板身份**：
     /// 它只需问「当前谁在填充槽位、要多大画幅」，与面板是什么无关。
     private var currentIslandBounds: NSRect {
+        if let cached = cachedIslandBounds {
+            return cached
+        }
         guard let geom = ScreenManager.shared.geometry(for: displayID),
               let machine = IslandWindowCoordinator.shared.stateMachine(for: displayID),
               let surface = IslandSurfaceResolver.shared.surface(for: machine.activeSurfaceID) else {
+            cachedIslandBounds = .zero
             return .zero
         }
         
@@ -55,6 +71,45 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
             showsWingContent: SettingsStore.shared.settings.showWingContent
         )
         // 平直外接屏未展开常态严格归零，100% 物理穿透
-        return layout.interactiveRect(inViewportSize: self.bounds.size)
+        let bounds = layout.interactiveRect(inViewportSize: self.bounds.size)
+        cachedIslandBounds = bounds
+        return bounds
+    }
+    
+    // MARK: - 缓存失效（@Observable 观察追踪）
+    
+    /// 注册缓存失效钩子：镜像 `currentIslandBounds` 的全部取值路径，任一可观察依赖变更即清空缓存。
+    ///
+    /// `withObservationTracking` 是一次性注册——onChange 触发后必须递归重挂，缓存才能持续失效。
+    /// apply 闭包在注册当下同步于主线程执行（视图初始化必在主线程），故可用 `assumeIsolated` 直读
+    /// 主线程隔离的单例与状态机；onChange 经 `Task { @MainActor }` 切回隔离域。
+    private func registerBoundsInvalidation() {
+        withObservationTracking {
+            MainActor.assumeIsolated { [weak self] in
+                self?.trackBoundsDependencies()
+            }
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.cachedIslandBounds = nil
+                self.registerBoundsInvalidation()
+            }
+        }
+    }
+    
+    /// 与 `currentIslandBounds` 同源的依赖追踪：在此访问到的 @Observable 属性即缓存依赖集合
+    private func trackBoundsDependencies() {
+        guard let geom = ScreenManager.shared.geometry(for: displayID),
+              let machine = IslandWindowCoordinator.shared.stateMachine(for: displayID),
+              let surface = IslandSurfaceResolver.shared.surface(for: machine.activeSurfaceID) else {
+            return
+        }
+        // 几何 / 状态 / 偏好 / 激活插件全部可观察依赖（属性读取即注册追踪，结果本身无需使用）
+        _ = geom.hasPhysicalNotch
+        _ = machine.currentState
+        _ = machine.isAwakened
+        _ = machine.activeSurfaceID
+        _ = surface.preferredExpandedSize
+        _ = SettingsStore.shared.settings.showWingContent
     }
 }

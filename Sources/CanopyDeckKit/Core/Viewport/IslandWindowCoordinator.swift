@@ -15,16 +15,19 @@ public final class IslandWindowCoordinator {
     
     private let screenManager: ScreenManager
     private let interactionMonitor: InteractionMonitor
+    private let pluginRegistry: PluginRegistry
     
     private var cancellables = Set<AnyCancellable>()
     
     /// 依赖注入构造器（nil 时取全局单例，测试可注入替身；默认实参表达式非隔离域，故在隔离体内解析）
     init(
         screenManager: ScreenManager? = nil,
-        interactionMonitor: InteractionMonitor? = nil
+        interactionMonitor: InteractionMonitor? = nil,
+        pluginRegistry: PluginRegistry? = nil
     ) {
         self.screenManager = screenManager ?? .shared
         self.interactionMonitor = interactionMonitor ?? .shared
+        self.pluginRegistry = pluginRegistry ?? .shared
         
         NotificationCenter.default.publisher(for: .canopyGeometryChanged)
             .receive(on: RunLoop.main)
@@ -86,11 +89,18 @@ public final class IslandWindowCoordinator {
         // 1. 卸载已拔出的显示器面板
         for displayID in Array(panelsByDisplay.keys) {
             if !activeIDs.contains(displayID) {
+                // 状态机先于面板卸载：被拔屏若处于展开态，必须补报一次收起——否则全平台展开
+                // 引用计数（PluginRegistry.expandedScreenCount）永久泄漏，1→0 永不可达，
+                // 插件 onCollapse 永不派发（违反 2.8 能耗闭环），且后续展开 0→1 也不再触发 onExpand。
+                // 面板销毁不会推动 SwiftUI onChange，故此处是这条路径的唯一补报点。
+                if let machine = machinesByDisplay.removeValue(forKey: displayID),
+                   machine.currentState.isExpanded {
+                    pluginRegistry.noteIslandExpansionDidChange(isExpanded: false)
+                }
                 if let panel = panelsByDisplay.removeValue(forKey: displayID) {
                     panel.orderOut(nil)
                     panel.close()
                 }
-                machinesByDisplay.removeValue(forKey: displayID)
             }
         }
         

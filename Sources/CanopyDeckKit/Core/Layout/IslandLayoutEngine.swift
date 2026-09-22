@@ -32,9 +32,9 @@ struct IslandLayout: Equatable, Sendable {
     /// 空间分区拓扑模型（三槽安全插槽与刘海避让唯一事实源）
     let spatial: IslandSpatialLayout
     
-    /// SwiftUI 不透明度（不可见时严格为 0，不制造视觉污染）
+    /// SwiftUI 不透明度（不可见时取极限小值而非严格 0，缘由见 `FluidTheme.Scale.HIDDEN_OPACITY_FLOOR`）
     var opacity: Double {
-        return isVisible ? 1.0 : 0.0
+        isVisible ? 1.0 : FluidTheme.Scale.HIDDEN_OPACITY_FLOOR
     }
     
     /// 胶囊在 AppKit 窗口坐标系（原点在左下角，y 向上增长）中的交互矩形：水平居中、吸顶贴合 (originY = viewportSize.height - capsuleHeight)

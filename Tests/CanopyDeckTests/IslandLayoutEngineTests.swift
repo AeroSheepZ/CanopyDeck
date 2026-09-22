@@ -174,7 +174,9 @@ struct IslandLayoutEngineTests {
         )
         #expect(layout.capsuleWidth == 0)
         #expect(layout.isVisible == false)
-        #expect(layout.opacity == 0.0)
+        // 渲染透明度取极限小值而非严格 0：SwiftUI 以 opacity == 0 判定「移出屏幕」，
+        // 会把收起动画整体吞掉（见 HIDDEN_OPACITY_FLOOR）；交互穿透由下方 interactiveRect 严格归零保证
+        #expect(layout.opacity == FluidTheme.Scale.HIDDEN_OPACITY_FLOOR)
         
         let viewportSize = CGSize(width: 640, height: 220)
         #expect(layout.interactiveRect(inViewportSize: viewportSize) == .zero)

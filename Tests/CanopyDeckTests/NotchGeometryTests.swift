@@ -121,9 +121,9 @@ struct NotchGeometryTests {
         )
         let flatCenterX = 1512.0 + 1280.0
         
-        // 中央受限热区内碰顶 (x 距中心 50pt < 140pt，y 距顶 2pt)
+        // 中央受限热区内碰顶 (x 距中心 50pt < 半跨 124pt，y 距顶 2pt)
         #expect(flatGeom.isPointInTopHotZone(CGPoint(x: flatCenterX + 50, y: 1438), enableExternalHotZone: true))
-        // 中央受限热区外碰顶 (x 距中心 200pt > 140pt)
+        // 中央受限热区外碰顶 (x 距中心 200pt > 半跨 124pt)
         #expect(!flatGeom.isPointInTopHotZone(CGPoint(x: flatCenterX + 200, y: 1438), enableExternalHotZone: true))
         // 开关关闭时，即使在中央受限热区碰顶也不唤醒
         #expect(!flatGeom.isPointInTopHotZone(CGPoint(x: flatCenterX, y: 1438), enableExternalHotZone: false))
@@ -203,13 +203,19 @@ struct NotchGeometryTests {
         }
     }
     
-    @Test("验证顶边热区深度按屏形态分立（平直屏唯一唤出通路须显著深于刘海屏）")
+    @Test("验证顶边热区深度按屏形态分立（平直屏默认深度对标估算物理刘海高，可被偏好参数覆盖）")
     func testTopEdgeHotZoneThresholdPerFormFactor() {
-        #expect(NotchGeometry.FLAT_TOP_EDGE_HOT_ZONE_THRESHOLD > NotchGeometry.NOTCH_TOP_EDGE_HOT_ZONE_THRESHOLD)
+        // 平直屏默认深度（估算物理刘海高）须显著深于刘海屏浅阈值
+        #expect(NotchGeometry.ESTIMATED_PHYSICAL_NOTCH_HEIGHT > NotchGeometry.NOTCH_TOP_EDGE_HOT_ZONE_THRESHOLD)
         #expect(NotchGeometry.topEdgeHotZoneThreshold(hasPhysicalNotch: true)
                 == NotchGeometry.NOTCH_TOP_EDGE_HOT_ZONE_THRESHOLD)
         #expect(NotchGeometry.topEdgeHotZoneThreshold(hasPhysicalNotch: false)
-                == NotchGeometry.FLAT_TOP_EDGE_HOT_ZONE_THRESHOLD)
+                == NotchGeometry.ESTIMATED_PHYSICAL_NOTCH_HEIGHT)
+        // 深度参数化：注入的偏好深度是平直屏分支的唯一取值来源
+        #expect(NotchGeometry.topEdgeHotZoneThreshold(hasPhysicalNotch: false, externalHotZoneDepth: 20.0) == 20.0)
+        // 刘海屏分支不受深度参数影响，恒为浅阈值
+        #expect(NotchGeometry.topEdgeHotZoneThreshold(hasPhysicalNotch: true, externalHotZoneDepth: 20.0)
+                == NotchGeometry.NOTCH_TOP_EDGE_HOT_ZONE_THRESHOLD)
         
         let flatGeom = NotchGeometry(
             displayID: 2,
@@ -221,15 +227,28 @@ struct NotchGeometryTests {
         )
         let flatTopY = 1440.0
         let flatCenterX = 1512.0 + 1280.0
+        let defaultDepth = NotchGeometry.ESTIMATED_PHYSICAL_NOTCH_HEIGHT
         
-        // 平直屏深度带内命中
+        // 平直屏默认深度带内命中
         #expect(flatGeom.isPointInTopHotZone(CGPoint(x: flatCenterX, y: flatTopY - 1.0)))
         #expect(flatGeom.isPointInTopHotZone(
-            CGPoint(x: flatCenterX, y: flatTopY - NotchGeometry.FLAT_TOP_EDGE_HOT_ZONE_THRESHOLD + 1.0)
+            CGPoint(x: flatCenterX, y: flatTopY - defaultDepth + 1.0)
         ))
         // 带外失效
         #expect(!flatGeom.isPointInTopHotZone(
-            CGPoint(x: flatCenterX, y: flatTopY - NotchGeometry.FLAT_TOP_EDGE_HOT_ZONE_THRESHOLD - 2.0)
+            CGPoint(x: flatCenterX, y: flatTopY - defaultDepth - 2.0)
+        ))
+        
+        // 偏好收窄深度：收窄带内的点被排除
+        #expect(flatGeom.isPointInTopHotZone(
+            CGPoint(x: flatCenterX, y: flatTopY - 1.0),
+            enableExternalHotZone: true,
+            externalHotZoneDepth: 20.0
+        ))
+        #expect(!flatGeom.isPointInTopHotZone(
+            CGPoint(x: flatCenterX, y: flatTopY - 21.0),
+            enableExternalHotZone: true,
+            externalHotZoneDepth: 20.0
         ))
         
         let notchGeom = NotchGeometry(
@@ -243,5 +262,11 @@ struct NotchGeometryTests {
         // 刘海屏仍为浅带：落在平直屏深度内但超出刘海阈值的点必须失效
         #expect(notchGeom.isPointInTopHotZone(CGPoint(x: 100, y: 982.0 - 4.0)))
         #expect(!notchGeom.isPointInTopHotZone(CGPoint(x: 100, y: 982.0 - 10.0)))
+        // 深度参数对刘海屏无效：任意偏好深度下浅带语义不变
+        #expect(!notchGeom.isPointInTopHotZone(
+            CGPoint(x: 100, y: 982.0 - 10.0),
+            enableExternalHotZone: true,
+            externalHotZoneDepth: 34.0
+        ))
     }
 }

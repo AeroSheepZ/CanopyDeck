@@ -53,7 +53,10 @@ public final class ScreenManager {
         let insets = screen.safeAreaInsets
         
         let safeAreaTop = insets.top
-        let hasNotch = safeAreaTop > 0
+        // 物理刘海只可能存在于内建屏：外接屏（含「显示器有单独空间」带来的菜单栏安全区）
+        // 一律不得判为刘海，否则会伪造一个不存在的估算刘海矩形，把外接屏误引入「刘海屏」形态
+        // （凭空多出耳翼胶囊与硬件死区避让），故必须叠加内建屏限定。
+        let hasNotch = screen.isBuiltInScreen && safeAreaTop > 0
         let statusBarHeight: CGFloat = hasNotch ? safeAreaTop : FluidTheme.Dimension.DEFAULT_STATUS_BAR_HEIGHT
         
         var notchRect: CGRect = .zero

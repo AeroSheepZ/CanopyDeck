@@ -46,14 +46,29 @@ struct IslandHostView: View {
         }
     }
     
-    /// 胶囊形变过渡曲线（降低动效开启时瞬时切换）
+    /// 胶囊形变过渡曲线（流体弹簧，唯一出处为 FluidTheme.Animation）
     private var shapeAnimation: SwiftUI.Animation? {
-        settingsStore.settings.isMotionReduced ? nil : FluidTheme.Animation.FLUID_SPRING
+        FluidTheme.Animation.FLUID_SPRING
+    }
+    
+    /// 岛体透明度动画（按展开/收起方向区分，时序常量见 FluidTheme.Timing）
+    ///
+    /// 透明度若沿用带回弹的形状弹簧会过冲；更关键的是收起侧——弹簧曲线 1 → 0 会在前段
+    /// 指数式快速塌陷，抢在形状弹簧收缩（0.32s）之前把岛体「整块抹透明」，收缩过程被完全掩盖，
+    /// 观感退化为「直接整个消失」。故展开侧平滑淡入，收起侧先保持不透明让弹簧收缩主导视觉、
+    /// 延迟一段再淡出，并与收缩大体同步收尾，呈现真正的「弹簧收缩淡出消失」。
+    private func opacityAnimation(isExpanded: Bool) -> SwiftUI.Animation {
+        if isExpanded {
+            return .easeOut(duration: FluidTheme.Timing.EXPAND_FADE_DURATION)
+        } else {
+            return .easeOut(duration: FluidTheme.Timing.COLLAPSE_FADE_DURATION)
+                .delay(FluidTheme.Timing.COLLAPSE_FADE_DELAY)
+        }
     }
     
     /// 主槽位内容入场曲线：与形变同源并带次序延迟，确保岛体轮廓先行长出（详见 FluidTheme.Animation）
     private var contentRevealAnimation: SwiftUI.Animation? {
-        settingsStore.settings.isMotionReduced ? nil : FluidTheme.Animation.EXPANDED_CONTENT_REVEAL
+        FluidTheme.Animation.EXPANDED_CONTENT_REVEAL
     }
     
     /// 构建插槽填充上下文：面板借此导航与自我描述，全程无需认识任何其他面板的身份
@@ -143,7 +158,11 @@ struct IslandHostView: View {
                 .animation(contentRevealAnimation, value: isExpanded)
             }
             .frame(width: layout.capsuleWidth, height: layout.capsuleHeight)
+            // 透明度按展开/收起方向驱动（见 opacityAnimation）：外接平直屏的可见性完全由 opacity 承载
+            //（紧凑态 0 / 展开态 1），收起侧延迟淡出让弹簧收缩过程清晰可见，而非整块瞬没。
+            // 内建屏 opacity 恒为 1，值不变故不受任何影响。
             .opacity(layout.opacity)
+            .animation(opacityAnimation(isExpanded: isExpanded), value: layout.opacity)
             .contentShape(Rectangle())
             // 点击是与悬停对称的完整通路（AGENTS.md 3.2 I2）：紧凑态点击=立即展开，展开态点击岛体=
             // 显式收起（面板内控件自身的点击先于本手势被其消费，故只有空白区会走到这里）。

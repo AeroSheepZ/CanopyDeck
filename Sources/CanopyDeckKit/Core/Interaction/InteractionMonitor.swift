@@ -94,12 +94,9 @@ public final class InteractionMonitor {
         // 严禁把点击并入移动节流：被节流吞掉的点击直接表现为「点了没反应」。
         switch event.type {
         case .keyDown:
+            // 键盘事件无落屏信息，自身锚定光标所在屏（见 handleKeyDown）
             handleKeyDown(event)
             return
-        case .mouseMoved:
-            let now = ProcessInfo.processInfo.systemUptime
-            guard now - lastCheckTime >= FluidTheme.Timing.MOUSE_THROTTLE_INTERVAL else { return }
-            lastCheckTime = now
         default:
             break
         }
@@ -107,10 +104,17 @@ public final class InteractionMonitor {
         let mouseLocation = NSEvent.mouseLocation
         let displayID = NSScreen.screens.first(where: { NSPointInRect(mouseLocation, $0.frame) })?.displayID
         
-        // 跨屏离开必须补发（I5）：光标从 A 屏跳到 B 屏时 A 屏 machine 收不到任何事件，
-        // 岛体会永久停在展开态；落到无屏区域同样按「离开了原屏」处理。
-        // 这与「按屏独立」（2.1）不冲突——缺的从来只是「离开某屏」这一事件的补发。
+        // 跨屏离开必须补发（I5），且必须先于移动节流：节流只熔断「距离判定」，
+        // 不熔断「离开某屏」这一事件本身——否则 50Hz 级跨屏移动时，原屏的离开补发会被吞掉一拍，
+        // 源屏岛体多延半拍才转入收起宽限。该补发为幂等操作，对紧凑态与驻留态均安全。
         dispatchCrossScreenLeave(to: displayID)
+        
+        // 移动采样节流（点击与键盘不受节流约束，见 I6）
+        if event.type == .mouseMoved {
+            let now = ProcessInfo.processInfo.systemUptime
+            guard now - lastCheckTime >= FluidTheme.Timing.MOUSE_THROTTLE_INTERVAL else { return }
+            lastCheckTime = now
+        }
         
         guard let displayID,
               let machine = IslandWindowCoordinator.shared.stateMachine(for: displayID),
@@ -174,7 +178,8 @@ public final class InteractionMonitor {
         let isInSummonZone = geometry.isPointInTopHotZone(
             location,
             enableExternalHotZone: preferences.enableExternalHotZone,
-            externalHotZoneSpan: preferences.externalHotZoneSpan
+            externalHotZoneSpan: preferences.externalHotZoneSpan,
+            externalHotZoneDepth: preferences.externalHotZoneDepth
         )
         let isHovering = isInside || isInSummonZone
         

@@ -44,10 +44,11 @@ struct SettingsStoreTests {
         
         // 热区跨度默认值必须派生自 NotchGeometry 常量，单一来源不断链
         #expect(defaults.externalHotZoneSpan == NotchGeometry.EXTERNAL_CENTER_HOT_ZONE_SPAN)
+        // 热区高度默认值必须派生自估算物理刘海高常量（对标刘海高而非菜单栏默认高度）
+        #expect(defaults.externalHotZoneDepth == NotchGeometry.ESTIMATED_PHYSICAL_NOTCH_HEIGHT)
         #expect(defaults.enableExternalHotZone == true)
         #expect(defaults.enableClickOutsideToCollapse == true)
         #expect(defaults.enableEscapeToCollapse == true)
-        #expect(defaults.isMotionReduced == false)
         #expect(defaults.showWingContent == true)
         #expect(defaults.disabledPluginIDs.isEmpty)
     }
@@ -69,13 +70,14 @@ struct SettingsStoreTests {
         #expect(decoded.enableClickOutsideToCollapse == defaults.enableClickOutsideToCollapse)
         #expect(decoded.enableEscapeToCollapse == defaults.enableEscapeToCollapse)
         #expect(decoded.externalHotZoneSpan == defaults.externalHotZoneSpan)
-        #expect(decoded.isMotionReduced == defaults.isMotionReduced)
+        // 历史载荷缺失热区高度字段时回落至默认值（对标估算物理刘海高）
+        #expect(decoded.externalHotZoneDepth == defaults.externalHotZoneDepth)
         #expect(decoded.showWingContent == defaults.showWingContent)
         #expect(decoded.disabledPluginIDs == defaults.disabledPluginIDs)
     }
     
-    /// 已废弃字段容错：`enableHoverToExpand` 已从模型中移除并登记为「解码时显式忽略」。
-    /// 升级用户的载荷必然仍带着它，若它导致解码失败，整份偏好会被静默清空（3.3 的唯一例外边界）。
+    /// 已废弃字段容错：`enableHoverToExpand` 与 `isMotionReduced` 已从模型中移除并登记为「解码时显式忽略」。
+    /// 升级用户的载荷必然仍带着它们，若它们导致解码失败，整份偏好会被静默清空（3.3 的唯一例外边界）。
     @Test("验证携带已废弃字段的历史载荷仍可解码且不影响其余偏好")
     @MainActor
     func testPayloadCarryingDeprecatedFieldDecodes() throws {
@@ -86,7 +88,9 @@ struct SettingsStoreTests {
             "launchAtLogin": true,
             "enableExternalHotZone": true,
             "enableHoverToExpand": false,
-            "externalHotZoneSpan": 320
+            "externalHotZoneSpan": 320,
+            "isMotionReduced": true,
+            "showWingContent": false
         }
         """.data(using: .utf8))
         
@@ -100,11 +104,14 @@ struct SettingsStoreTests {
         // 已废弃字段既不被读取也不影响其余字段
         #expect(decoded.enableClickOutsideToCollapse == defaults.enableClickOutsideToCollapse)
         #expect(decoded.enableEscapeToCollapse == defaults.enableEscapeToCollapse)
+        // 附带显示已废弃的 isMotionReduced 时按默认语义解码（该字段已无运行时含义）
+        #expect(decoded.showWingContent == false)
         
-        // 重新编码后不得再写出已废弃字段（否则它会借持久化层复活）
+        // 重新编码后不得再写出已废弃字段（否则它们会借持久化层复活）
         let reencoded = try JSONEncoder().encode(decoded)
         let json = try #require(String(data: reencoded, encoding: .utf8))
         #expect(!json.contains("enableHoverToExpand"))
+        #expect(!json.contains("isMotionReduced"))
     }
     
     @Test("验证仓储加载历史载荷时保留既有偏好而非整体回落默认")
@@ -152,17 +159,17 @@ struct SettingsStoreTests {
         let defaults = makeIsolatedDefaults()
         let store = SettingsStore(userDefaults: defaults)
         
-        store.set(\.isMotionReduced, to: true)
         store.set(\.externalHotZoneSpan, to: 420)
+        store.set(\.externalHotZoneDepth, to: 36)
         store.set(\.disabledPluginIDs, to: ["com.canopydeck.core"])
         
-        #expect(store.settings.isMotionReduced == true)
         #expect(store.settings.externalHotZoneSpan == 420)
+        #expect(store.settings.externalHotZoneDepth == 36)
         #expect(store.settings.disabledPluginIDs == ["com.canopydeck.core"])
         
         let reloadedStore = SettingsStore(userDefaults: defaults)
-        #expect(reloadedStore.settings.isMotionReduced == true)
         #expect(reloadedStore.settings.externalHotZoneSpan == 420)
+        #expect(reloadedStore.settings.externalHotZoneDepth == 36)
         #expect(reloadedStore.settings.disabledPluginIDs == ["com.canopydeck.core"])
     }
     
@@ -197,7 +204,7 @@ struct SettingsStoreTests {
             settings.enableEscapeToCollapse = false
             settings.enableExternalHotZone = false
             settings.externalHotZoneSpan = 560
-            settings.isMotionReduced = true
+            settings.externalHotZoneDepth = 40
             settings.showWingContent = false
             settings.disabledPluginIDs = ["com.canopydeck.core"]
         }
