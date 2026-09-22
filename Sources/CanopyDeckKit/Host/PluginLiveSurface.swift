@@ -43,7 +43,6 @@ final class PluginLiveSurface: IslandSurface {
                 customLeading
                     .lineLimit(1)
                     .minimumScaleFactor(FluidTheme.Scale.EXPANDED_WING_TEXT_MIN_SCALE)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             )
         }
         
@@ -58,7 +57,6 @@ final class PluginLiveSurface: IslandSurface {
                     .lineLimit(1)
                     .minimumScaleFactor(FluidTheme.Scale.EXPANDED_WING_TEXT_MIN_SCALE)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         )
     }
     
@@ -68,13 +66,12 @@ final class PluginLiveSurface: IslandSurface {
             return nil
         }
         // 同左耳翼：插件自定义内容长度不可预知，统一施加单行等比缩放兜住溢出。
-        // 撑满宽度是**刻意**的：右耳翼槽由「插件内容 + 宿主注入的切换按钮」共同占满，
-        // 插件内容吸收剩余空间、把切换按钮顶到最外端，耳翼空间才没有被浪费。
+        // 撑满贴外沿的排布由宿主在耳翼槽统一施加（见 `IslandHostView.trailingWingContent`），
+        // 本适配器只返回固有尺寸内容，插件内容届时吸收剩余空间、把切换按钮顶到最外端。
         return AnyView(
             customTrailing
                 .lineLimit(1)
                 .minimumScaleFactor(FluidTheme.Scale.EXPANDED_WING_TEXT_MIN_SCALE)
-                .frame(maxWidth: .infinity, alignment: .trailing)
         )
     }
     
@@ -102,9 +99,6 @@ final class PluginLiveSurface: IslandSurface {
             compactLeading
                 .lineLimit(1)
                 .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
-                // 同展开态：撑满槽位并贴可见外沿（左侧即 .leading），严禁居中浪费耳翼空间。
-                // 纵向仍居中（maxHeight: .infinity）。
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         )
     }
     
@@ -118,8 +112,6 @@ final class PluginLiveSurface: IslandSurface {
             compactTrailing
                 .lineLimit(1)
                 .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
-                // 同展开态：撑满槽位并贴可见外沿（右侧即 .trailing），严禁居中浪费耳翼空间。
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
         )
     }
 }

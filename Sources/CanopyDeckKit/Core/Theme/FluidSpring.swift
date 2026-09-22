@@ -90,6 +90,12 @@ public enum FluidTheme {
             startPoint: .top,
             endPoint: .bottom
         )
+        /// 品牌强调色（琥珀），唯一出处
+        public static let ACCENT = Color(red: 0.95, green: 0.65, blue: 0.2)
+        /// 状态点「在线/就绪」绿（默认插件面孔状态点唯一出处）
+        public static let STATUS_ACTIVE_GREEN = Color(red: 0.2, green: 0.85, blue: 0.4)
+        /// 交互强调蓝（默认插件面孔展开态「流体形变」卡片图标）
+        public static let STATUS_INTERACTION_BLUE = Color(red: 0.4, green: 0.8, blue: 1.0)
     }
     
     /// 视图与过渡缩放比例
@@ -159,6 +165,42 @@ public enum FluidTheme {
         public static let NAV_VERTICAL_PADDING: CGFloat = 3.0
         /// 展开态左耳翼导航按钮底色白色不透明度
         public static let NAV_BACKGROUND_OPACITY: Double = 0.12
+        /// 默认插件面孔紧凑态品牌 Logo 尺寸
+        public static let FACE_COMPACT_LOGO_SIZE: CGFloat = 16.0
+        /// 默认插件面孔紧凑态品牌 Logo 圆角半径
+        public static let FACE_COMPACT_LOGO_CORNER_RADIUS: CGFloat = 4.0
+        /// 默认插件面孔展开态品牌 Logo 尺寸
+        public static let FACE_EXPANDED_LOGO_SIZE: CGFloat = 20.0
+        /// 默认插件面孔展开态品牌 Logo 圆角半径
+        public static let FACE_EXPANDED_LOGO_CORNER_RADIUS: CGFloat = 5.0
+        /// 默认插件面孔状态文案字号（紧凑态「Deck」/ 展开态「活跃」）
+        public static let FACE_STATUS_TEXT_FONT_SIZE: CGFloat = 9.0
+        /// 默认插件面孔状态文案白色不透明度
+        public static let FACE_STATUS_TEXT_OPACITY: Double = 0.85
+        /// 默认插件面孔副标题白色不透明度（展开态左耳翼「常驻就绪」）
+        public static let FACE_SUBTITLE_TEXT_OPACITY: Double = 0.55
+        /// 默认插件面孔展开态卡片组内部间距
+        public static let FACE_CARD_SPACING: CGFloat = 8.0
+        /// 默认插件面孔展开态卡片内图文间距
+        public static let FACE_CARD_ITEM_SPACING: CGFloat = 6.0
+        /// 默认插件面孔展开态卡片内说明与内容行间距
+        public static let FACE_CARD_LINE_SPACING: CGFloat = 1.0
+        /// 默认插件面孔展开态图标字号
+        public static let FACE_CARD_ICON_FONT_SIZE: CGFloat = 12.0
+        /// 默认插件面孔展开态说明行字号
+        public static let FACE_CARD_CAPTION_FONT_SIZE: CGFloat = 9.0
+        /// 默认插件面孔展开态内容行字号
+        public static let FACE_CARD_TITLE_FONT_SIZE: CGFloat = 11.0
+        /// 默认插件面孔展开态说明行文字白色不透明度
+        public static let FACE_CARD_CAPTION_OPACITY: Double = 0.45
+        /// 默认插件面孔展开态内容行文字白色不透明度
+        public static let FACE_CARD_TITLE_OPACITY: Double = 0.9
+        /// 默认插件面孔展开态卡片底色白色不透明度
+        public static let FACE_CARD_BACKGROUND_OPACITY: Double = 0.06
+        /// 默认插件面孔展开态卡片圆角半径
+        public static let FACE_CARD_CORNER_RADIUS: CGFloat = 8.0
+        /// 默认插件面孔展开态卡片内边距
+        public static let FACE_CARD_PADDING: CGFloat = 8.0
     }
 
     /// 原生 Apple 级物理弹簧阻尼曲线
@@ -262,7 +304,7 @@ public enum FluidTheme {
         public static let STATUS_GRANTED_COLOR = Color.green
         /// 未授权警示色
         public static let STATUS_WARNING_COLOR = Color.orange
-        /// 插件图标与品牌强调色（琥珀）
-        public static let ACCENT_COLOR = Color(red: 0.95, green: 0.65, blue: 0.2)
+        /// 插件图标与品牌强调色（琥珀，唯一出处为 `ColorPalette.ACCENT`，此处仅同源引用）
+        public static let ACCENT_COLOR = ColorPalette.ACCENT
     }
 }

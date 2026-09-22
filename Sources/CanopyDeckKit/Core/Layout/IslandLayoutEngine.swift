@@ -95,9 +95,6 @@ enum IslandLayoutEngine {
     ///   - showsWingContent: 紧凑态是否延伸耳翼承载插件内容（唯一来源：`UserSettings.showWingContent`）。
     ///     故意**不给默认值**：这是偏好驱动几何的入参，任何调用点都必须显式表态，
     ///     否则「偏好忘记下达、耳翼静默常驻」这类缺陷会重新出现
-    ///   - showsWingContent: 紧凑态是否延伸耳翼承载插件内容（唯一来源：`UserSettings.showWingContent`）。
-    ///     故意**不给默认值**：这是偏好驱动几何的入参，任何调用点都必须显式表态，
-    ///     否则「偏好忘记下达、耳翼静默常驻」这类缺陷会重新出现
     static func layout(
         geometry: NotchGeometry,
         state: IslandState,

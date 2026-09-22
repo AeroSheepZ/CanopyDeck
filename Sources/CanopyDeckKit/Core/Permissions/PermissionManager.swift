@@ -18,9 +18,13 @@ public final class PermissionManager {
     /// 屏幕录制权限状态
     public private(set) var isScreenCaptureGranted: Bool = false
     
-    /// 是否已具备全部核心权限
+    /// 是否已具备当前版本全部消费中的核心权限
+    ///
+    /// 语义与设置面板同源（`PermissionType.presentedInSettings`）：仅统计 `isConsumedByCurrentBuild`
+    /// 为真的权限，无消费点的权限（如当前版本的屏幕录制）不计入「必需」门槛——
+    /// 既不因一个用不到的能力卡住就绪判定，更不为它弹系统授权框（AGENTS.md 2.7）。
     public var hasAllRequiredPermissions: Bool {
-        return isAccessibilityGranted && isScreenCaptureGranted
+        return PermissionType.presentedInSettings.allSatisfy { isGranted($0) }
     }
     
     public init() {

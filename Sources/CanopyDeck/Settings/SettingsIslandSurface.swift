@@ -46,9 +46,8 @@ final class SettingsIslandSurface: IslandSwitchableSurface {
                 .clipShape(Capsule())
             }
             .buttonStyle(.plain)
-            // 撑满耳翼槽并贴住岛体可见左边缘：留白集中到靠刘海一侧，不在两侧各摊一块浪费空间。
-            // 需要一致的是槽位到两侧的各 WING_CONTENT_PADDING 留白，而非内容到两侧的距离。
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // 只提供固有尺寸内容：撑满耳翼槽并贴住岛体可见左边缘由宿主在耳翼槽统一施加
+            // （见 `IslandHostView.leadingWingContent`），本面板不在此自行内联排布。
         )
     }
     

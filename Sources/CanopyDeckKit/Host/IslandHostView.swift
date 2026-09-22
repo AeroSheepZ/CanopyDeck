@@ -183,10 +183,15 @@ struct IslandHostView: View {
         if isExpanded {
             // 面板未提供左耳翼内容时该槽保持空白，绝不伪造兜底面孔
             if let content = surface.expandedLeadingView(context: context) {
+                // 槽内排布唯一由支持层施加：撑满槽位并贴住岛体可见左边缘，
+                // 留白集中到靠刘海一侧，不在两侧各摊一块浪费空间。内容只提供固有尺寸。
                 content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
         } else if let content = surface.compactLeadingView() {
+            // 紧凑态同理：撑满槽位并贴可见外沿（左侧即 .leading），严禁居中浪费耳翼空间
             content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
     }
     
@@ -200,7 +205,10 @@ struct IslandHostView: View {
         if isExpanded {
             HStack(spacing: FluidTheme.Chrome.TRAILING_WING_SPACING) {
                 if let content = surface.expandedTrailingView(context: context) {
+                    // 吸收剩余空间把宿主切换按钮顶到最外端：排布唯一由支持层施加，
+                    // 撑满贴外沿的职责在此，而非由各面板各自内联书写（否则新增面板漏写即退回居中）。
                     content
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 }
                 
                 // 宿主统一注入的面板切换 chrome：按钮集合完全由已登记的可切换面板决定
@@ -219,13 +227,12 @@ struct IslandHostView: View {
                     .accessibilityLabel(target.name)
                 }
             }
-            // 整个「插件内容 + 切换按钮」占满耳翼槽，并贴住岛体可见外边缘：
-            // 耳翼空间宝贵，留白集中到靠刘海一侧，而不是两侧各摊一块（居中）造成浪费。
-            // 需要一致的量是**槽位**到可见边与到刘海的两段留白（各 WING_CONTENT_PADDING），
-            // 而不是内容到两侧的距离 —— 后者随内容宽度变化，强求相等只会逼出居中浪费。
-            .frame(maxWidth: .infinity, alignment: .trailing)
+            // 展开态排布由上方 `expandedTrailingView` 内容的吸收 frame 承担，
+            // 不再在此对整个组合再施加一次同义撑满（避免同一事实的两处出处）。
         } else if let content = surface.compactTrailingView() {
+            // 同展开态：撑满槽位并贴岛体可见右边缘
             content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
         }
     }
 }
