@@ -52,7 +52,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func setupStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
-            button.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: "CanopyDeck")
+            // 状态项图标 = 品牌 Logo 的单色模板版（自适应深浅色外观），事实唯一住在 `StatusItemIcon`：
+            // 浅色外观自动呈黑色、深色外观自动呈白色，无需自行监听外观切换。
+            button.image = StatusItemIcon.statusImage
+            button.image?.accessibilityDescription = "CanopyDeck"
         }
         
         let menu = NSMenu()

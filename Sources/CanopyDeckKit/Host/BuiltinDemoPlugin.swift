@@ -12,7 +12,7 @@ public struct CanopyLogoView: View {
     }
     
     public var body: some View {
-        if let image = Self.loadedImage {
+        if let image = Self.logoImage {
             Image(nsImage: image)
                 .resizable()
                 .aspectRatio(contentMode: .fill)
@@ -39,7 +39,9 @@ public struct CanopyLogoView: View {
         }
     }
     
-    private static let loadedImage: NSImage? = {
+    /// 品牌 Logo NSImage 的唯一出处：岛内旗帜视图与托盘状态项图标共用同一资源加载
+    /// （托盘模板图标经背景键控抽取剪影，见 `StatusItemIcon`，不另存一份美术资产）
+    public static let logoImage: NSImage? = {
         if let url = Bundle.module.url(forResource: "AppLogo", withExtension: "jpg"),
            let img = NSImage(contentsOf: url) {
             return img
@@ -70,7 +72,10 @@ public final class BuiltinDemoPlugin: CanopyPlugin {
     
     public func compactLeadingView() -> AnyView? {
         AnyView(
-            CanopyLogoView(size: 16, cornerRadius: 4)
+            CanopyLogoView(
+                size: FluidTheme.Chrome.FACE_COMPACT_LOGO_SIZE,
+                cornerRadius: FluidTheme.Chrome.FACE_COMPACT_LOGO_CORNER_RADIUS
+            )
         )
     }
     
@@ -78,12 +83,14 @@ public final class BuiltinDemoPlugin: CanopyPlugin {
         AnyView(
             HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
                 Circle()
-                    .fill(Color(red: 0.2, green: 0.85, blue: 0.4))
+                    .fill(FluidTheme.ColorPalette.STATUS_ACTIVE_GREEN)
                     .frame(width: FluidTheme.Chrome.WING_STATUS_DOT_SIZE,
                            height: FluidTheme.Chrome.WING_STATUS_DOT_SIZE)
                 Text("Deck")
-                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.85))
+                    .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE,
+                                  weight: .semibold,
+                                  design: .monospaced))
+                    .foregroundColor(.white.opacity(FluidTheme.Chrome.FACE_STATUS_TEXT_OPACITY))
                     .lineLimit(1)
             }
         )
@@ -92,7 +99,10 @@ public final class BuiltinDemoPlugin: CanopyPlugin {
     public func expandedLeadingView() -> AnyView? {
         AnyView(
             HStack(spacing: FluidTheme.Chrome.PLUGIN_ICON_NAME_SPACING) {
-                CanopyLogoView(size: 20, cornerRadius: 5)
+                CanopyLogoView(
+                    size: FluidTheme.Chrome.FACE_EXPANDED_LOGO_SIZE,
+                    cornerRadius: FluidTheme.Chrome.FACE_EXPANDED_LOGO_CORNER_RADIUS
+                )
                 VStack(alignment: .leading, spacing: 0) {
                     // 名称唯一事实为 manifest.name，严禁在视图内另写一份字面量
                     Text(manifest.name)
@@ -101,7 +111,7 @@ public final class BuiltinDemoPlugin: CanopyPlugin {
                         .lineLimit(1)
                     Text("常驻就绪")
                         .font(.system(size: FluidTheme.Chrome.WING_STATUS_FONT_SIZE))
-                        .foregroundColor(.white.opacity(0.55))
+                        .foregroundColor(.white.opacity(FluidTheme.Chrome.FACE_SUBTITLE_TEXT_OPACITY))
                         .lineLimit(1)
                 }
             }
@@ -114,12 +124,12 @@ public final class BuiltinDemoPlugin: CanopyPlugin {
         AnyView(
             HStack(spacing: FluidTheme.Chrome.WING_STATUS_SPACING) {
                 Circle()
-                    .fill(Color(red: 0.2, green: 0.85, blue: 0.4))
+                    .fill(FluidTheme.ColorPalette.STATUS_ACTIVE_GREEN)
                     .frame(width: FluidTheme.Chrome.WING_STATUS_DOT_SIZE,
                            height: FluidTheme.Chrome.WING_STATUS_DOT_SIZE)
                 Text("活跃")
-                    .font(.system(size: 9, weight: .medium))
-                    .foregroundColor(.white.opacity(0.85))
+                    .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE, weight: .medium))
+                    .foregroundColor(.white.opacity(FluidTheme.Chrome.FACE_STATUS_TEXT_OPACITY))
             }
             .padding(.horizontal, FluidTheme.Chrome.WING_STATUS_HORIZONTAL_PADDING)
             .padding(.vertical, FluidTheme.Chrome.WING_STATUS_VERTICAL_PADDING)
@@ -132,46 +142,46 @@ public final class BuiltinDemoPlugin: CanopyPlugin {
     
     public func expandedView() -> AnyView {
         AnyView(
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
                 // 状态卡片网格（刘海下方安全区完整呈现）
-                HStack(spacing: 8) {
+                HStack(spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
                     // 屏幕形态卡片
-                    HStack(spacing: 6) {
+                    HStack(spacing: FluidTheme.Chrome.FACE_CARD_ITEM_SPACING) {
                         Image(systemName: "display")
-                            .font(.system(size: 12))
-                            .foregroundColor(Color(red: 0.95, green: 0.65, blue: 0.2))
-                        VStack(alignment: .leading, spacing: 1) {
+                            .font(.system(size: FluidTheme.Chrome.FACE_CARD_ICON_FONT_SIZE))
+                            .foregroundColor(FluidTheme.ColorPalette.ACCENT)
+                        VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_LINE_SPACING) {
                             Text("显示拓扑")
-                                .font(.system(size: 9))
-                                .foregroundColor(.white.opacity(0.45))
+                                .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
+                                .foregroundColor(.white.opacity(FluidTheme.Chrome.FACE_CARD_CAPTION_OPACITY))
                             Text("硬件物理适配")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(.white.opacity(0.9))
+                                .font(.system(size: FluidTheme.Chrome.FACE_CARD_TITLE_FONT_SIZE, weight: .medium))
+                                .foregroundColor(.white.opacity(FluidTheme.Chrome.FACE_CARD_TITLE_OPACITY))
                         }
                     }
-                    .padding(8)
+                    .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.white.opacity(0.06))
-                    .cornerRadius(8)
+                    .background(Color.white.opacity(FluidTheme.Chrome.FACE_CARD_BACKGROUND_OPACITY))
+                    .cornerRadius(FluidTheme.Chrome.FACE_CARD_CORNER_RADIUS)
                     
                     // 触控交互卡片
-                    HStack(spacing: 6) {
+                    HStack(spacing: FluidTheme.Chrome.FACE_CARD_ITEM_SPACING) {
                         Image(systemName: "waveform.path.ecg")
-                            .font(.system(size: 12))
-                            .foregroundColor(Color(red: 0.4, green: 0.8, blue: 1.0))
-                        VStack(alignment: .leading, spacing: 1) {
+                            .font(.system(size: FluidTheme.Chrome.FACE_CARD_ICON_FONT_SIZE))
+                            .foregroundColor(FluidTheme.ColorPalette.STATUS_INTERACTION_BLUE)
+                        VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_LINE_SPACING) {
                             Text("流体形变")
-                                .font(.system(size: 9))
-                                .foregroundColor(.white.opacity(0.45))
+                                .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
+                                .foregroundColor(.white.opacity(FluidTheme.Chrome.FACE_CARD_CAPTION_OPACITY))
                             Text("Apple 物理弹簧")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(.white.opacity(0.9))
+                                .font(.system(size: FluidTheme.Chrome.FACE_CARD_TITLE_FONT_SIZE, weight: .medium))
+                                .foregroundColor(.white.opacity(FluidTheme.Chrome.FACE_CARD_TITLE_OPACITY))
                         }
                     }
-                    .padding(8)
+                    .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.white.opacity(0.06))
-                    .cornerRadius(8)
+                    .background(Color.white.opacity(FluidTheme.Chrome.FACE_CARD_BACKGROUND_OPACITY))
+                    .cornerRadius(FluidTheme.Chrome.FACE_CARD_CORNER_RADIUS)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
