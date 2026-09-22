@@ -62,6 +62,27 @@ public final class PermissionManager {
         return granted
     }
     
+    /// 按权限类型查询授权状态（状态判定按类型收敛于本中心，界面层不做类型分派）
+    public func isGranted(_ type: PermissionType) -> Bool {
+        switch type {
+        case .accessibility:
+            return isAccessibilityGranted
+        case .screenCapture:
+            return isScreenCaptureGranted
+        }
+    }
+    
+    /// 按权限类型发起授权请求（界面层因此无需认识具体权限类型）
+    @discardableResult
+    public func request(_ type: PermissionType) -> Bool {
+        switch type {
+        case .accessibility:
+            return requestAccessibility()
+        case .screenCapture:
+            return requestScreenCapture()
+        }
+    }
+    
     /// 打开系统偏好设置中对应的隐私选项卡
     public static func openSystemSettings(for type: PermissionType) {
         if let url = type.settingsURL {

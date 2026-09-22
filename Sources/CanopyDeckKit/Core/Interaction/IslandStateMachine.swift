@@ -26,6 +26,22 @@ public final class IslandStateMachine {
     public private(set) var activeSurfaceID: IslandSurfaceID = .pluginLive
     /// 冷启动流体唤醒就绪标记（单一真实源：驱动首帧硬件刘海遮蔽与展翼拉伸，按屏持久记忆）
     public private(set) var isAwakened: Bool = false
+    /// 程序化显式唤出后的驻留标记
+    ///
+    /// 托盘菜单 / 系统入口唤出面板时，用户正与托盘交互，光标不可能停在灵动岛内。
+    /// 若无此标记，悬停感知会按「光标未悬停」启动收起宽限，面板在数百毫秒后自行消失，
+    /// 表现为「点托盘打开设置，鼠标还没移过去就没了」。
+    ///
+    /// **只服务程序化唤出**（`showSurface` / `toggle`）：点击与悬停唤出**一律不设驻留**，
+    /// 否则「点击展开后光标已移开」将没有任何采样点能清除它，面板会永久钉死在展开态
+    /// （见 AGENTS.md 3.2 I4）。
+    public private(set) var isPinned: Bool = false
+    /// 显式收起后的悬停展开抑制标记（不是独立状态，而是 `compact` 上的一个标记）
+    ///
+    /// 用户显式收起（点击、点岛外、Esc、托盘切换）时光标必然仍在交互区内，若无此抑制，
+    /// 悬停规则会在数十毫秒后把面板重新展开，观感就是「点了没反应 / 点不动」。
+    /// 抑制只生效一个「在场周期」：光标离开交互区域一次即解除（见 AGENTS.md 3.2 I3）。
+    public private(set) var isHoverSuppressed: Bool = false
     
     private var expandWorkItem: DispatchWorkItem?
     private var collapseWorkItem: DispatchWorkItem?
@@ -41,10 +57,14 @@ public final class IslandStateMachine {
         self.isAwakened = true
     }
     
-    /// 鼠标移入热区：启动防抖定时器
+    /// 光标进入本屏交互区（岛内或顶部唤出区）：启动防抖定时器
     public func handleMouseEnter() {
+        // 光标已抵达岛内：解除程序化驻留，交还给常规悬停语义（此后移出才会收起）
+        isPinned = false
         cancelPendingCollapse()
         
+        // 抑制态只挡悬停展开，不挡「光标在场」这一事实：光标仍在岛内时绝不收起
+        guard !isHoverSuppressed else { return }
         guard currentState == .compact else { return }
         
         expandWorkItem?.cancel()
@@ -76,11 +96,18 @@ public final class IslandStateMachine {
         collapseWorkItem = nil
     }
     
-    /// 鼠标离开灵动岛：启动离开宽限定时器
+    /// 光标离开本屏交互区：启动离开宽限定时器
     ///
     /// 收起时把插槽填充者复位到插件实况通道：下次唤出永远从用户的常驻面孔开始，
-    /// 不会残留上一次浏览的面板。
+    /// 不会残留上一次浏览的面板。本方法亦是「跨屏离开补发」（AGENTS.md 3.2 I5）的落点，
+    /// 故抑制态的解除统一在此收口。
     public func handleMouseLeave() {
+        // 抑制只生效一个「在场周期」：光标离开交互区一次即解除，此后悬停恢复常规唤出
+        isHoverSuppressed = false
+        
+        // 驻留期间一律不自动收起：程序化唤出的面板必须等用户真正接管后才走常规收起逻辑
+        guard !isPinned else { return }
+        
         expandWorkItem?.cancel()
         expandWorkItem = nil
         
@@ -101,12 +128,40 @@ public final class IslandStateMachine {
         )
     }
     
-    /// 手动切换（点击胶囊时触发）
-    public func toggle() {
-        expandWorkItem?.cancel()
-        collapseWorkItem?.cancel()
+    /// 点击紧凑胶囊：立即展开
+    ///
+    /// 点击是与悬停**对称的完整通路**的一半（另一半是 `collapseExplicitly`），且属显式操作：
+    /// ① 立即可穿透抑制态；② **不设驻留**——光标离开即按常规收起。
+    public func expandByTap() {
+        cancelPendingExpand()
+        cancelPendingCollapse()
+        isHoverSuppressed = false
         activeSurfaceID = .pluginLive
-        currentState = (currentState == .compact) ? .extended : .compact
+        currentState = .extended
+        isPinned = false
+    }
+    
+    /// 显式收起（点击展开态空白区 / 点击岛外 / Esc）
+    ///
+    /// 收起后进入抑制态：光标此刻必然仍在交互区内，不抑制则悬停规则会立刻把面板重新展开。
+    public func collapseExplicitly() {
+        collapseNow()
+        isHoverSuppressed = true
+    }
+    
+    /// 程序化切换（托盘菜单项与全局快捷键）
+    ///
+    /// 展开分支设驻留（用户此时正与托盘交互，光标不在岛内）；收起分支走显式收起语义（含抑制态）。
+    public func toggle() {
+        if currentState.isExpanded {
+            collapseExplicitly()
+        } else {
+            cancelPendingExpand()
+            cancelPendingCollapse()
+            activeSurfaceID = .pluginLive
+            currentState = .extended
+            isPinned = true
+        }
     }
     
     /// 展开并直达指定插槽填充者
@@ -115,15 +170,22 @@ public final class IslandStateMachine {
         collapseWorkItem = nil
         expandWorkItem?.cancel()
         expandWorkItem = nil
+        // 程序化直达属显式操作：抑制态不得阻挡，一并清除
+        isHoverSuppressed = false
         activeSurfaceID = id
         currentState = .extended
+        // 系统入口直达面板属程序化唤出，必须驻留
+        isPinned = true
     }
     
-    /// 立即收起
+    /// 立即收起（不置抑制态：程序化/工具性收起，如显示器拔出与测试夹具）
     public func collapseNow() {
         expandWorkItem?.cancel()
+        expandWorkItem = nil
         collapseWorkItem?.cancel()
+        collapseWorkItem = nil
         currentState = .compact
         activeSurfaceID = .pluginLive
+        isPinned = false
     }
 }

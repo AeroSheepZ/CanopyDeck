@@ -44,7 +44,9 @@ struct SettingsStoreTests {
         
         // 热区跨度默认值必须派生自 NotchGeometry 常量，单一来源不断链
         #expect(defaults.externalHotZoneSpan == NotchGeometry.EXTERNAL_CENTER_HOT_ZONE_SPAN)
-        #expect(defaults.enableHoverToExpand == true)
+        #expect(defaults.enableExternalHotZone == true)
+        #expect(defaults.enableClickOutsideToCollapse == true)
+        #expect(defaults.enableEscapeToCollapse == true)
         #expect(defaults.isMotionReduced == false)
         #expect(defaults.showWingContent == true)
         #expect(defaults.disabledPluginIDs.isEmpty)
@@ -64,11 +66,45 @@ struct SettingsStoreTests {
         #expect(decoded.enableExternalHotZone == false)
         
         // 新增字段各自回落至默认值
-        #expect(decoded.enableHoverToExpand == defaults.enableHoverToExpand)
+        #expect(decoded.enableClickOutsideToCollapse == defaults.enableClickOutsideToCollapse)
+        #expect(decoded.enableEscapeToCollapse == defaults.enableEscapeToCollapse)
         #expect(decoded.externalHotZoneSpan == defaults.externalHotZoneSpan)
         #expect(decoded.isMotionReduced == defaults.isMotionReduced)
         #expect(decoded.showWingContent == defaults.showWingContent)
         #expect(decoded.disabledPluginIDs == defaults.disabledPluginIDs)
+    }
+    
+    /// 已废弃字段容错：`enableHoverToExpand` 已从模型中移除并登记为「解码时显式忽略」。
+    /// 升级用户的载荷必然仍带着它，若它导致解码失败，整份偏好会被静默清空（3.3 的唯一例外边界）。
+    @Test("验证携带已废弃字段的历史载荷仍可解码且不影响其余偏好")
+    @MainActor
+    func testPayloadCarryingDeprecatedFieldDecodes() throws {
+        let payload = try #require("""
+        {
+            "hoverExpandDelayMs": 210,
+            "collapseDelayMs": 640,
+            "launchAtLogin": true,
+            "enableExternalHotZone": true,
+            "enableHoverToExpand": false,
+            "externalHotZoneSpan": 320
+        }
+        """.data(using: .utf8))
+        
+        let decoded = try JSONDecoder().decode(UserSettings.self, from: payload)
+        let defaults = UserSettings()
+        
+        #expect(decoded.hoverExpandDelayMs == 210)
+        #expect(decoded.collapseDelayMs == 640)
+        #expect(decoded.launchAtLogin == true)
+        #expect(decoded.externalHotZoneSpan == 320)
+        // 已废弃字段既不被读取也不影响其余字段
+        #expect(decoded.enableClickOutsideToCollapse == defaults.enableClickOutsideToCollapse)
+        #expect(decoded.enableEscapeToCollapse == defaults.enableEscapeToCollapse)
+        
+        // 重新编码后不得再写出已废弃字段（否则它会借持久化层复活）
+        let reencoded = try JSONEncoder().encode(decoded)
+        let json = try #require(String(data: reencoded, encoding: .utf8))
+        #expect(!json.contains("enableHoverToExpand"))
     }
     
     @Test("验证仓储加载历史载荷时保留既有偏好而非整体回落默认")
@@ -84,7 +120,7 @@ struct SettingsStoreTests {
         #expect(store.settings.collapseDelayMs == 800)
         #expect(store.settings.launchAtLogin == true)
         #expect(store.settings.enableExternalHotZone == false)
-        #expect(store.settings.enableHoverToExpand == UserSettings().enableHoverToExpand)
+        #expect(store.settings.enableClickOutsideToCollapse == UserSettings().enableClickOutsideToCollapse)
     }
     
     @Test("验证 update 修改并持久化生效")
@@ -157,7 +193,8 @@ struct SettingsStoreTests {
         let expected = UserSettings()
         
         store.update { settings in
-            settings.enableHoverToExpand = false
+            settings.enableClickOutsideToCollapse = false
+            settings.enableEscapeToCollapse = false
             settings.enableExternalHotZone = false
             settings.externalHotZoneSpan = 560
             settings.isMotionReduced = true

@@ -16,8 +16,17 @@ public enum FluidTheme {
         public static let SETTINGS_EXPANDED_WIDTH: CGFloat = 420.0
         /// 展开态设置面板高度
         /// 取值依据：偏好页滚动区起点(topInset + Picker + NAVIGATION_SPACING) + 三张分组卡片总高 + 底部内边距，
-        /// 使最长页面（偏好页）一屏放全、无需滚动。
-        public static let SETTINGS_EXPANDED_HEIGHT: CGFloat = 450.0
+        /// 使最长页面（偏好页）一屏放全、无需滚动。卡片总高随「交互时序 / 唤出与收起 / 外观」三卡的设置行
+        /// 增减而变（当前共 8 行，其中 4 行带副说明——副说明在行内额外占高，复核总高时必须计入），
+        /// 故此处须与偏好页行数同步复核。
+        ///
+        /// **上限硬约束：本值不得大于 `VIEWPORT_HEIGHT`（510.0）**。视口底沿同时是 `InteractionMonitor`
+        /// 的 CPU 熔断阈值，而熔断阈值必须覆盖岛内最高展开面板（即本面板），否则光标在面板内下移会被
+        /// 误判为「移出」而收起、下半屏控件全部失效。该约束有用例钉死
+        /// （`IslandLayoutEngineTests.testFuseThresholdCoversTallestExpandedSurface`），
+        /// 故本值当前仅余 30pt 余量——偏好页再加约 2 行即触顶，届时须同步抬高 `VIEWPORT_HEIGHT`
+        /// 或改为滚动承载，严禁只改本值。
+        public static let SETTINGS_EXPANDED_HEIGHT: CGFloat = 480.0
         /// 物理刘海硬件下方的呼吸间距（内容安全避让）
         public static let NOTCH_CONTENT_SPACING: CGFloat = 8.0
         /// 外接平直屏吸顶展开卡片顶部安全边距
@@ -151,7 +160,7 @@ public enum FluidTheme {
         /// 展开态左耳翼导航按钮底色白色不透明度
         public static let NAV_BACKGROUND_OPACITY: Double = 0.12
     }
-    
+
     /// 原生 Apple 级物理弹簧阻尼曲线
     public enum Animation {
         /// 极速响应流体变形弹簧 (用于主面板宽高拉伸)

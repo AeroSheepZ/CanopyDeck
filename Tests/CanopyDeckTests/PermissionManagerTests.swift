@@ -20,6 +20,23 @@ struct PermissionManagerTests {
         }
     }
     
+    @Test("验证设置面板只呈现当前版本实际消费的权限（无消费点不得索取授权）")
+    func testSettingsPresentedPermissionsOnlyIncludeConsumed() {
+        let presented = PermissionType.presentedInSettings
+        
+        #expect(!presented.isEmpty)
+        #expect(presented.contains(.accessibility))
+        
+        for type in presented {
+            #expect(type.isConsumedByCurrentBuild)
+        }
+        
+        let unconsumed = PermissionType.allCases.filter { !$0.isConsumedByCurrentBuild }
+        for type in unconsumed {
+            #expect(!presented.contains(type))
+        }
+    }
+    
     @Test("验证 PermissionManager 状态探测初始化与逻辑判定")
     @MainActor
     func testPermissionManagerLogic() {
@@ -28,5 +45,9 @@ struct PermissionManagerTests {
         
         let expectedAll = manager.isAccessibilityGranted && manager.isScreenCaptureGranted
         #expect(manager.hasAllRequiredPermissions == expectedAll)
+        
+        // 按类型分派的状态读取必须与具名状态一致（界面层据此统一取值，不做类型分派）
+        #expect(manager.isGranted(.accessibility) == manager.isAccessibilityGranted)
+        #expect(manager.isGranted(.screenCapture) == manager.isScreenCaptureGranted)
     }
 }

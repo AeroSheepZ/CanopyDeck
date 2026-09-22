@@ -19,14 +19,33 @@ public enum PermissionType: String, Sendable, CaseIterable, Identifiable {
         }
     }
     
-    /// 权限功能说明
+    /// 权限功能说明（严格如实描述当前版本的实际用途，严禁为未落地的能力预支说辞）
     public var explanation: String {
         switch self {
         case .accessibility:
-            return "用于感知全局窗口拓扑与菜单项事件响应。"
+            return "用于感知全局光标位置，驱动顶边缘碰顶与悬停唤出。"
         case .screenCapture:
-            return "用于无感截取菜单栏状态项并进行 GPU 实时流体渲染。"
+            return "当前版本尚无截图类能力，仅保留状态探针，不会索取授权。"
         }
+    }
+    
+    /// 当前版本是否存在消费本权限的功能点
+    ///
+    /// 本标记是「设置面板是否呈现该权限」的唯一依据：无消费点的权限一律不得向用户索取授权，
+    /// 否则等于为一个用不到的能力弹系统授权框（AGENTS.md 2.7）。
+    /// 维护纪律：新增屏幕捕获类能力时须同步置 true，并让设置面板自动露出该行。
+    public var isConsumedByCurrentBuild: Bool {
+        switch self {
+        case .accessibility:
+            return true
+        case .screenCapture:
+            return false
+        }
+    }
+    
+    /// 设置面板应当呈现的权限（即当前版本真正依赖的权限，按枚举声明顺序）
+    public static var presentedInSettings: [PermissionType] {
+        return allCases.filter { $0.isConsumedByCurrentBuild }
     }
     
     /// 打开 macOS 系统偏好设置隐私页面的深层跳转 URL

@@ -42,7 +42,7 @@ struct IslandSurfaceResolverTests {
         defaults.removePersistentDomain(forName: suiteName)
         let store = SettingsStore(userDefaults: defaults)
         let registry = PluginRegistry(settingsStore: store)
-        return IslandSurfaceResolver(pluginLive: PluginLiveSurface(pluginRegistry: registry, settingsStore: store))
+        return IslandSurfaceResolver(pluginLive: PluginLiveSurface(pluginRegistry: registry))
     }
     
     @Test("插件实况通道内建可解析，无需任何登记")

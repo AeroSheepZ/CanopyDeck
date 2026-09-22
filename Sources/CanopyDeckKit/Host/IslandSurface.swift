@@ -16,15 +16,19 @@ public struct IslandSwitchDescriptor: Equatable, Sendable {
 /// 面板借此导航与自我描述，全程无需认识任何其他面板的身份，从而与宿主呈现层保持零耦合。
 @MainActor
 public struct IslandSurfaceContext {
+    /// 本面板当前所在的屏幕标识（面板据此读取本屏几何，例如判断某项偏好是否适用于本屏形态）
+    public let displayID: CGDirectDisplayID
     /// 请求切换到指定面板（状态机流转由宿主统一执行）
     public let showSurface: (IslandSurfaceID) -> Void
     /// 当前可从本面板跳转过去的面板列表（已排除当前面板自身）
     public let switchableSurfaces: [IslandSwitchDescriptor]
     
     public init(
+        displayID: CGDirectDisplayID,
         showSurface: @escaping (IslandSurfaceID) -> Void,
         switchableSurfaces: [IslandSwitchDescriptor] = []
     ) {
+        self.displayID = displayID
         self.showSurface = showSurface
         self.switchableSurfaces = switchableSurfaces
     }

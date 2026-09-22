@@ -7,12 +7,13 @@ import SwiftUI
 @MainActor
 final class PluginLiveSurface: IslandSurface {
     private let pluginRegistry: PluginRegistry
-    private let settingsStore: SettingsStore
     
     /// 依赖注入构造器（nil 时取全局单例，测试可注入隔离替身）
-    init(pluginRegistry: PluginRegistry? = nil, settingsStore: SettingsStore? = nil) {
+    ///
+    /// 本适配器不持有偏好仓储：紧凑态耳翼是否延伸由 `IslandLayoutEngine.layout` 唯一定夺
+    /// （收拢时耳翼槽位根本不构建），在此再读一次偏好即制造同一事实的第二处判定。
+    init(pluginRegistry: PluginRegistry? = nil) {
         self.pluginRegistry = pluginRegistry ?? .shared
-        self.settingsStore = settingsStore ?? .shared
     }
     
     var displayName: String { "实况" }
@@ -88,9 +89,12 @@ final class PluginLiveSurface: IslandSurface {
         )
     }
     
+    /// 紧凑态左耳翼内容
+    ///
+    /// 是否呈现由布局唯一裁决：耳翼收拢时槽位宽度归零、根本不构建（`IslandHostView` 仅构建
+    /// `width > 0` 的槽位），因此本处**不得**再对同一事实作第二处判定。
     func compactLeadingView() -> AnyView? {
-        guard settingsStore.settings.showWingContent,
-              let plugin = pluginRegistry.activePlugin,
+        guard let plugin = pluginRegistry.activePlugin,
               let compactLeading = plugin.compactLeadingView() else {
             return nil
         }
@@ -104,9 +108,9 @@ final class PluginLiveSurface: IslandSurface {
         )
     }
     
+    /// 紧凑态右耳翼内容（判定与左耳翼同源，见 `compactLeadingView`）
     func compactTrailingView() -> AnyView? {
-        guard settingsStore.settings.showWingContent,
-              let plugin = pluginRegistry.activePlugin,
+        guard let plugin = pluginRegistry.activePlugin,
               let compactTrailing = plugin.compactTrailingView() else {
             return nil
         }

@@ -41,7 +41,8 @@ struct IslandLayoutEngineTests {
         let layout = IslandLayoutEngine.layout(
             geometry: makeNotchGeometry(),
             state: .compact,
-            expandedSize: expandedSize
+            expandedSize: expandedSize,
+            showsWingContent: true
         )
         let expectedWidth = 160 + (FluidTheme.Dimension.EAR_WING_SPAN * 2.0)
         #expect(layout.capsuleWidth == expectedWidth)
@@ -57,7 +58,8 @@ struct IslandLayoutEngineTests {
             geometry: makeNotchGeometry(),
             state: .compact,
             expandedSize: expandedSize,
-            isAwakened: false
+            isAwakened: false,
+            showsWingContent: true
         )
         // 未唤醒时，胶囊宽度刚好等于物理刘海自身宽度 (160)，两翼耳带未伸展
         #expect(layout.capsuleWidth == 160)
@@ -66,12 +68,95 @@ struct IslandLayoutEngineTests {
         #expect(layout.spatial.trailingWingBounds.width == 0)
     }
     
+    @Test("紧凑态耳翼收拢：关闭耳翼内容后胶囊整体收拢至物理刘海宽，而非仅隐藏内容")
+    func testNotchCompactWingsCollapseWhenWingContentDisabled() {
+        let layout = IslandLayoutEngine.layout(
+            geometry: makeNotchGeometry(),
+            state: .compact,
+            expandedSize: expandedSize,
+            showsWingContent: false
+        )
+        // 收拢目标即物理刘海宽度 (160)，不取耳翼延伸宽 (160 + 44×2)，亦不受 COMPACT_MIN_WIDTH 钳制
+        #expect(layout.capsuleWidth == 160)
+        #expect(layout.capsuleHeight == 32)
+        #expect(layout.isVisible == true)
+        // 无耳翼可承载内容：两侧槽位严格归零，宿主的槽位构建条件（width > 0）随之自然为假
+        #expect(layout.spatial.leadingWingBounds.width == 0)
+        #expect(layout.spatial.trailingWingBounds.width == 0)
+        // 硬件死区占满整个胶囊
+        #expect(layout.spatial.hardwareNotchBounds == CGRect(x: 0, y: 0, width: 160, height: 32))
+    }
+    
+    @Test("耳翼收拢与冷启动隐匿严格收敛到同一几何目标（两情形共用一条判定）")
+    func testWingCollapsedWidthConvergesWithUnawakenedConcealedWidth() {
+        let viewportSize = CGSize(width: 640, height: 510)
+        let unawakened = IslandLayoutEngine.layout(
+            geometry: makeNotchGeometry(),
+            state: .compact,
+            expandedSize: expandedSize,
+            isAwakened: false,
+            showsWingContent: true
+        )
+        let wingsRetracted = IslandLayoutEngine.layout(
+            geometry: makeNotchGeometry(),
+            state: .compact,
+            expandedSize: expandedSize,
+            showsWingContent: false
+        )
+        #expect(unawakened.capsuleWidth == wingsRetracted.capsuleWidth)
+        // 渲染与 Hit-Test 双消费方必须同步收敛，否则会出现「看不见的耳翼照样能唤起」
+        #expect(unawakened.interactiveRect(inViewportSize: viewportSize)
+                == wingsRetracted.interactiveRect(inViewportSize: viewportSize))
+    }
+    
+    @Test("耳翼内容偏好只作用于紧凑态：展开态画幅与耳翼槽位不受影响（返回与切换入口必须始终可达）")
+    func testWingContentPreferenceDoesNotAffectExpandedLayout() {
+        let layout = IslandLayoutEngine.layout(
+            geometry: makeNotchGeometry(),
+            state: .extended,
+            expandedSize: expandedSize,
+            showsWingContent: false
+        )
+        #expect(layout.capsuleWidth == 360)
+        #expect(layout.capsuleHeight == 108)
+        #expect(layout.spatial.leadingWingBounds.width > 0)
+        #expect(layout.spatial.trailingWingBounds.width > 0)
+    }
+    
+    @Test("平直外接屏不受耳翼内容偏好影响：未展开常态恒为 0 宽隐退")
+    func testFlatScreenUnaffectedByWingContentPreference() {
+        let layout = IslandLayoutEngine.layout(
+            geometry: makeFlatGeometry(),
+            state: .compact,
+            expandedSize: expandedSize,
+            showsWingContent: false
+        )
+        #expect(layout.capsuleWidth == 0)
+        #expect(layout.isVisible == false)
+    }
+    
+    @Test("耳翼收拢态屏幕坐标系交互矩形：与 Hit-Test 同源，宽度收窄至物理刘海宽且吸顶居中")
+    func testWingCollapsedCapsuleScreenRectIsNotchWide() {
+        let geometry = makeNotchGeometry()
+        let rect = IslandLayoutEngine.capsuleScreenRect(
+            for: geometry,
+            state: .compact,
+            expandedSize: expandedSize,
+            showsWingContent: false
+        )
+        #expect(rect.width == geometry.physicalNotchRect.width)
+        #expect(rect.height == geometry.statusBarHeight)
+        #expect(rect.maxY == geometry.screenFrame.maxY)
+        #expect(rect.midX == geometry.screenFrame.midX)
+    }
+    
     @Test("刘海屏展开态：取插件期望尺寸，圆角为展开值")
     func testNotchExpandedLayout() {
         let layout = IslandLayoutEngine.layout(
             geometry: makeNotchGeometry(),
             state: .extended,
-            expandedSize: expandedSize
+            expandedSize: expandedSize,
+            showsWingContent: true
         )
         #expect(layout.capsuleWidth == 360)
         #expect(layout.capsuleHeight == 108)
@@ -84,7 +169,8 @@ struct IslandLayoutEngineTests {
         let layout = IslandLayoutEngine.layout(
             geometry: makeFlatGeometry(),
             state: .compact,
-            expandedSize: expandedSize
+            expandedSize: expandedSize,
+            showsWingContent: true
         )
         #expect(layout.capsuleWidth == 0)
         #expect(layout.isVisible == false)
@@ -99,7 +185,8 @@ struct IslandLayoutEngineTests {
         let layout = IslandLayoutEngine.layout(
             geometry: makeFlatGeometry(),
             state: .extended,
-            expandedSize: expandedSize
+            expandedSize: expandedSize,
+            showsWingContent: true
         )
         #expect(layout.isVisible == true)
         
@@ -114,7 +201,8 @@ struct IslandLayoutEngineTests {
         let compactLayout = IslandLayoutEngine.layout(
             geometry: makeNotchGeometry(),
             state: .compact,
-            expandedSize: expandedSize
+            expandedSize: expandedSize,
+            showsWingContent: true
         )
         let compactSpatial = compactLayout.spatial
         #expect(compactSpatial.hasPhysicalNotch == true)
@@ -152,7 +240,8 @@ struct IslandLayoutEngineTests {
         let expandedLayout = IslandLayoutEngine.layout(
             geometry: makeNotchGeometry(),
             state: .extended,
-            expandedSize: expandedSize
+            expandedSize: expandedSize,
+            showsWingContent: true
         )
         let expandedSpatial = expandedLayout.spatial
         #expect(expandedSpatial.hasPhysicalNotch == true)
@@ -197,20 +286,48 @@ struct IslandLayoutEngineTests {
         #expect(expandedSpatial.subNotchContentBounds.width == 360 - (FluidTheme.Dimension.EXPANDED_HORIZONTAL_PADDING * 2.0))
     }
     
-    @Test("验证平直外接屏空间拓扑：无硬件死区，主内容直接从顶部安全间距展开")
+    @Test("验证平直外接屏空间拓扑：无硬件死区，但耳翼槽位必须存在且左右镜像")
     func testFlatSpatialTopology() {
         let expandedLayout = IslandLayoutEngine.layout(
             geometry: makeFlatGeometry(),
             state: .extended,
-            expandedSize: expandedSize
+            expandedSize: expandedSize,
+            showsWingContent: true
         )
         let spatial = expandedLayout.spatial
         #expect(spatial.hasPhysicalNotch == false)
         #expect(spatial.isExpanded == true)
         #expect(spatial.hardwareNotchBounds == .zero)
-        #expect(spatial.leadingWingBounds == .zero)
-        #expect(spatial.trailingWingBounds == .zero)
-        #expect(spatial.subNotchContentBounds.minY == FluidTheme.Dimension.FLAT_CONTENT_TOP_PADDING)
+        
+        // 平直屏虽无刘海可避让，耳翼槽仍必须存在：它是返回 / 插件面孔 / 面板切换（设置入口）
+        // 的唯一落点，归零会让外接屏展开态彻底失去设置入口
+        let headerHeight = FluidTheme.Dimension.FLAT_HEADER_HEIGHT
+        let contentPadding = FluidTheme.Dimension.WING_CONTENT_PADDING
+        #expect(spatial.leadingWingBounds.width > 0)
+        #expect(spatial.trailingWingBounds.width > 0)
+        #expect(spatial.leadingWingBounds.width == spatial.trailingWingBounds.width)
+        #expect(spatial.leadingWingBounds.height == headerHeight)
+        #expect(spatial.trailingWingBounds.height == headerHeight)
+        // 到胶囊两侧可见边缘留白同值，左右严格镜像
+        #expect(spatial.leadingWingBounds.minX == contentPadding)
+        #expect(spatial.capsuleSize.width - spatial.trailingWingBounds.maxX == contentPadding)
+        #expect(spatial.leadingWingBounds.minY == 0)
+        #expect(spatial.trailingWingBounds.minY == 0)
+        // 主内容自顶部条带下沿 + 呼吸间距处展开
+        #expect(spatial.subNotchContentBounds.minY == headerHeight + FluidTheme.Dimension.NOTCH_CONTENT_SPACING)
+    }
+    
+    @Test("验证平直外接屏未展开常态耳翼严格归零（直通不变量不被展开态改动波及）")
+    func testFlatCompactWingsRemainZero() {
+        let compactLayout = IslandLayoutEngine.layout(
+            geometry: makeFlatGeometry(),
+            state: .compact,
+            expandedSize: expandedSize,
+            showsWingContent: true
+        )
+        #expect(compactLayout.spatial.leadingWingBounds == .zero)
+        #expect(compactLayout.spatial.trailingWingBounds == .zero)
+        #expect(compactLayout.spatial.subNotchContentBounds == .zero)
     }
     
     @Test("视口 Frame：水平居中吸顶，高度恒为固定视口高，不随交互态变化")
@@ -250,13 +367,15 @@ struct IslandLayoutEngineTests {
         let localLayout = IslandLayoutEngine.layout(
             geometry: geometry,
             state: .compact,
-            expandedSize: expandedSize
+            expandedSize: expandedSize,
+            showsWingContent: true
         )
         let localRect = localLayout.capsuleRect(inViewportSize: viewportFrame.size)
         let screenRect = IslandLayoutEngine.capsuleScreenRect(
             for: geometry,
             state: .compact,
-            expandedSize: expandedSize
+            expandedSize: expandedSize,
+            showsWingContent: true
         )
         
         #expect(screenRect == localRect.offsetBy(dx: viewportFrame.minX, dy: viewportFrame.minY))
@@ -270,7 +389,8 @@ struct IslandLayoutEngineTests {
         let screenRect = IslandLayoutEngine.capsuleScreenRect(
             for: makeFlatGeometry(),
             state: .compact,
-            expandedSize: expandedSize
+            expandedSize: expandedSize,
+            showsWingContent: true
         )
         #expect(screenRect == .zero)
     }
@@ -281,7 +401,8 @@ struct IslandLayoutEngineTests {
         let screenRect = IslandLayoutEngine.capsuleScreenRect(
             for: geometry,
             state: .extended,
-            expandedSize: expandedSize
+            expandedSize: expandedSize,
+            showsWingContent: true
         )
         #expect(screenRect.isEmpty == false)
         #expect(screenRect.maxY == geometry.screenFrame.maxY)

@@ -6,8 +6,20 @@ import AppKit
 public struct NotchGeometry: Equatable, Sendable, Identifiable {
     public var id: CGDirectDisplayID { displayID }
     
-    /// 顶边缘唤醒热区的垂直深度阈值（光标碰触顶边缘 <= 4pt 触发）
-    public static let TOP_EDGE_HOT_ZONE_THRESHOLD: CGFloat = 4.0
+    /// 物理刘海屏顶边缘唤醒热区的垂直深度阈值（光标碰触顶边缘 <= 该值即触发）
+    public static let NOTCH_TOP_EDGE_HOT_ZONE_THRESHOLD: CGFloat = 4.0
+    /// 平直外接屏顶边缘唤醒热区的垂直深度阈值
+    ///
+    /// 两类屏幕的语义截然不同，故严禁共用一个常量：
+    /// - 刘海屏：紧凑胶囊常态可见且可悬停，顶边热区只是补位的一层极浅带；
+    /// - 平直屏：紧凑态胶囊宽度恒为 0、完全隐退（2.2 直通不变量），顶边热区是**唯一**唤出通路，
+    ///   且没有任何视觉目标可供瞄准。沿用刘海屏的浅阈值会让唤出退化为「盲戳一条 4pt 的线」。
+    public static let FLAT_TOP_EDGE_HOT_ZONE_THRESHOLD: CGFloat = 20.0
+    
+    /// 顶边缘唤醒热区深度的唯一出处（按屏形态取值，与 `CornerRadius.topEarRadius` 同一模式）
+    public static func topEdgeHotZoneThreshold(hasPhysicalNotch: Bool) -> CGFloat {
+        return hasPhysicalNotch ? NOTCH_TOP_EDGE_HOT_ZONE_THRESHOLD : FLAT_TOP_EDGE_HOT_ZONE_THRESHOLD
+    }
     /// 外接平直屏中央受限热区的水平宽度
     public static let EXTERNAL_CENTER_HOT_ZONE_SPAN: CGFloat = 280.0
     /// 物理刘海估算宽度（MacBook Pro 14/16 硬件实测值，系统未公开精确宽度 API）
@@ -88,7 +100,8 @@ public struct NotchGeometry: Equatable, Sendable, Identifiable {
         externalHotZoneSpan: CGFloat = Self.EXTERNAL_CENTER_HOT_ZONE_SPAN
     ) -> Bool {
         let distanceToTop = screenFrame.maxY - mouseLocation.y
-        guard distanceToTop >= 0 && distanceToTop <= Self.TOP_EDGE_HOT_ZONE_THRESHOLD else {
+        let threshold = Self.topEdgeHotZoneThreshold(hasPhysicalNotch: hasPhysicalNotch)
+        guard distanceToTop >= 0 && distanceToTop <= threshold else {
             return false
         }
         

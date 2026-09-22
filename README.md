@@ -27,7 +27,7 @@
 - **声明式微内核插件标准 (`CanopyPlugin`)**：提供紧凑态耳翼（Compact）、展开态耳翼（Expanded Wings）与主卡片（Expanded Main）的标准插件契约，支持生命周期感知（`onExpand` / `onCollapse`），折叠后自动休眠高频计算。
 - **灵动岛内嵌设置面板**：偏好、插件与系统三个分组全量在灵动岛展开态视口内闭环呈现，可调交互时序与唤出行为、逐插件启用停用、申请双权限并一键恢复默认，全程不产生任何独立系统窗口。
 - **单一真实来源持久化 (`SettingsStore`)**：集中式强类型配置仓储，杜绝散落 `@AppStorage`，偏好结构演进不丢失既有设置，无缝联动 `SMAppService` 登录自启动管理。
-- **双权限安全探针 (`PermissionManager`)**：标准化前置检测 Accessibility（辅助功能）与 ScreenCapture（屏幕录制）状态，提供直达系统设置的深层路由引导。
+- **权限探针与按需呈现 (`PermissionManager`)**：辅助功能权限为碰顶唤出的前置依赖，未授权时显式降级并日志暴露；设置面板只呈现当前版本真正消费的权限，无消费点的权限一律不索取授权。
 - **100% 官方公开 API 与零外部依赖**：零私有 CGS 黑魔法，零第三方包，无畏 macOS 大版本升级。
 
 ---
@@ -43,7 +43,7 @@
 | **数据持久化** | 强类型 Codable JSON / UserDefaults | 封装为 `SettingsStore` 单入口，拒绝散落 `@AppStorage`；拒绝 SwiftData 避免常驻内存膨胀。 |
 | **网络层** | 原生 URLSession + async/await | 纯标准库实现，严禁引入 Alamofire 等冗余第三方包。 |
 | **扩展系统** | 进程内原生 Swift Plugin SPI (`CanopyPlugin`) | 严格遵循 `@MainActor` 与生命周期钩子，确保折叠态 0 CPU 占用；拒绝早期过早 XPC 引入渲染断层。 |
-| **权限管理** | Accessibility + ScreenCapture 双权限探针 | 遵循 Fail-Fast 原则，未授权时显式降级并在日志暴露，杜绝隐性失效。 |
+| **权限管理** | Accessibility 为必需依赖，ScreenCapture 仅保留探针 | 设置面板只呈现当前版本实际消费的权限；未授权时显式降级并在日志暴露，杜绝隐性失效。 |
 | **测试与质量** | Swift Testing + XCTest | 全量测试用例 100% 覆盖几何测绘、空间拓扑、状态机、持久化仓储、权限探针与插件 SPI。 |
 
 ---

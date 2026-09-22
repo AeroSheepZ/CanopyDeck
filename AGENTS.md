@@ -27,7 +27,7 @@
 | 3 | **一切数值常量与阈值** | **代码中的具名常量声明** | 文档**只准引用常量名，禁止内联数值** |
 
 **推论（须自觉遵守）**：
-- 需要引用数值时写常量名（如 `FluidTheme.Dimension.DEFAULT_EXTENDED_WIDTH`、`NotchGeometry.TOP_EDGE_HOT_ZONE_THRESHOLD`、`FluidTheme.Timing.MOUSE_THROTTLE_INTERVAL`），**禁止写出数值本身**；代码若尚无具名常量，先抽常量再引名。
+- 需要引用数值时写常量名（如 `FluidTheme.Dimension.DEFAULT_EXTENDED_WIDTH`、`NotchGeometry.topEdgeHotZoneThreshold(hasPhysicalNotch:)`、`FluidTheme.Timing.MOUSE_THROTTLE_INTERVAL`），**禁止写出数值本身**；代码若尚无具名常量，先抽常量再引名。
 - 若某事实无处安放、或与既有文档冲突，**先向用户澄清再落笔**，不要新增第二处出处。
 
 ---
@@ -147,7 +147,9 @@ CanopyDeck/
 
 ### 2.7 权限前置感知与 Fail-Fast 不变量
 - **前置依赖强校验**：全局光标与碰顶监听必须经由 `PermissionManager.checkAccessibility()` 校验。未授权时显式降级并在系统控制台/日志中明确输出警告，严禁假装正常注册监听造成隐性失效；
-- **双权限探针支持**：统一维护 Accessibility 与 ScreenCapture 双权限状态探针，系统设置跳转必须使用标准 URL 路由（`x-apple.systempreferences:com.apple.preference.security?Privacy_*`）。
+- **双权限探针支持**：统一维护 Accessibility 与 ScreenCapture 双权限状态探针，系统设置跳转必须使用标准 URL 路由（`x-apple.systempreferences:com.apple.preference.security?Privacy_*`）；
+- **权限说明严禁预支**：`PermissionType.explanation` 必须严格如实描述当前版本的实际用途，严禁为尚未落地的能力编造说辞（例如声称「无感截取菜单栏状态项并 GPU 渲染」而仓库内并无任何屏幕捕获调用）；
+- **设置面板只呈现实际消费的权限**：面板权限列表一律取自 `PermissionType.presentedInSettings`（即 `isConsumedByCurrentBuild` 为真者）。无消费点的权限**不得展示、更不得索取授权**——为一个用不到的能力弹系统授权框属欺骗性引导。新增屏幕捕获类能力时须同步翻转该标记，权限行随之自动露出。
 
 ### 2.8 插件 SPI 进程内契约与能耗自律不变量
 - **UI 线程安全隔离**：插件声明式 UI 方法（`compactLeadingView`, `compactTrailingView`, `expandedView`）必须显式约束为 `@MainActor`；
@@ -168,7 +170,7 @@ CanopyDeck/
 - **托盘直通展开态导航**：系统托盘菜单中的设置项直接展开当前显示器的灵动岛并切换至内嵌设置面板，达成沉浸式统一交互（经 `IslandWindowCoordinator.showSurface(_:)` 通用入口实现，调度中心不认识面板身份）。
 
 ### 2.11 冷启动流体唤醒与空间拓扑不变量（Fluid Wake-up & Spatial Region Invariant）
-- **冷启动首帧硬件死区隐匿**：视口建立首帧，胶囊宽度必须严格钳制为物理刘海硬件宽度（`physicalNotchRect.width`），耳翼完全收拢于不可见硬件死区内，严禁首帧直接跳变为终态宽度导致视觉跳闪；
+- **冷启动首帧硬件死区隐匿**：视口建立首帧，胶囊宽度必须严格钳制为物理刘海硬件宽度（`physicalNotchRect.width`），耳翼完全收拢于不可见硬件死区内，严禁首帧直接跳变为终态宽度导致视觉跳闪——该收敛目标与「紧凑态耳翼收拢」严格同值（见 3.1）；
 - **流体弹簧展翅唤醒**：在微延迟（常量见 `FluidTheme.Timing.WAKEUP_ANIMATION_DELAY`）后由流体弹簧（常量见 `FluidTheme.Animation.FLUID_SPRING`）平滑向两端拉伸长出耳翼，耳翼内容同步执行微缩放与淡入；
 - **非对称三区拓扑唯一事实**：胶囊内部所有交互与内容必须严格由 `IslandSpatialLayout` 空间拓扑网格驱动，禁止任何内容与物理刘海硬件死区（`hardwareNotchBounds`）产生重叠；展开态必须 100% 榨干利用刘海左右两翼空间（`leadingWingBounds` 与 `trailingWingBounds`），主视口安全下沉坐落于 `subNotchContentBounds`。
 
@@ -193,7 +195,11 @@ CanopyDeck/
 - **内建物理刘海屏 (`hasPhysicalNotch == true`)**：
   - 状态栏高度以系统安全区（`safeAreaTop`）实测为准；无安全区数据时兜底 `FluidTheme.Dimension.DEFAULT_STATUS_BAR_HEIGHT`；
   - 顶部保留硬件级平滑耳翼（半径常量见 `FluidTheme.CornerRadius.TOP_EAR`，上限常量见 `FluidTheme.CornerRadius.TOP_EAR_MAX`）；
-  - 紧凑态有效宽度统一由 `NotchGeometry.compactIslandWidth` 派生，耳翼跨度由常量 `FluidTheme.Dimension.EAR_WING_SPAN` 定义；耳翼跨度须按「最宽单侧紧凑内容 + 两侧统一留白 + 少量余量」取值，严禁显著宽于内容而在胶囊两端留下大片空黑；
+  - 紧凑态有效宽度唯一由 `IslandLayoutEngine.layout` 定夺，分两种形态：**耳翼延伸态**取 `NotchGeometry.compactIslandWidth`（= 物理刘海宽 + 两侧常量 `FluidTheme.Dimension.EAR_WING_SPAN`）；**耳翼收拢态**取 `physicalNotchRect.width`（与物理刘海全等宽，屏上不可见）。收拢条件为「未完成冷启动唤醒」**或**「用户关闭紧凑态耳翼内容（`UserSettings.showWingContent == false`）」——耳翼是紧凑态插件内容的**唯一**落点，无内容可承载时耳翼没有任何存在理由，两种情形收敛到同一几何目标，故共用一条判定，**严禁拆成两处各自书写**；
+  - **耳翼收拢必须贯通三处同源消费方**：渲染层（`IslandHostView`）、Hit-Test 层（`IslandHostingView.currentIslandBounds`）与悬停感知层（`InteractionMonitor.isCursorInsideIsland`）必须以同一偏好取值调用同一布局引擎。任一处漏传，都会让某个消费方仍按耳翼延伸态计算，表现为「看不见的耳翼照样能唤起」或反之；因此 `showsWingContent` 是**必填入参、不设默认值**，由编译器强制每个调用点显式表态；
+  - **耳翼内容的呈现判定只有一处**：`PluginLiveSurface` 的紧凑态耳翼视图**不得**再读一次 `showWingContent`。收拢时耳翼槽位宽度归零、槽位根本不构建，内容自然不出现；适配器里再加一道同义 guard 即构成同一事实的第二处出处（违反第 0 章）；
+  - **耳翼收拢态不构成唤出通路缺口**：收拢时胶囊与物理刘海完全重合（屏上不可见），此刻唯一唤出通路是顶边唤出区（整条顶边、浅阈值）。这**不违反** 3.2 I1——刘海屏的可见目标就是**物理刘海本身**（用户天然知道那个缺口里有东西），与平直屏「屏上无任何可见目标」有本质区别；
+  - 耳翼跨度须按「最宽单侧紧凑内容 + 两侧统一留白 + 少量余量」取值，严禁显著宽于内容而在胶囊两端留下大片空黑；
   - **耳翼内容降级策略**：紧凑态与展开态耳翼内容一律由宿主施加容器级单行等比缩放降级（`.lineLimit(1)` + `.minimumScaleFactor(...)`，下限常量见 `FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE` 与 `FluidTheme.Scale.EXPANDED_WING_TEXT_MIN_SCALE`），**杜绝尾部硬截断**；插件名称等可变长文本严禁依赖固定槽位宽度恰好容纳；
   - 展开态下物理刘海两翼空间（统一留白常量见 `FluidTheme.Dimension.WING_CONTENT_PADDING`）对称分配为左翼导航/徽标槽与右翼操作/指示槽，主视口以呼吸间距（常量见 `FluidTheme.Dimension.NOTCH_CONTENT_SPACING`）安全下沉避让；
   - **耳翼留白跨态统一且自可见体边缘起算**：耳翼内容「到岛体可见外边缘」与「到物理刘海边缘」的距离必须**等宽**，且在紧凑/展开两态下**同值恒定**（对任意胶囊宽度自适应），视觉才统一。度量基准是**可见体边缘**——底座轮廓的主竖边位于 `minX + topEarRadius` / `maxX − topEarRadius`，标称胶囊框与可见轮廓之间恒差一个喇叭弧半径。因此布局必须先经 `FluidTheme.CornerRadius.topEarRadius(hasPhysicalNotch:)` 退让再留白，否则留白会被喇叭弧整段吃掉（紧凑态曾因此实际为 0，展开态取 8 亦只兑现约 3）。喇叭弧半径与耳翼留白各只有一处出处，**严禁在布局、形状、描边、裁剪任一处自行书写 `hasPhysicalNotch ? TOP_EAR : 0` 或另立同义常量**，否则判定会各自漂移；
@@ -202,25 +208,44 @@ CanopyDeck/
 - **外接平直显示器 (`hasPhysicalNotch == false`)**：
   - 平直屏无硬件死区，折叠常态下 `compactIslandWidth == 0.0` 且 `physicalNotchRect == .zero`；
   - 常态下 100% 隐形且鼠标完全穿透，不制造视觉污染；
-  - 仅当用户开启外接热区开关（`UserSettings.enableExternalHotZone == true`）且光标碰触屏幕顶部中央受限热区（跨度常量见 `NotchGeometry.EXTERNAL_CENTER_HOT_ZONE_SPAN`）时原位平滑唤出展开，收起后平滑淡退。
+  - **唤出通路为纯悬停、屏上不产出任何可见目标**：唤出区启用时，光标进入顶部中央受限唤出区（跨度常量见 `NotchGeometry.EXTERNAL_CENTER_HOT_ZONE_SPAN`）即原位平滑唤出展开，光标离开即平滑淡退收起。平直屏属**零占用、零几何耦合**屏——除展开态自身的画幅外，不渲染任何唤出提示物、不留任何常驻或瞬现的贴顶装饰。**严禁**为「让用户看得见」而在平直屏常态造出任何可见形体：那既属工具对空屏的视觉污染，又会把形体的形变/透明度接进底座弹簧动画，在唤出区边界附近表现为反复闪烁；
+  - **唤出区是唯一的「能不能唤出」判据，它与是否有可见提示物无关**：唤出区启用时悬停即展开（光标是唯一的悬停意图所有者，见 3.2 I6）；唤出区关闭（`UserSettings.enableExternalHotZone == false`）意味着该屏**有意**不响应顶部唤出，屏上不留半个残影，兜底通路恒为该屏托盘菜单（见 3.2 I1）。
 
-### 3.2 交互防抖与时序
-- **碰顶唤醒深度**：光标距离屏幕顶边缘小于等于阈值（常量见 `NotchGeometry.TOP_EDGE_HOT_ZONE_THRESHOLD`）判定为碰顶；
-- **悬停意图唯一所有者**：悬停的进入与离开判定**只由 `InteractionMonitor` 作出**，判定区域 = 本屏灵动岛胶囊交互矩形（`IslandLayoutEngine.capsuleScreenRect`）∪ 顶边缘唤醒热区。视图层严禁再自行判定 hover（如 SwiftUI `onHover`）。两个判定源会让各自的可撤销未决定时器互相抵消——视图层刚请求展开，监控层的下一条鼠标事件就把它撤销，表现为「只能点击唤出」。该缺陷属 2.1 单一真实来源被破坏，**是应用层缺陷而非 macOS 机制限制**；
-- **移入意图识别防抖**：悬停展开延迟默认值派生自常量 `FluidTheme.Timing.HOVER_EXPAND_DELAY`，运行时以用户设置 `UserSettings.hoverExpandDelayMs` 为准，光标快速划过顶部不触发展开；
+### 3.2 交互防抖、时序与唤出/收起通路不变量
+
+**术语**：本文档统一称屏幕顶部的判定区域为「唤出区」；代码中该区域仍以 `HotZone` 命名（`NotchGeometry.isPointInTopHotZone` / `NotchGeometry.topEdgeHotZoneThreshold`），二者同指一物。
+
+- **I1 唤出通路不得被单个开关取消**：
+  - 「悬停唤出」**不是可关闭的总开关**。原「碰顶自动展开」（`UserSettings.enableHoverToExpand`）已随本次交互模型改造删除，并在解码处登记为「已废弃并忽略」（登记处：`UserSettings.DeprecatedCodingKeys`）。它一关，常规唤出通路即失效，而平直屏并无天然可点目标，屏幕随即退化为只能靠托盘菜单救的砖——这正是它不该存在的根本理由。默认行为即「悬停 + 点击」混合通路；平直屏因常态无任何可见目标，实际生效的是其中的**悬停**通路（兜底托盘菜单）；
+  - 平直屏唤出区启用时，悬停顶边唤出区即唤出（光标是唯一悬停意图所有者，判定区域见 3.2 I6）。平直屏屏上**不产出可见目标**（见 3.1）——「可见目标」从不构成唤出通路的必要条件，可发现性由「悬停顶边即响应」这一即时反馈承担；**严禁**为了让用户「看得见」而给平直屏常态强加任何可见形体（例如唤出接线），那属于对空屏的视觉污染；
+  - 平直屏唤出区（`UserSettings.enableExternalHotZone`）是该屏**全部**顶部唤出通路的总闸，只此一个。**严禁再拆出「只关悬停不关区域」的独立开关**——那正是砖化组合的来源（区域开着、毫无反应、又无可见目标）；
+  - 任何设置组合下，本屏都必须至少保留一条可发现的通路；跨屏兜底恒为托盘菜单。
+- **I2 点击与悬停对称成通路**：点击紧凑胶囊 = 立即展开；点击展开态岛体的**非控件区** = 收起；点击岛外（`UserSettings.enableClickOutsideToCollapse`）= 收起。面板内控件自身的点击先于收起手势被其消费（SwiftUI 手势层级天然保证），故只有空白区会走到收起分支。**收起必须与展开对称，不允许只能进不能出。**
+- **I3 显式收起后抑制悬停再展开**：任何显式收起（点击空白区、点岛外、Esc、托盘切换）后置 `IslandStateMachine.isHoverSuppressed`。理由：用户显式收起时光标必然仍在交互区内，若无抑制，悬停规则会在数十毫秒后把面板重新展开，观感即「点了没反应 / 点不动」。抑制**只挡悬停展开、不挡「光标在场」这一事实**——抑制期间光标仍停在岛内时绝不收起；解除条件唯一，且只解除一个「在场周期」：光标离开交互区域一次（`handleMouseLeave`）。显式展开（`expandByTap`）必须能立即穿透抑制态。
+  - **前提：离开判定是电平触发，不得改为边沿触发**。`InteractionMonitor` 对**每一条**落区外的移动采样都会调用 `handleMouseLeave`（而非只在 inside→outside 跳变时调用一次），因此抑制态必然被解除。这条前提是「点岛外」与「Esc」两条路径成立的必要条件：二者置抑制态时光标**已经在交互区外**，若离开改为边沿触发，将不存在任何 inside→outside 跳变，抑制态永久残留，表现为「显式收起后悬停唤起永久失效，必须先移出再移回」。改动进出判定逻辑时必须同步复核本项。
+- **I4 驻留只服务程序化唤出，且必须有独立出路**：`isPinned` **仅由程序化唤出置位**（`showSurface` 与 `toggle` 的展开分支）；**点击与悬停唤出一律不设驻留**——若点击即驻留，则「点击展开后光标已移开」这条最常见路径上没有任何采样点能清除它，面板会永久钉死在展开态（本项即该缺陷的根治）。解除路径必须至少两条且互不依赖：①光标进入岛内后离开（`handleMouseEnter` 解除 → `handleMouseLeave` 收起）；②显式收起（点击岛外 / Esc / 托盘再次切换）。**严禁让某个设置项的取值单点决定驻留能否被解除。**
+- **I5 跨屏离开必须补发**：`InteractionMonitor` 记录上一次光标所在屏，本次落屏与之不同（含落到任何屏幕之外）时，**先向原屏补发一次 `handleMouseLeave`**，再处理当前屏。严禁只处理光标当前所在屏：那会让源屏收不到任何事件，岛体永久停在展开态。补发是幂等的，对紧凑态与驻留态均安全。这与「按屏独立」（2.1）并不冲突——缺的从来只是「离开某屏」这一事件的补发。
+- **I6 悬停唯一所有者不变，但点击与键盘不属于悬停语义**：
+  - 悬停的进入/离开判定仍**只由 `InteractionMonitor` 作出**（判定区域见下），视图层严禁再自行判定 hover；
+  - 点击收起由命中测试后的视图手势与全局 `.leftMouseDown` / `.rightMouseDown` 监听承担，键盘 Esc 由全局 `.keyDown` 监听承担；二者的回调链只向状态机投递离散事件（`expandByTap` / `collapseExplicitly`），**严禁调用 `cancelPendingCollapse` / `cancelPendingExpand` 去干预悬停定时器**——两个判定源互相撤销对方的未决定时器，正是本节明文禁止的坑；
+  - 点击与键盘**不得并入移动节流**：被 20ms 节流吞掉的点击直接表现为「点了没反应」；岛外点击收起的判定必须**早于**屏幕下半部熔断短路，否则屏幕下半部的点击无法收起，收起通路随即残缺。
+- **唤出区深度按屏形态分立**：光标距离屏幕顶边缘小于等于阈值即判定进入唤出区，阈值唯一出处为 `NotchGeometry.topEdgeHotZoneThreshold(hasPhysicalNotch:)`——刘海屏取浅阈值（紧凑胶囊常态可见可悬停，唤出区仅作补位），平直外接屏取深阈值（常态完全隐退、屏上无任何可见目标，顶边唤出区是唯一唤出通路）；**二者严禁合并为同一常量**，否则外接屏唤出会因判定带过窄而退化成「盲戳一片看不见的极窄区域」；
+- **悬停意图唯一所有者**：悬停的进入与离开判定**只由 `InteractionMonitor` 作出**，判定区域 = 本屏灵动岛胶囊交互矩形（`IslandLayoutEngine.capsuleScreenRect`）∪ 顶边缘唤出区。视图层严禁再自行判定 hover（如 SwiftUI `onHover`）。两个判定源会让各自的可撤销未决定时器互相抵消——视图层刚请求展开，监控层的下一条鼠标事件就把它撤销，表现为「只能点击唤出」。该缺陷属 2.1 单一真实来源被破坏，**是应用层缺陷而非 macOS 机制限制**；
+- **移入意图识别防抖**：悬停响应延迟默认值派生自常量 `FluidTheme.Timing.HOVER_EXPAND_DELAY`，运行时以用户设置 `UserSettings.hoverExpandDelayMs` 为准，光标快速划过顶部不触发展开；
 - **移出离开缓冲**：离开灵动岛后保留宽限缓冲（默认值派生自常量 `FluidTheme.Timing.COLLAPSE_DELAY`，运行时以 `UserSettings.collapseDelayMs` 为准），防止轻微滑出误收起；光标仍在判定区域内时必须撤销该宽限（`cancelPendingCollapse`）；
 - **展开态内容入场次序**：主槽位内容必须被胶囊轮廓裁剪（裁剪形状与底座同取一个 `NotchShape` 轮廓），且入场曲线与胶囊形变**同源并带次序延迟**（常量见 `FluidTheme.Animation.EXPANDED_CONTENT_REVEAL` 与 `FluidTheme.Timing.EXPANDED_CONTENT_REVEAL_DELAY`）。严禁改用比形变更快的曲线（如 `SMOOTH_EASE`），否则内容会在岛体尚未长出时就位并溢出轮廓，呈现为「内容先于灵动岛出现」；
 - **冷启动流体唤醒微延迟**：视口就绪到启动展翅动画的等待时长由常量 `FluidTheme.Timing.WAKEUP_ANIMATION_DELAY` 唯一定义；
-- **50Hz 节流熔断**：`InteractionMonitor` 按节流间隔（常量见 `FluidTheme.Timing.MOUSE_THROTTLE_INTERVAL`）熔断，视口底沿（`IslandLayoutEngine.viewportFrame`）之下不做无谓的距离计算，确保空闲时 0 CPU 占用。熔断阈值**必须**取自几何（岛体恒属吸顶常驻视口），**严禁**改用屏幕高度比例：展开面板高度可远超任何比例带，会把面板下半部误判为「移出」而触发收起，使下半屏控件不可操作。
+- **50Hz 节流熔断**：`InteractionMonitor` 对**移动采样**按节流间隔（常量见 `FluidTheme.Timing.MOUSE_THROTTLE_INTERVAL`）熔断，视口底沿（`IslandLayoutEngine.viewportFrame`）之下不做无谓的距离计算，确保空闲时 0 CPU 占用（点击与键盘事件不受节流约束，见 I6）。熔断阈值**必须**取自几何（岛体恒属吸顶常驻视口），**严禁**改用屏幕高度比例：展开面板高度可远超任何比例带，会把面板下半部误判为「移出」而触发收起，使下半屏控件不可操作。
 
 ### 3.3 内嵌设置面板结构与偏好治理
 - **与插件实况同构接入**：设置面板不享有任何特殊通路，经 `SettingsIslandSurface` 实现 `IslandSurface` 契约接入三个槽位（详见 2.13）；返回按钮等面板自有 chrome 属该面板的槽位内容，不得回流到宿主呈现层；
 - **双层结构与职责边界**：页面层（`Settings/Pages`）只负责组合分组卡片与控件，组件层（`Settings/Components`）统一承载卡片容器、行容器、数值步进与权限状态行的视觉契约；页面层严禁自行重写卡片背景、圆角、行距或文字层级；
 - **视觉度量唯一出处**：内嵌设置面板的一切字号、透明度、圆角与内距一律引用 `FluidTheme.Panel` 具名常量（该命名空间即「岛内面板通用视觉度量」，支持层的空态引导视图与设置面板共用同一出处）；控件取值边界与步进一律引用 `SettingsLimits` 具名常量。页面层与组件层严禁出现**未具名**的数值字面量；确属单文件独用的行为参数（如重置确认的等待时长）可在该文件内声明为文件级私有具名常量，不必强行收口到公共常量命名空间；
-- **偏好 schema 演进纪律（2.4 的唯一边界性例外）**：`UserSettings` 每新增字段，必须同步在逐字段容错解码中登记，使旧版本持久化载荷中缺失的字段回落至各自默认值，确保用户既有偏好不因新增字段而被整体清空。该例外的适用边界**严格限于持久化格式的跨版本差异**——它处理的是「数据版本低于代码版本」这一客观事实，而非某处数据异常；严禁以此为由替运行时数据不可解、几何测量失败或架构缺陷开脱，那些场景 2.4 的 Fail-Fast 依旧完全生效；
+- **偏好 schema 演进纪律（2.4 的唯一边界性例外）**：`UserSettings` 每新增字段，必须同步在逐字段容错解码中登记，使旧版本持久化载荷中缺失的字段回落至各自默认值，确保用户既有偏好不因新增字段而被整体清空。**反向义务同样成立**：每删除一个字段，必须在该处显式登记为「已废弃并忽略」（如 `UserSettings.DeprecatedCodingKeys` 对 `enableHoverToExpand` 的登记），既不留无出处的字段，也不让旧载荷里的多余键造成解码失败——一旦解码失败，整份偏好会被静默清空。该例外的适用边界**严格限于持久化格式的跨版本差异**——它处理的是「数据版本低于代码版本」这一客观事实，而非某处数据异常；严禁以此为由替运行时数据不可解、几何测量失败或架构缺陷开脱，那些场景 2.4 的 Fail-Fast 依旧完全生效；
 - **设置项覆盖常量的派生纪律**：任何由偏好驱动的可调量，其默认值必须派生自既有具名常量（如 `UserSettings.externalHotZoneSpan` 派生自 `NotchGeometry.EXTERNAL_CENTER_HOT_ZONE_SPAN`），严禁将常量本身改写为可变字段；
 - **插件启用状态归属**：插件启用与停用由 `UserSettings.disabledPluginIDs` 单一持久化，`PluginRegistry` 仅据此过滤激活仲裁；全部插件停用时激活插件 Fail-Fast 返回 nil，宿主以空态引导卡片承载，严禁伪造兜底面孔；
-- **重置偏好的视口内闭环**：恢复默认设置须经面板内两段式确认并设超时自动解除，严禁以独立模态窗口承载确认交互（坚守 2.10 单一视口闭环不变量）。
+- **重置偏好的视口内闭环**：恢复默认设置须经面板内两段式确认并设超时自动解除，严禁以独立模态窗口承载确认交互（坚守 2.10 单一视口闭环不变量）；
+- **禁用必须真实生效并标注适用范围**：不适用于当前环境的偏好项，除整行置灰外必须对控件施加真实 `.disabled`——仅置灰外观而控件仍可操作，等于伪造一个不生效的偏好。凡只在特定屏幕形态下生效的项（如外接平直屏顶部热区及其跨度），须在行内以副说明标注适用范围，适用与否一律由本屏 `NotchGeometry.hasPhysicalNotch` 判定，严禁跨屏借用，几何缺失一律按「不适用」处理而非猜测为适用（坚守 2.1 / 2.4）。
 
 ---
 

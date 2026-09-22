@@ -39,6 +39,15 @@ struct SettingsStepper: View {
     let range: ClosedRange<Int>
     let step: Int
     let unit: String
+    let isEnabled: Bool
+    
+    init(value: Binding<Int>, range: ClosedRange<Int>, step: Int, unit: String, isEnabled: Bool = true) {
+        self._value = value
+        self.range = range
+        self.step = step
+        self.unit = unit
+        self.isEnabled = isEnabled
+    }
     
     var body: some View {
         Stepper(value: $value, in: range, step: step) {
@@ -46,19 +55,32 @@ struct SettingsStepper: View {
                 .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, design: .monospaced))
                 .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
         }
+        // 禁用必须真实生效：仅置灰外观而步进器仍可点击，等于伪造一个不生效的偏好
+        .disabled(!isEnabled)
     }
 }
 
 /// 设置面板开关行：统一标签与右侧开关控件
 struct SettingsToggleRow: View {
     let label: String
+    let hint: String?
+    let isEnabled: Bool
     let isOn: Binding<Bool>
     
+    init(label: String, hint: String? = nil, isEnabled: Bool = true, isOn: Binding<Bool>) {
+        self.label = label
+        self.hint = hint
+        self.isEnabled = isEnabled
+        self.isOn = isOn
+    }
+    
     var body: some View {
-        SettingsRow(label) {
+        SettingsRow(label, hint: hint, isEnabled: isEnabled) {
             Toggle("", isOn: isOn)
                 .toggleStyle(.switch)
                 .labelsHidden()
+                // 禁用必须真实生效：仅置灰外观而开关仍可拨动，等于伪造一个不生效的偏好
+                .disabled(!isEnabled)
         }
     }
 }

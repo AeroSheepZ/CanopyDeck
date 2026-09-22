@@ -30,20 +30,30 @@ struct SettingsCard<Content: View>: View {
 /// 设置面板单行控件容器：左侧标签 + 右侧控件槽，支持整行禁用置灰
 struct SettingsRow<Control: View>: View {
     let label: String
+    let hint: String?
     let isEnabled: Bool
     let control: Control
     
-    init(_ label: String, isEnabled: Bool = true, @ViewBuilder control: () -> Control) {
+    init(_ label: String, hint: String? = nil, isEnabled: Bool = true, @ViewBuilder control: () -> Control) {
         self.label = label
+        self.hint = hint
         self.isEnabled = isEnabled
         self.control = control()
     }
     
     var body: some View {
         HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
-            Text(label)
-                .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
-                .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+            VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                Text(label)
+                    .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
+                    .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+                
+                if let hint {
+                    Text(hint)
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                        .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_DISABLED_OPACITY))
+                }
+            }
             Spacer(minLength: FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
             control
         }

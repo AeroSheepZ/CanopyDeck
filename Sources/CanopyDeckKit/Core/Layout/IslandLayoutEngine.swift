@@ -70,13 +70,15 @@ enum IslandLayoutEngine {
         for geometry: NotchGeometry,
         state: IslandState,
         expandedSize: CGSize,
-        isAwakened: Bool = true
+        isAwakened: Bool = true,
+        showsWingContent: Bool
     ) -> CGRect {
         let layout = layout(
             geometry: geometry,
             state: state,
             expandedSize: expandedSize,
-            isAwakened: isAwakened
+            isAwakened: isAwakened,
+            showsWingContent: showsWingContent
         )
         let viewportFrame = viewportFrame(for: geometry)
         let localRect = layout.interactiveRect(inViewportSize: viewportFrame.size)
@@ -86,27 +88,42 @@ enum IslandLayoutEngine {
     
     /// 计算当前灵动岛布局
     /// - Parameters:
-    ///   - geometry: 本屏硬件几何测绘（紧凑宽唯一来源为 NotchGeometry.compactIslandWidth）
+    ///   - geometry: 本屏硬件几何测绘（耳翼延伸态紧凑宽唯一来源为 `NotchGeometry.compactIslandWidth`，耳翼收拢态为 `physicalNotchRect.width`）
     ///   - state: 本屏交互状态机当前状态
     ///   - expandedSize: 当前激活插件声明的展开态期望尺寸
     ///   - isAwakened: 是否已完成冷启动流体唤醒（未唤醒时物理刘海屏胶囊隐匿于刘海硬件死区之内）
+    ///   - showsWingContent: 紧凑态是否延伸耳翼承载插件内容（唯一来源：`UserSettings.showWingContent`）。
+    ///     故意**不给默认值**：这是偏好驱动几何的入参，任何调用点都必须显式表态，
+    ///     否则「偏好忘记下达、耳翼静默常驻」这类缺陷会重新出现
+    ///   - showsWingContent: 紧凑态是否延伸耳翼承载插件内容（唯一来源：`UserSettings.showWingContent`）。
+    ///     故意**不给默认值**：这是偏好驱动几何的入参，任何调用点都必须显式表态，
+    ///     否则「偏好忘记下达、耳翼静默常驻」这类缺陷会重新出现
     static func layout(
         geometry: NotchGeometry,
         state: IslandState,
         expandedSize: CGSize,
-        isAwakened: Bool = true
+        isAwakened: Bool = true,
+        showsWingContent: Bool
     ) -> IslandLayout {
         let isExpanded = state.isExpanded
         
         let compactWidth: CGFloat
+        let compactHeight: CGFloat
         if geometry.hasPhysicalNotch {
-            compactWidth = isAwakened ? geometry.compactIslandWidth : geometry.physicalNotchRect.width
+            // 耳翼是紧凑态插件内容的**唯一**落点：无内容可承载时耳翼没有任何存在理由，
+            // 胶囊必须收拢至物理刘海宽度——与冷启动隐匿态（AGENTS.md 2.11）收敛到同一几何目标。
+            // 因此两种情形共用一条判定，严禁拆成两处各自书写。
+            compactWidth = (isAwakened && showsWingContent)
+                ? geometry.compactIslandWidth
+                : geometry.physicalNotchRect.width
+            compactHeight = geometry.statusBarHeight
         } else {
             compactWidth = geometry.compactIslandWidth
+            compactHeight = geometry.statusBarHeight
         }
         
         let capsuleWidth = isExpanded ? expandedSize.width : compactWidth
-        let capsuleHeight = isExpanded ? expandedSize.height : geometry.statusBarHeight
+        let capsuleHeight = isExpanded ? expandedSize.height : compactHeight
         let cornerRadius = isExpanded
             ? FluidTheme.CornerRadius.EXTENDED_BOTTOM
             : FluidTheme.CornerRadius.COMPACT_BOTTOM
@@ -210,7 +227,29 @@ enum IslandLayoutEngine {
             let hardwareNotchBounds = CGRect.zero
             
             if isExpanded {
-                let topInset = FluidTheme.Dimension.FLAT_CONTENT_TOP_PADDING
+                // 平直屏顶部条带：虽然没有硬件刘海需要避让，但左右耳翼槽**必须存在**——
+                // 它是返回按钮、插件面孔与面板切换入口（设置齿轮）的唯一落点。
+                // 归零会让外接屏展开态彻底失去设置入口，属不可接受的不可达缺陷。
+                let headerHeight = FluidTheme.Dimension.FLAT_HEADER_HEIGHT
+                let contentPadding = FluidTheme.Dimension.WING_CONTENT_PADDING
+                let halfWidth = capsuleWidth / 2.0
+                let wingWidth = max(0, halfWidth - contentPadding * 2.0)
+                
+                let leadingWingBounds = CGRect(
+                    x: contentPadding,
+                    y: 0,
+                    width: wingWidth,
+                    height: headerHeight
+                )
+                // 右耳翼与左耳翼严格镜像：两槽等宽，且到胶囊两侧可见边缘留白同值
+                let trailingWingBounds = CGRect(
+                    x: halfWidth + contentPadding,
+                    y: 0,
+                    width: wingWidth,
+                    height: headerHeight
+                )
+                
+                let topInset = headerHeight + FluidTheme.Dimension.NOTCH_CONTENT_SPACING
                 let horizontalPadding = FluidTheme.Dimension.EXPANDED_HORIZONTAL_PADDING
                 let bottomPadding = FluidTheme.Dimension.EXPANDED_BOTTOM_PADDING
                 let availableWidth = max(0, capsuleWidth - (horizontalPadding * 2.0))
@@ -226,8 +265,8 @@ enum IslandLayoutEngine {
                 return IslandSpatialLayout(
                     capsuleSize: capsuleSize,
                     hardwareNotchBounds: hardwareNotchBounds,
-                    leadingWingBounds: .zero,
-                    trailingWingBounds: .zero,
+                    leadingWingBounds: leadingWingBounds,
+                    trailingWingBounds: trailingWingBounds,
                     subNotchContentBounds: subNotchContentBounds,
                     hasPhysicalNotch: false,
                     isExpanded: true

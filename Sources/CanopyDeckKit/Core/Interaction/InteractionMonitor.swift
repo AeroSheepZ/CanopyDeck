@@ -2,20 +2,28 @@ import Foundation
 import AppKit
 import CoreGraphics
 
-/// 交互与光标监控器：负责顶边缘碰顶唤醒、悬停感知、防抖以及屏幕下半部 0 CPU 节流熔断
+/// 交互与光标监控器：负责顶边缘唤出、悬停感知、点击/键盘收起、防抖以及屏幕下半部 0 CPU 节流熔断
 ///
-/// **悬停意图的唯一所有者**。判定区域 = 本屏灵动岛胶囊交互矩形 ∪ 顶边缘唤醒热区，几何一律取自
+/// **悬停意图的唯一所有者**。判定区域 = 本屏灵动岛胶囊交互矩形 ∪ 顶边缘唤出区，几何一律取自
 /// `IslandLayoutEngine`。视图层严禁再自行判定 hover——两个判定源各自撤销对方的未决定时器，
 /// 会让悬停展开被下一条鼠标事件立刻作废，表现为「只有点击能唤出」。
+///
+/// 点击与键盘收起**不属于悬停语义**：它们只向状态机投递离散事件（`expandByTap` / `collapseExplicitly`），
+/// 绝不调用 `cancelPendingExpand` / `cancelPendingCollapse` 干预悬停定时器（见 AGENTS.md 3.2 I6）。
 @MainActor
 public final class InteractionMonitor {
     public static let shared = InteractionMonitor()
+    
+    /// Esc 键虚拟键码（`NSEvent.keyCode` 对 Esc 恒为 53）
+    private static let ESCAPE_KEY_CODE: UInt16 = 53
     
     private var globalMonitor: Any?
     private var localMonitor: Any?
     private var isRunning = false
     
     private var lastCheckTime: TimeInterval = 0
+    /// 上一次光标所在屏：跨屏离开补发（I5）的唯一判据
+    private var lastScreenDisplayID: CGDirectDisplayID?
     
     private let settingsStore: SettingsStore
     
@@ -28,16 +36,16 @@ public final class InteractionMonitor {
     
     /// 启动监听（幂等可重入：辅助功能权限补齐后再次调用自动升级全局监听）
     public func start() {
-        // 辅助功能权限是全局鼠标监听的前置条件：未授权时系统静默丢弃全局事件，
+        // 辅助功能权限是全局鼠标/键盘监听的前置条件：未授权时系统静默丢弃全局事件，
         // 若照常注册将造成「看似在跑实则瘫痪」的隐性失效，因此显式分路处理
         if PermissionManager.checkAccessibility() {
             if globalMonitor == nil {
                 globalMonitor = NSEvent.addGlobalMonitorForEvents(
-                    matching: [.mouseMoved, .leftMouseDown, .rightMouseDown]
+                    matching: [.mouseMoved, .leftMouseDown, .rightMouseDown, .keyDown]
                 ) { [weak self] event in
                     // 事件监视器由主线程 RunLoop 派发，零开销断言隔离域
                     MainActor.assumeIsolated {
-                        self?.handleMouseEvent(event)
+                        self?.handleEvent(event)
                     }
                 }
             }
@@ -48,11 +56,12 @@ public final class InteractionMonitor {
         // 本地事件监听（不依赖辅助功能权限，应用前台时即可工作）
         if localMonitor == nil {
             localMonitor = NSEvent.addLocalMonitorForEvents(
-                matching: [.mouseMoved, .leftMouseDown, .rightMouseDown]
+                matching: [.mouseMoved, .leftMouseDown, .rightMouseDown, .keyDown]
             ) { [weak self] event in
                 MainActor.assumeIsolated {
-                    self?.handleMouseEvent(event)
+                    self?.handleEvent(event)
                 }
+                // 一律原样放行：本监控器只观察，绝不吞掉任何事件
                 return event
             }
         }
@@ -74,26 +83,54 @@ public final class InteractionMonitor {
         }
     }
     
-    private func handleMouseEvent(_ event: NSEvent) {
-        let now = ProcessInfo.processInfo.systemUptime
-        guard now - lastCheckTime >= FluidTheme.Timing.MOUSE_THROTTLE_INTERVAL else { return }
-        lastCheckTime = now
-        
+    /// 光标当前所在屏（落在任何屏幕之外时返回 nil，不猜测、不回退，见 AGENTS.md 2.4）
+    private var pointerDisplayID: CGDirectDisplayID? {
         let mouseLocation = NSEvent.mouseLocation
-        
-        // 查找光标当前所处的屏幕
-        guard let screen = NSScreen.screens.first(where: { NSPointInRect(mouseLocation, $0.frame) }) else {
+        return NSScreen.screens.first(where: { NSPointInRect(mouseLocation, $0.frame) })?.displayID
+    }
+    
+    private func handleEvent(_ event: NSEvent) {
+        // 键盘与点击是离散显式事件，必须即时处理；仅移动采样按节流间隔去抖。
+        // 严禁把点击并入移动节流：被节流吞掉的点击直接表现为「点了没反应」。
+        switch event.type {
+        case .keyDown:
+            handleKeyDown(event)
             return
+        case .mouseMoved:
+            let now = ProcessInfo.processInfo.systemUptime
+            guard now - lastCheckTime >= FluidTheme.Timing.MOUSE_THROTTLE_INTERVAL else { return }
+            lastCheckTime = now
+        default:
+            break
         }
         
-        let displayID = screen.displayID
+        let mouseLocation = NSEvent.mouseLocation
+        let displayID = NSScreen.screens.first(where: { NSPointInRect(mouseLocation, $0.frame) })?.displayID
         
-        guard let machine = IslandWindowCoordinator.shared.stateMachine(for: displayID),
+        // 跨屏离开必须补发（I5）：光标从 A 屏跳到 B 屏时 A 屏 machine 收不到任何事件，
+        // 岛体会永久停在展开态；落到无屏区域同样按「离开了原屏」处理。
+        // 这与「按屏独立」（2.1）不冲突——缺的从来只是「离开某屏」这一事件的补发。
+        dispatchCrossScreenLeave(to: displayID)
+        
+        guard let displayID,
+              let machine = IslandWindowCoordinator.shared.stateMachine(for: displayID),
               let geom = ScreenManager.shared.geometry(for: displayID) else {
             return
         }
         
         let preferences = settingsStore.settings
+        
+        // 点击分流**必须早于熔断短路**：岛外点击收起在屏幕任意位置都成立，
+        // 若先经熔断，屏幕下半部的点击会被丢弃，收起通路随即残缺。
+        if event.type == .leftMouseDown || event.type == .rightMouseDown {
+            handleClick(
+                at: mouseLocation,
+                machine: machine,
+                geometry: geom,
+                preferences: preferences
+            )
+            return
+        }
         
         // 屏幕下半部快速熔断（节约 CPU）：岛体恒属吸顶常驻视口，光标落在视口底沿之下时，
         // 本屏岛体任何形态（含全高展开面板）都不可能覆盖光标，故可安全短路为离开。
@@ -105,32 +142,96 @@ public final class InteractionMonitor {
             return
         }
         
-        let isHovering = isCursorInsideIsland(mouseLocation, geometry: geom, machine: machine)
-                                    || geom.isPointInTopHotZone(
-                                        mouseLocation,
-                                        enableExternalHotZone: preferences.enableExternalHotZone,
-                                        externalHotZoneSpan: preferences.externalHotZoneSpan
-                                    )
+        updateHover(
+            at: mouseLocation,
+            machine: machine,
+            geometry: geom,
+            preferences: preferences
+        )
+    }
+    
+    /// 光标落屏变化时向原屏补发一次离开（I5）
+    private func dispatchCrossScreenLeave(to displayID: CGDirectDisplayID?) {
+        defer { lastScreenDisplayID = displayID }
+        guard let previous = lastScreenDisplayID, previous != displayID else { return }
+        guard let machine = IslandWindowCoordinator.shared.stateMachine(for: previous) else { return }
+        machine.handleMouseLeave()
+    }
+    
+    /// 悬停语义的唯一判定点：移动事件只走这里
+    private func updateHover(
+        at location: CGPoint,
+        machine: IslandStateMachine,
+        geometry: NotchGeometry,
+        preferences: UserSettings
+    ) {
+        let isInside = isCursorInsideIsland(
+            location,
+            geometry: geometry,
+            machine: machine,
+            showsWingContent: preferences.showWingContent
+        )
+        let isInSummonZone = geometry.isPointInTopHotZone(
+            location,
+            enableExternalHotZone: preferences.enableExternalHotZone,
+            externalHotZoneSpan: preferences.externalHotZoneSpan
+        )
+        let isHovering = isInside || isInSummonZone
         
         if isHovering {
-            if preferences.enableHoverToExpand {
-                machine.handleMouseEnter()
-            } else {
-                // 悬停自动展开已关闭：仅抑制展开，光标仍在岛内时依旧不得收起
-                machine.cancelPendingExpand()
-                machine.cancelPendingCollapse()
-            }
+            machine.handleMouseEnter()
         } else {
             // 移出即交给离开宽限定时器：紧凑态下等价于撤销未决展开，展开态下等价于启动收起宽限
             machine.handleMouseLeave()
         }
     }
     
+    /// 点击语义：只处理「岛外点击收起」这一半，岛体内点击由视图手势承担（I2 / I6）
+    private func handleClick(
+        at location: CGPoint,
+        machine: IslandStateMachine,
+        geometry: NotchGeometry,
+        preferences: UserSettings
+    ) {
+        // 点击岛外收起只在**展开态**生效（D7）：紧凑态下一律直接返回，不产生任何额外开销
+        guard machine.currentState.isExpanded else { return }
+        guard preferences.enableClickOutsideToCollapse else { return }
+        // 岛体内点击交由命中测试后的视图手势分流（点控件 / 点空白区收起），此处只认领岛外
+        guard !isCursorInsideIsland(
+            location,
+            geometry: geometry,
+            machine: machine,
+            showsWingContent: preferences.showWingContent
+        ) else {
+            return
+        }
+        // 只收起、不吞事件：本监控器为观察型全局监听，点击照常下达给底层应用
+        machine.collapseExplicitly()
+    }
+    
+    /// 键盘语义：Esc 收起展开态（D4）
+    private func handleKeyDown(_ event: NSEvent) {
+        guard event.keyCode == Self.ESCAPE_KEY_CODE else { return }
+        guard settingsStore.settings.enableEscapeToCollapse else { return }
+        // Esc 属离散全局操作，锚定「光标当前所在屏」，与点击岛外收起同锚点；
+        // 拿不到落屏（几何缺失/光标在屏外）一律不动，严禁猜测为某一屏（2.4）
+        guard let displayID = pointerDisplayID,
+              let machine = IslandWindowCoordinator.shared.stateMachine(for: displayID),
+              machine.currentState.isExpanded else {
+            return
+        }
+        machine.collapseExplicitly()
+    }
+    
     /// 光标是否落在本屏灵动岛胶囊的有效交互矩形内（全局 Cocoa 坐标，与 Hit-Test 同源同算）
+    ///
+    /// 耳翼收拢偏好必须与 Hit-Test 层取同一来源：任一处不同源，悬浮判定会落在
+    /// 早已不存在的区域上，表现为「肉眼看不见岛体却仍能被唤起」或反之。
     private func isCursorInsideIsland(
         _ mouseLocation: CGPoint,
         geometry: NotchGeometry,
-        machine: IslandStateMachine
+        machine: IslandStateMachine,
+        showsWingContent: Bool
     ) -> Bool {
         guard let surface = IslandSurfaceResolver.shared.surface(for: machine.activeSurfaceID) else {
             return false
@@ -139,7 +240,8 @@ public final class InteractionMonitor {
             for: geometry,
             state: machine.currentState,
             expandedSize: surface.preferredExpandedSize,
-            isAwakened: machine.isAwakened
+            isAwakened: machine.isAwakened,
+            showsWingContent: showsWingContent
         )
         guard !islandRect.isEmpty else { return false }
         return islandRect.contains(mouseLocation)

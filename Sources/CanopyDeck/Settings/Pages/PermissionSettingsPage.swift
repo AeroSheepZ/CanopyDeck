@@ -23,21 +23,20 @@ struct PermissionSettingsPage: View {
     // MARK: - 系统权限
     
     private var permissionsCard: some View {
-        SettingsCard("系统权限") {
-            PermissionStatusRow(
-                type: .accessibility,
-                isGranted: permissionManager.isAccessibilityGranted
-            ) {
-                permissionManager.requestAccessibility()
-            }
-            
-            SettingsRowDivider()
-            
-            PermissionStatusRow(
-                type: .screenCapture,
-                isGranted: permissionManager.isScreenCaptureGranted
-            ) {
-                permissionManager.requestScreenCapture()
+        // 只呈现当前版本真正消费的权限：无消费点的权限不得索取授权，也不占用面板篇幅
+        let presentedTypes = PermissionType.presentedInSettings
+        
+        return SettingsCard("系统权限") {
+            ForEach(Array(presentedTypes.enumerated()), id: \.element.id) { index, type in
+                if index > 0 {
+                    SettingsRowDivider()
+                }
+                PermissionStatusRow(
+                    type: type,
+                    isGranted: permissionManager.isGranted(type)
+                ) {
+                    permissionManager.request(type)
+                }
             }
         }
     }

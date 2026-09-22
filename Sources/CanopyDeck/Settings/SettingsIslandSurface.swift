@@ -54,7 +54,7 @@ final class SettingsIslandSurface: IslandSwitchableSurface {
     
     func expandedMainView(context: IslandSurfaceContext) -> AnyView {
         return AnyView(
-            SettingsPanelView()
+            SettingsPanelView(displayID: context.displayID)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         )
     }

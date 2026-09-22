@@ -60,6 +60,7 @@ struct IslandHostView: View {
     private func makeContext() -> IslandSurfaceContext {
         let machine = stateMachine
         return IslandSurfaceContext(
+            displayID: displayID,
             showSurface: { id in machine.showSurface(id) },
             switchableSurfaces: surfaceResolver.switchableSurfaces(excluding: machine.activeSurfaceID)
         )
@@ -75,7 +76,8 @@ struct IslandHostView: View {
             geometry: geometry,
             state: stateMachine.currentState,
             expandedSize: surface.preferredExpandedSize,
-            isAwakened: stateMachine.isAwakened
+            isAwakened: stateMachine.isAwakened,
+            showsWingContent: settingsStore.settings.showWingContent
         )
         let spatial = layout.spatial
         let wingVisible = stateMachine.isAwakened || isExpanded
@@ -143,9 +145,14 @@ struct IslandHostView: View {
             .frame(width: layout.capsuleWidth, height: layout.capsuleHeight)
             .opacity(layout.opacity)
             .contentShape(Rectangle())
+            // 点击是与悬停对称的完整通路（AGENTS.md 3.2 I2）：紧凑态点击=立即展开，展开态点击岛体=
+            // 显式收起（面板内控件自身的点击先于本手势被其消费，故只有空白区会走到这里）。
+            // 点击**不设驻留**、**不干预悬停定时器**——两个判定源互相撤销对方的未决定时器是 3.2 明文禁止的坑。
             .onTapGesture {
-                if !isExpanded {
-                    stateMachine.toggle()
+                if isExpanded {
+                    stateMachine.collapseExplicitly()
+                } else {
+                    stateMachine.expandByTap()
                 }
             }
         }

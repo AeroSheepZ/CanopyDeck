@@ -51,7 +51,8 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
             geometry: geom,
             state: machine.currentState,
             expandedSize: surface.preferredExpandedSize,
-            isAwakened: machine.isAwakened
+            isAwakened: machine.isAwakened,
+            showsWingContent: SettingsStore.shared.settings.showWingContent
         )
         // 平直外接屏未展开常态严格归零，100% 物理穿透
         return layout.interactiveRect(inViewportSize: self.bounds.size)
