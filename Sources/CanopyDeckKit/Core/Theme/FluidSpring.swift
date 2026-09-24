@@ -207,6 +207,14 @@ public enum FluidTheme {
         public static let FACE_CARD_CORNER_RADIUS: CGFloat = 8.0
         /// 默认插件面孔展开态卡片内边距
         public static let FACE_CARD_PADDING: CGFloat = 8.0
+        /// 紧凑态耳翼槽位最大允许容纳的指示器数量（放不下即截断）
+        public static let INDICATOR_MAX_VISIBLE_COUNT: Int = 2
+        /// 紧凑态指示器默认正方图标尺寸
+        public static let INDICATOR_ICON_SIZE: CGFloat = 22.0
+        /// 品牌 Logo 默认尺寸
+        public static let BRAND_LOGO_DEFAULT_SIZE: CGFloat = 24.0
+        /// 品牌 Logo 默认圆角半径
+        public static let BRAND_LOGO_DEFAULT_CORNER_RADIUS: CGFloat = 6.0
     }
 
     /// 原生 Apple 级物理弹簧阻尼曲线
@@ -243,6 +251,8 @@ public enum FluidTheme {
         public static let COLLAPSE_FADE_DURATION: TimeInterval = 0.20
         /// 收起侧透明度淡出启动延迟：先保持不透明让形状弹簧收缩主导视觉，再进入淡出段
         public static let COLLAPSE_FADE_DELAY: TimeInterval = 0.12
+        /// 插件 engaged 实况状态变更去抖窗口（秒，防止焦点瞬间切换横跳）
+        public static let ENGAGED_DEBOUNCE_INTERVAL: TimeInterval = 0.05
     }
     
     /// 岛内面板通用视觉度量
@@ -251,6 +261,8 @@ public enum FluidTheme {
     /// 严禁在任一消费方出现未具名的数值字面量，亦严禁另立平行命名空间复制同一数值。
     public enum Panel {
         // MARK: - 容器度量
+        /// 声明式内容树最大递归渲染深度（防御深层嵌套调用栈溢出）
+        public static let CONTENT_TREE_MAX_DEPTH: Int = 10
         /// 分组卡片底部圆角半径
         public static let CARD_CORNER_RADIUS: CGFloat = 8.0
         /// 分组卡片内容内边距
@@ -283,6 +295,14 @@ public enum FluidTheme {
         public static let PLACEHOLDER_ICON_FONT_SIZE: CGFloat = 22.0
         /// 空态引导卡片图标与其下方文案之间的竖向间距
         public static let PLACEHOLDER_ICON_TEXT_SPACING: CGFloat = 8.0
+        /// 输入框水平内边距
+        public static let INPUT_HORIZONTAL_PADDING: CGFloat = 8.0
+        /// 输入框垂直内边距
+        public static let INPUT_VERTICAL_PADDING: CGFloat = 4.0
+        /// 输入框圆角半径
+        public static let INPUT_CORNER_RADIUS: CGFloat = 4.0
+        /// 输入框默认宽度
+        public static let INPUT_FIELD_WIDTH: CGFloat = 140.0
         
         // MARK: - 透明度度量
         /// 分组卡片底色白色不透明度

@@ -164,18 +164,28 @@ public final class IslandStateMachine {
         }
     }
     
-    /// 展开并直达指定插槽填充者
-    public func showSurface(_ id: IslandSurfaceID) {
-        collapseWorkItem?.cancel()
-        collapseWorkItem = nil
-        expandWorkItem?.cancel()
-        expandWorkItem = nil
-        // 程序化直达属显式操作：抑制态不得阻挡，一并清除
-        isHoverSuppressed = false
+    private func applyExtendedSurface(_ id: IslandSurfaceID, clearSuppression: Bool) {
+        cancelPendingExpand()
+        cancelPendingCollapse()
+        if clearSuppression {
+            // 程序化直达属显式操作：抑制态不得阻挡，一并清除
+            isHoverSuppressed = false
+        }
         activeSurfaceID = id
         currentState = .extended
         // 系统入口直达面板属程序化唤出，必须驻留
         isPinned = true
+    }
+    
+    /// 展开并直达指定插槽填充者
+    public func showSurface(_ id: IslandSurfaceID) {
+        applyExtendedSurface(id, clearSuppression: true)
+    }
+    
+    /// 插件请求专用展开路径（C2 决策）：
+    /// 设驻留并展开到目标面板，但严禁触碰 `isHoverSuppressed`，不对抗用户刚显式收起的意图
+    public func showSurfaceFromPlugin(_ id: IslandSurfaceID) {
+        applyExtendedSurface(id, clearSuppression: false)
     }
     
     /// 立即收起（不置抑制态：程序化/工具性收起，如显示器拔出与测试夹具）

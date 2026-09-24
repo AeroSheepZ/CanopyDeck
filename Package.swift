@@ -14,13 +14,22 @@ let package = Package(
         .library(
             name: "CanopyDeckKit",
             targets: ["CanopyDeckKit"]
+        ),
+        .library(
+            name: "CanopyPluginSPI",
+            targets: ["CanopyPluginSPI"]
         )
     ],
     dependencies: [],
     targets: [
         .target(
-            name: "CanopyDeckKit",
+            name: "CanopyPluginSPI",
             dependencies: [],
+            path: "Sources/CanopyPluginSPI"
+        ),
+        .target(
+            name: "CanopyDeckKit",
+            dependencies: ["CanopyPluginSPI"],
             path: "Sources/CanopyDeckKit",
             resources: [.process("Resources")]
         ),
@@ -32,7 +41,7 @@ let package = Package(
         ),
         .testTarget(
             name: "CanopyDeckTests",
-            dependencies: ["CanopyDeckKit"],
+            dependencies: ["CanopyDeckKit", "CanopyPluginSPI"],
             path: "Tests/CanopyDeckTests"
         )
     ],

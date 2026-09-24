@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import CanopyPluginSPI
 @testable import CanopyDeckKit
 
 @Suite("SettingsStore 偏好仓储测试")
@@ -214,4 +215,72 @@ struct SettingsStoreTests {
         #expect(store.settings == expected)
         #expect(store.settings.disabledPluginIDs.isEmpty)
     }
+    
+    // MARK: - 插件偏好持久化与 Keychain 隔离测试 (docs 6.2 / 6.4)
+    
+    @Test("验证插件偏好设置持久化与多字段重载")
+    @MainActor
+    func testPluginPreferencesPersistence() {
+        let defaults = makeIsolatedDefaults()
+        let store = SettingsStore(userDefaults: defaults)
+        let pluginID = "com.canopydeck.test.plugin"
+        
+        store.setPluginPreference(value: .bool(true), forPluginID: pluginID, fieldID: "autoRefresh")
+        store.setPluginPreference(value: .number(42.0), forPluginID: pluginID, fieldID: "interval")
+        store.setPluginPreference(value: .text("hello"), forPluginID: pluginID, fieldID: "greeting")
+        store.setPluginPreference(value: .selection("dark"), forPluginID: pluginID, fieldID: "theme")
+        
+        let prefs = store.pluginPreferences(for: pluginID)
+        #expect(prefs["autoRefresh"] == .bool(true))
+        #expect(prefs["interval"] == .number(42.0))
+        #expect(prefs["greeting"] == .text("hello"))
+        #expect(prefs["theme"] == .selection("dark"))
+        
+        // 验证持久化重载
+        let reloadedStore = SettingsStore(userDefaults: defaults)
+        let reloadedPrefs = reloadedStore.pluginPreferences(for: pluginID)
+        #expect(reloadedPrefs["autoRefresh"] == .bool(true))
+        #expect(reloadedPrefs["interval"] == .number(42.0))
+        #expect(reloadedPrefs["greeting"] == .text("hello"))
+        #expect(reloadedPrefs["theme"] == .selection("dark"))
+    }
+    
+    @Test("验证敏感凭据经 Keychain 隔离存取且不将明文落盘至 UserDefaults")
+    @MainActor
+    func testPluginSecurePreferenceKeychainIsolation() throws {
+        let defaults = makeIsolatedDefaults()
+        let store = SettingsStore(userDefaults: defaults)
+        let pluginID = "com.canopydeck.test.secure.\(UUID().uuidString)"
+        let fieldID = "apiKey"
+        let secretToken = "super-secret-token-xyz-123"
+        
+        defer {
+            store.removeSecureValue(forPluginID: pluginID, fieldID: fieldID)
+        }
+        
+        store.setPluginPreference(value: .secure(secretToken), forPluginID: pluginID, fieldID: fieldID)
+        
+        // 1. UserDefaults 持久化载荷中严禁出现明文
+        let savedData = defaults.data(forKey: SettingsStore.SETTINGS_KEY)
+        let savedString = String(data: try #require(savedData), encoding: .utf8) ?? ""
+        #expect(!savedString.contains(secretToken), "敏感凭据绝对禁止明文落盘 UserDefaults")
+        
+        // 2. 通过 pluginPreferences 能够经 Keychain 正确解析明文凭据
+        let prefs = store.pluginPreferences(for: pluginID)
+        #expect(prefs[fieldID] == .secure(secretToken))
+        
+        // 3. 删除凭据后返回空或不再命中
+        store.removeSecureValue(forPluginID: pluginID, fieldID: fieldID)
+        let prefsAfterDelete = store.pluginPreferences(for: pluginID)
+        #expect(prefsAfterDelete[fieldID] == .secure(""))
+    }
+    
+    @Test("验证旧版本历史载荷解码时 pluginPreferences 回落为空字典（演进向前兼容）")
+    @MainActor
+    func testLegacyPayloadWithoutPluginPreferencesDecodes() throws {
+        let payload = try #require(legacyPayloadJSON.data(using: .utf8))
+        let decoded = try JSONDecoder().decode(UserSettings.self, from: payload)
+        #expect(decoded.pluginPreferences.isEmpty)
+    }
 }
+

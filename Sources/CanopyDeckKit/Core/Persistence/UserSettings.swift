@@ -1,22 +1,25 @@
 import Foundation
+import CoreGraphics
+import CanopyPluginSPI
 
-/// CanopyDeck 核心用户偏好设置模型
+/// 用户偏好设置模型（集中持久化唯一事实源）
+///
+/// 遵循单一真实来源（SSOT）铁律：
+/// 1. 所有字段均有具名常量或明确初值作为唯一默认值，严禁散落声明；
+/// 2. 外接平直屏参数（如受限唤出区水平跨度）单一来源自 `NotchGeometry`，不断链、不内联魔数；
+/// 3. 新增可配置项必须在此集中声明，并在 `SettingsLimits` 中配套界限约束。
 public struct UserSettings: Codable, Sendable, Equatable {
-    /// 鼠标移入热区防抖展开延迟（毫秒）
+    /// 碰顶悬停展开延迟（毫秒）
     public var hoverExpandDelayMs: Int
-    /// 鼠标离开灵动岛收起宽限缓冲（毫秒）
+    /// 光标离开收起延迟（毫秒）
     public var collapseDelayMs: Int
-    /// 是否在登录时启动
+    /// 登录时自动启动
     public var launchAtLogin: Bool
-    /// 外接平直屏是否启用顶部唤出区
-    ///
-    /// 平直屏唤出区的唯一开关。剪切掉「碰顶自动展开」总开关后，本项即该屏**全部**唤出通路的总闸：
-    /// 开启时把鼠标移到该屏顶部中央即可唤出（见 AGENTS.md 3.2 I1），关闭时该屏不响应顶部唤出。
-    /// 严禁再拆出一个「只关悬停不关区域」的独立开关——那正是「区域开着却毫无反应」的砖化组合。
+    /// 外接平直屏是否启用中央受限唤出区
     public var enableExternalHotZone: Bool
-    /// 展开态是否允许点击岛体外任意位置收起（D3；只收起、不吞事件，点击照常下达给底层应用）
+    /// 是否允许点击外部区域收起展开态灵动岛
     public var enableClickOutsideToCollapse: Bool
-    /// 展开态是否允许按 Esc 收起（D4）
+    /// 是否允许按下 Escape 键收起展开态灵动岛
     public var enableEscapeToCollapse: Bool
     /// 外接平直屏中央受限唤出区的水平跨度（默认值派生自 NotchGeometry 常量，单一来源不断链）
     public var externalHotZoneSpan: CGFloat
@@ -29,11 +32,13 @@ public struct UserSettings: Codable, Sendable, Equatable {
     /// 紧凑态是否在左右耳翼展示插件内容
     ///
     /// 耳翼是紧凑态插件内容的**唯一**落点：关闭后耳翼没有任何存在理由，紧凑胶囊须整体收拢至物理刘海宽度
-    /// （与物理刘海全等宽，而非仅隐藏内容、把空耳翼留在屏上）。几何后果统一由 `IslandLayoutEngine.layout`
-    /// 的 `showsWingContent` 入参裁决，本字段只是其唯一来源。
+    /// （与「未完成冷启动唤醒」共用同一几何目标，由 `IslandLayoutEngine.layout` 唯一定夺，见 AGENTS.md 3.1）。
+    /// 关闭后不影响展开态在耳翼展示面孔/chrome，也不影响灵动岛悬停展开等常规交互。
     public var showWingContent: Bool
     /// 已被用户停用的插件 ID 集合（参与插件激活仲裁过滤）
     public var disabledPluginIDs: Set<String>
+    /// 插件私有偏好设置（以插件 ID 为一级键的二级命名空间，对齐 docs 6.2）
+    public var pluginPreferences: [String: PluginPreferenceValues]
     
     public init(
         hoverExpandDelayMs: Int = Int(FluidTheme.Timing.HOVER_EXPAND_DELAY * 1000),
@@ -45,7 +50,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
         externalHotZoneSpan: CGFloat = NotchGeometry.EXTERNAL_CENTER_HOT_ZONE_SPAN,
         externalHotZoneDepth: CGFloat = NotchGeometry.ESTIMATED_PHYSICAL_NOTCH_HEIGHT,
         showWingContent: Bool = true,
-        disabledPluginIDs: Set<String> = []
+        disabledPluginIDs: Set<String> = [],
+        pluginPreferences: [String: PluginPreferenceValues] = [:]
     ) {
         self.hoverExpandDelayMs = hoverExpandDelayMs
         self.collapseDelayMs = collapseDelayMs
@@ -57,6 +63,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.externalHotZoneDepth = externalHotZoneDepth
         self.showWingContent = showWingContent
         self.disabledPluginIDs = disabledPluginIDs
+        self.pluginPreferences = pluginPreferences
     }
     
     private enum CodingKeys: String, CodingKey {
@@ -70,6 +77,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         case externalHotZoneDepth
         case showWingContent
         case disabledPluginIDs
+        case pluginPreferences
     }
     
     /// 已废弃字段登记：仅供历史持久化载荷识别，解码时显式读取并丢弃，不参与任何运行时语义
@@ -103,6 +111,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.externalHotZoneDepth = try container.decodeIfPresent(CGFloat.self, forKey: .externalHotZoneDepth) ?? defaults.externalHotZoneDepth
         self.showWingContent = try container.decodeIfPresent(Bool.self, forKey: .showWingContent) ?? defaults.showWingContent
         self.disabledPluginIDs = try container.decodeIfPresent(Set<String>.self, forKey: .disabledPluginIDs) ?? defaults.disabledPluginIDs
+        self.pluginPreferences = try container.decodeIfPresent([String: PluginPreferenceValues].self, forKey: .pluginPreferences) ?? defaults.pluginPreferences
         
         // 已废弃字段的唯一消费者：显式声明「历史上存在该字段且此处有意忽略」
         _ = try deprecated.decodeIfPresent(Bool.self, forKey: .enableHoverToExpand)

@@ -243,4 +243,25 @@ struct IslandStateMachineTests {
         #expect(machine1.isAwakened == true)
         #expect(machine2.isAwakened == false)
     }
+    
+    @Test("验证 showSurfaceFromPlugin 展开并设驻留，且严禁触碰 isHoverSuppressed (C2 决策)")
+    @MainActor
+    func testShowSurfaceFromPlugin() {
+        let machine = IslandStateMachine(displayID: 1)
+        
+        // 1. 用户显式收起进入抑制态
+        machine.expandByTap()
+        machine.collapseExplicitly()
+        #expect(machine.currentState == .compact)
+        #expect(machine.isHoverSuppressed == true)
+        
+        // 2. 插件程序化唤出（C2 专用通道）
+        let targetSurface = IslandSurfaceID("com.canopydeck.plugin.media")
+        machine.showSurfaceFromPlugin(targetSurface)
+        
+        #expect(machine.currentState == .extended)
+        #expect(machine.activeSurfaceID == targetSurface)
+        #expect(machine.isPinned == true, "程序化唤出后必须设驻留")
+        #expect(machine.isHoverSuppressed == true, "严禁触碰 isHoverSuppressed 避免与用户 Esc 意图对抗")
+    }
 }

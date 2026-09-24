@@ -1,17 +1,15 @@
 import SwiftUI
+import CanopyPluginSPI
 
 /// 插件实况通道的插槽填充适配器
 ///
-/// 把 PluginRegistry 的激活仲裁结果适配为通用插槽契约，是支持层内唯一认识「插件」这一概念的地方。
+/// 把 PluginRegistry 的激活仲裁结果与 XPC 动态数据包适配为通用插槽契约。
 /// 具体面板身份（设置面板等）在此同样不可见：空态引导仅依据宿主注入的可切换面板描述构建跳转。
 @MainActor
 final class PluginLiveSurface: IslandSurface {
     private let pluginRegistry: PluginRegistry
     
     /// 依赖注入构造器（nil 时取全局单例，测试可注入隔离替身）
-    ///
-    /// 本适配器不持有偏好仓储：紧凑态耳翼是否延伸由 `IslandLayoutEngine.layout` 唯一定夺
-    /// （收拢时耳翼槽位根本不构建），在此再读一次偏好即制造同一事实的第二处判定。
     init(pluginRegistry: PluginRegistry? = nil) {
         self.pluginRegistry = pluginRegistry ?? .shared
     }
@@ -19,39 +17,25 @@ final class PluginLiveSurface: IslandSurface {
     var displayName: String { "实况" }
     
     var preferredExpandedSize: CGSize {
-        pluginRegistry.activePlugin?.preferredExpandedSize ?? CGSize(
+        if let plugin = pluginRegistry.activePlugin, let size = plugin.descriptor?.preferredExpandedSize {
+            return CGSize(width: size.width, height: size.height)
+        }
+        return CGSize(
             width: FluidTheme.Dimension.DEFAULT_EXTENDED_WIDTH,
             height: FluidTheme.Dimension.DEFAULT_EXTENDED_HEIGHT
         )
     }
     
     func expandedLeadingView(context: IslandSurfaceContext) -> AnyView? {
-        guard let plugin = pluginRegistry.activePlugin else {
-            // 全部插件被停用时左耳翼保持空白：指引职责由主槽位空态卡片承担，绝不伪造兜底面孔
-            return nil
-        }
-        
-        if let customLeading = plugin.expandedLeadingView() {
-            // 展开态耳翼宽度由展开画幅推导，插件名称长度不可预知：
-            // 统一由支持层施加单行等比缩放兜住溢出，杜绝尾部硬截断。
-            //
-            // 槽内排布（撑满 + 贴可见外沿）由支持层唯一定夺：插件只提供固有尺寸内容，
-            // 不得自行声明对齐或撑满宽度，否则内层会先吃掉整个槽位、外层设置形同虚设。
-            // 撑满而非居中：耳翼空间宝贵，内容须占满槽位，把留白集中到靠刘海一侧，
-            // 而不是在两侧各摊一大块 —— 后者才是真正的浪费空间。
-            return AnyView(
-                customLeading
-                    .lineLimit(1)
-                    .minimumScaleFactor(FluidTheme.Scale.EXPANDED_WING_TEXT_MIN_SCALE)
-            )
-        }
-        
+        guard let plugin = pluginRegistry.activePlugin else { return nil }
+        let icon = plugin.manifest?.iconSystemName ?? "cube.fill"
+        let name = plugin.manifest?.name ?? plugin.id
         return AnyView(
             HStack(spacing: FluidTheme.Chrome.PLUGIN_ICON_NAME_SPACING) {
-                Image(systemName: plugin.manifest.iconSystemName)
+                Image(systemName: icon)
                     .font(.system(size: FluidTheme.Chrome.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
                     .foregroundColor(.white.opacity(FluidTheme.Chrome.PLUGIN_ICON_OPACITY))
-                Text(plugin.manifest.name)
+                Text(name)
                     .font(.system(size: FluidTheme.Chrome.PLUGIN_NAME_FONT_SIZE, weight: .semibold))
                     .foregroundColor(.white)
                     .lineLimit(1)
@@ -61,75 +45,154 @@ final class PluginLiveSurface: IslandSurface {
     }
     
     func expandedTrailingView(context: IslandSurfaceContext) -> AnyView? {
-        guard let plugin = pluginRegistry.activePlugin,
-              let customTrailing = plugin.expandedTrailingView() else {
-            return nil
+        // 聚合所有已启用插件的命令清单（B4 决策：全量命令注入 + 溢出折叠）
+        let allCommands = pluginRegistry.enabledPlugins.flatMap { plugin in
+            (plugin.descriptor?.commands ?? []).map { (plugin, $0) }
         }
-        // 同左耳翼：插件自定义内容长度不可预知，统一施加单行等比缩放兜住溢出。
-        // 撑满贴外沿的排布由宿主在耳翼槽统一施加（见 `IslandHostView.trailingWingContent`），
-        // 本适配器只返回固有尺寸内容，插件内容届时吸收剩余空间、把切换按钮顶到最外端。
+        
+        guard !allCommands.isEmpty else { return nil }
         return AnyView(
-            customTrailing
+            PluginCommandsView(commands: allCommands, pluginRegistry: pluginRegistry)
                 .lineLimit(1)
                 .minimumScaleFactor(FluidTheme.Scale.EXPANDED_WING_TEXT_MIN_SCALE)
         )
     }
     
     func expandedMainView(context: IslandSurfaceContext) -> AnyView {
-        guard let plugin = pluginRegistry.activePlugin else {
-            return AnyView(DisabledPluginsPlaceholder(switchableSurfaces: context.switchableSurfaces,
-                                                      showSurface: context.showSurface))
-        }
-        return AnyView(
-            plugin.expandedView()
+        if let plugin = pluginRegistry.activePlugin, let snapshot = plugin.currentSnapshot {
+            return AnyView(
+                PluginContentView(content: snapshot.mainContent) { actionID in
+                    Task {
+                        _ = try? await plugin.service.perform(action: PluginAction(actionID: actionID))
+                    }
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            )
+        }
+        
+        let hasInstalled = !pluginRegistry.xpcPlugins.isEmpty
+        return AnyView(
+            DisabledPluginsPlaceholder(
+                switchableSurfaces: context.switchableSurfaces,
+                showSurface: context.showSurface,
+                hasInstalledPlugins: hasInstalled
+            )
         )
     }
     
-    /// 紧凑态左耳翼内容
-    ///
-    /// 是否呈现由布局唯一裁决：耳翼收拢时槽位宽度归零、根本不构建（`IslandHostView` 仅构建
-    /// `width > 0` 的槽位），因此本处**不得**再对同一事实作第二处判定。
+    /// 紧凑态左耳翼内容（展示最高优先级插件指示器，B2 决策）
     func compactLeadingView() -> AnyView? {
-        guard let plugin = pluginRegistry.activePlugin,
-              let compactLeading = plugin.compactLeadingView() else {
-            return nil
+        let indicators = pluginRegistry.enabledPlugins.compactMap { plugin -> PluginIndicatorContent? in
+            plugin.currentSnapshot?.indicatorContent
         }
-        return AnyView(
-            compactLeading
-                .lineLimit(1)
-                .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
-        )
+        
+        guard let first = indicators.first else { return nil }
+        return AnyView(PluginIndicatorView(content: first))
     }
     
-    /// 紧凑态右耳翼内容（判定与左耳翼同源，见 `compactLeadingView`）
+    /// 紧凑态右耳翼内容（支持多插件指示器动态堆叠与基于常量的溢出截断，B2 / docs 5.1）
     func compactTrailingView() -> AnyView? {
-        guard let plugin = pluginRegistry.activePlugin,
-              let compactTrailing = plugin.compactTrailingView() else {
-            return nil
+        let indicators = pluginRegistry.enabledPlugins.compactMap { plugin -> PluginIndicatorContent? in
+            plugin.currentSnapshot?.indicatorContent
         }
+        
+        guard indicators.count > 1 else { return nil }
+        let maxVisible = FluidTheme.Chrome.INDICATOR_MAX_VISIBLE_COUNT
+        let trailingIndicators = Array(indicators.dropFirst().prefix(maxVisible))
         return AnyView(
-            compactTrailing
-                .lineLimit(1)
-                .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
+            HStack(spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                ForEach(Array(trailingIndicators.enumerated()), id: \.offset) { _, indicator in
+                    PluginIndicatorView(content: indicator)
+                }
+            }
         )
     }
 }
 
-/// 全部插件被停用时的展开态空态引导
-///
-/// 跳转目标一律取自宿主注入的可切换面板描述，本视图不知道任何具体面板的身份；
-/// 宿主未注册任何可切换面板时退化为纯文案引导，绝不伪造兜底面孔。
+/// 紧凑态耳翼指示器复用组件（抽取复用，消除重复代码）
+private struct PluginIndicatorView: View {
+    let content: PluginIndicatorContent
+    
+    var body: some View {
+        HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+            if let icon = content.iconSystemName {
+                Image(systemName: icon)
+                    .font(.system(size: FluidTheme.Chrome.SWITCH_ICON_FONT_SIZE, weight: .semibold))
+                    .foregroundColor(.white)
+            }
+            if let text = content.text {
+                Text(text)
+                    .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE, weight: .medium))
+                    .foregroundColor(.white)
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
+    }
+}
+
+/// 展开态右耳翼命令入口组（B4 决策：全量命令注入 + 溢出折叠）
+private struct PluginCommandsView: View {
+    let commands: [(PluginProcessInstance, PluginCommand)]
+    let pluginRegistry: PluginRegistry
+    
+    var body: some View {
+        HStack(spacing: FluidTheme.Chrome.SWITCH_ICON_PADDING) {
+            let maxVisible = FluidTheme.Chrome.INDICATOR_MAX_VISIBLE_COUNT
+            let visibleCommands = Array(commands.prefix(maxVisible))
+            let overflowCommands = Array(commands.dropFirst(maxVisible))
+            
+            ForEach(visibleCommands, id: \.1.id) { instance, command in
+                Button {
+                    pluginRegistry.triggerCommand(pluginID: instance.id, command: command)
+                } label: {
+                    Image(systemName: command.iconSystemName)
+                        .font(.system(size: FluidTheme.Chrome.SWITCH_ICON_FONT_SIZE, weight: .semibold))
+                        .foregroundColor(.white.opacity(FluidTheme.Chrome.SWITCH_ICON_OPACITY))
+                        .padding(FluidTheme.Chrome.SWITCH_ICON_PADDING)
+                        .background(Color.white.opacity(FluidTheme.Chrome.SWITCH_ICON_BACKGROUND_OPACITY))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help(command.name)
+            }
+            
+            if !overflowCommands.isEmpty {
+                Menu {
+                    ForEach(overflowCommands, id: \.1.id) { instance, command in
+                        Button {
+                            pluginRegistry.triggerCommand(pluginID: instance.id, command: command)
+                        } label: {
+                            Label(command.name, systemImage: command.iconSystemName)
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: FluidTheme.Chrome.SWITCH_ICON_FONT_SIZE, weight: .semibold))
+                        .foregroundColor(.white.opacity(FluidTheme.Chrome.SWITCH_ICON_OPACITY))
+                        .padding(FluidTheme.Chrome.SWITCH_ICON_PADDING)
+                        .background(Color.white.opacity(FluidTheme.Chrome.SWITCH_ICON_BACKGROUND_OPACITY))
+                        .clipShape(Circle())
+                }
+                .menuStyle(.borderlessButton)
+                .frame(width: FluidTheme.Chrome.INDICATOR_ICON_SIZE, height: FluidTheme.Chrome.INDICATOR_ICON_SIZE)
+            }
+        }
+    }
+}
+
+/// 展开态空态引导（区分无插件安装与全停用场景，8.2 决策）
 private struct DisabledPluginsPlaceholder: View {
     let switchableSurfaces: [IslandSwitchDescriptor]
     let showSurface: (IslandSurfaceID) -> Void
+    let hasInstalledPlugins: Bool
     
     var body: some View {
         VStack(spacing: FluidTheme.Panel.PLACEHOLDER_ICON_TEXT_SPACING) {
             Image(systemName: "puzzlepiece.extension")
                 .font(.system(size: FluidTheme.Panel.PLACEHOLDER_ICON_FONT_SIZE))
                 .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_DISABLED_OPACITY))
-            Text("所有插件均已停用")
+            Text(hasInstalledPlugins ? "所有插件均已停用" : "暂未安装任何插件")
                 .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
                 .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
             

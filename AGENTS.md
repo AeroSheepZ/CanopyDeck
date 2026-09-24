@@ -49,7 +49,7 @@ CanopyDeck 是一款专为 macOS 打造的原生模块化灵动岛宿主平台�
 | **依赖管理**  | SPM 单 Package + 内部清晰目录分层                          | 零第三方重型依赖库（Zero External Dependencies），保持极速编译、高可维护性与最小供应链攻击面。                                                      |
 | **数据持久化** | 强类型 Codable JSON / UserDefaults (`SettingsStore`) | 统一收敛为单入口强类型仓储，严禁在视图层散落 `@AppStorage`；拒绝 SwiftData/Core Data 避免拉起 SQLite 引擎引发常驻内存膨胀。                               |
 | **网络请求**  | 原生 URLSession + async/await                       | 纯标准库实现轻量网络通讯，严禁引入 Alamofire 等冗余第三方网络包。                                                                            |
-| **扩展系统**  | 进程内原生 Swift Plugin SPI (`CanopyPlugin`)           | 严格遵循 `@MainActor` 隔离与 `onExpand` / `onCollapse` 生命周期钩子，确保折叠态 0 CPU 占用；拒绝早期过早 XPC 引入渲染断层；未来若引入脚本仅作为纯后台数据源。         |
+| **扩展系统**  | 声明式 Codable 契约 + XPC 逻辑进程隔离（设计基线，详见 `docs/PluginSystemDesign.md`） | 插件逻辑运行于独立 XPC 进程（崩溃隔离、权限最小化、超时 Fail-Fast 降级），与宿主只传输可序列化数据；**UI 渲染恒在主进程主线程直读，120Hz 渲染树严禁跨进程触碰**；收起后插件进程与高频资源一并释放，坚守空闲态 0 CPU 占用。         |
 | **权限管理**  | Accessibility + ScreenCapture 双权限探针               | 统一由 `PermissionManager` 集中检测与引导，遵循 Fail-Fast 原则，未授权时显式降级并在日志暴露，杜绝隐性失效。                                            |
 | **测试与质量** | Swift Testing + XCTest                            | 基于 Apple 官方全新 Swift Testing 框架，全量覆盖几何测绘、状态机、持久化仓储、权限探针与插件 SPI。                                                    |
 
@@ -71,22 +71,34 @@ CanopyDeck/
 ├── Sources/CanopyDeckKit/            # 核心领域框架
 │   ├── Core/
 │   │   ├── Viewport/                 # 常驻吸顶视口、穿透 Hit-Test 与多屏调度 (IslandPanel, IslandWindowCoordinator, IslandHostingView)
-│   │   ├── Theme/                    # 纯黑实体底座形变、流体弹簧曲线与岛内面板视觉度量 (IslandBaseShape, FluidSpring)
+│   │   ├── Theme/                    # 纯黑实体底座形变、流体弹簧曲线、平台 Logo 与视觉度量 (IslandBaseShape, FluidSpring, CanopyLogoView)
 │   │   ├── Geometry/                 # 屏幕拓扑、刘海硬件几何测量与热区感知 (ScreenManager, NotchGeometry)
-│   │   ├── Interaction/              # 悬停意图唯一感知源、插槽填充者标识与有限状态机 (InteractionMonitor, IslandStateMachine, IslandSurfaceID)
+│   │   ├── Interaction/              # 悬停意图唯一感知源、全局快捷键、插槽填充者标识与有限状态机 (InteractionMonitor, GlobalHotKeyManager, IslandStateMachine, IslandSurfaceID)
 │   │   ├── Layout/                   # 灵动岛布局、视口 Frame 与屏幕坐标系交互矩形的唯一事实源，渲染 / Hit-Test / 悬停感知共同消费 (IslandLayoutEngine, IslandSpatialLayout)
 │   │   ├── Permissions/              # 系统权限检测与授权引导 (PermissionManager, PermissionType)
 │   │   └── Persistence/              # 用户偏好单一真实来源、持久化与取值边界 (SettingsStore, UserSettings, SettingsLimits)
-│   └── Host/                         # 灵动岛宿主视图、插槽通用支持层、插件抽象标准与注册启用仲裁 (IslandHostView, IslandSurface, IslandSurfaceResolver, PluginLiveSurface, CanopyPlugin, PluginRegistry, BuiltinDemoPlugin)
+│   └── Host/                         # 灵动岛宿主视图、插槽通用支持层、XPC 插件进程治理与仲裁 (IslandHostView, IslandSurface, IslandSurfaceResolver, PluginLiveSurface, PluginProcessInstance, PluginRegistry, PluginCommandSurface, PluginContentView)
+├── Sources/CanopyPluginSPI/          # 独立共享插件 SPI 协议库（类型安全层与 XPC 传输层）
+│   ├── CanopyPluginService.swift     # 插件类型安全服务协议（含 displayID 生命周期与 shutdownRequest）
+│   ├── CanopyPluginXPCTransport.swift# 底层 @objc XPC 传输层协议
+│   ├── PluginXPCTransportBridge.swift# 双向 Codable ↔ Data 桥接与客户端代理
+│   ├── PluginDescriptor.swift        # 静态描述模型与版本号
+│   ├── PluginManifest.swift          # 插件元数据与优先级
+│   ├── PluginSnapshot.swift          # 动态状态快照与指示器
+│   ├── PluginContent.swift           # 声明式 UI 描述内容树与动作
+│   ├── PluginCommands.swift          # 命令清单与全局热键描述
+│   ├── PreferenceSchema.swift        # 插件偏好声明与字段类型
+│   └── PluginHost.swift              # 宿主服务协议
 └── Tests/CanopyDeckTests/            # Swift Testing 自动化单元测试套件
     ├── NotchGeometryTests.swift      # 物理刘海居中计算、外接屏 0 宽隐退、热区跨度参数化与几何相等性测试
     ├── IslandStateMachineTests.swift # 紧凑态初始值、手动切换、插槽填充者流转复位与防抖撤销测试
     ├── IslandLayoutEngineTests.swift # 空间拓扑、冷启动隐匿态、紧凑/展开布局、平直屏隐藏归零、视口 Frame 与屏幕坐标系交互矩形合成测试
-    ├── IslandSurfaceResolverTests.swift # 插槽填充者登记解析、未登记 Fail-Fast 与切换入口聚合测试
-    ├── PluginRegistryTests.swift     # 注册排序、engaged 仲裁、启用停用仲裁、回落常驻与生命周期引用计数测试
-    ├── SettingsStoreTests.swift      # 偏好默认值、持久化更新重载、schema 演进兼容解码与重置默认值测试
+    ├── IslandSurfaceResolverTests.swift # 插槽填充者登记解析、未登记 Fail-Fast 与动态注销测试
+    ├── PluginRegistryTests.swift     # 注册排序、engaged 仲裁、启用停用仲裁、零面孔铁律、热键冲突上报与生命周期引用计数测试
+    ├── GlobalHotKeyManagerTests.swift# 全局热键注册、按键事件匹配与冲突检测测试
+    ├── SettingsStoreTests.swift      # 偏好默认值、持久化更新重载、schema 演进兼容解码与 Keychain 敏感凭据存取测试
     ├── PermissionManagerTests.swift  # 权限类型枚举、深层路由 URL 与状态判定测试
-    └── CanopyPluginTests.swift       # 插件优先级排序、生命周期钩子与默认协议容错测试
+    └── CanopyPluginSPITests.swift    # 双层 SPI 契约序列化、XPC 传输桥接、超时降级与生命周期测试
 ```
 
 ### 1.3 单向数据流动拓扑
@@ -109,7 +121,7 @@ CanopyDeck/
     IslandStateMachine (按屏独立的紧凑 / 悬停 / 展开交互状态机)
            │
            ▼
-     IslandHostView / CanopyPlugin (SwiftUI GPU 驱动 120Hz 流体形变与插件渲染)
+     IslandHostView / PluginLiveSurface (SwiftUI GPU 驱动 120Hz 流体形变与插件渲染)
 ```
 
 ***
@@ -176,17 +188,17 @@ CanopyDeck/
 
 - **设置面板只呈现实际消费的权限**：面板权限列表一律取自 `PermissionType.presentedInSettings`（即 `isConsumedByCurrentBuild` 为真者）。无消费点的权限**不得展示、更不得索取授权**——为一个用不到的能力弹系统授权框属欺骗性引导。新增屏幕捕获类能力时须同步翻转该标记，权限行随之自动露出。
 
-### 2.8 插件 SPI 进程内契约与能耗自律不变量
+### 2.8 插件 SPI 契约与能耗自律不变量
 
 - **UI 线程安全隔离**：插件声明式 UI 方法（`compactLeadingView`, `compactTrailingView`, `expandedView`）必须显式约束为 `@MainActor`；
 
 - **生命周期能耗闭环**：宿主在展开与收起时必须准确派发 `onExpand()` 与 `onCollapse()` 通知；插件在收起后必须主动释放或挂起后台高频计时器与密集计算，坚守空闲态 0 CPU 铁律；
 
-- **激活仲裁唯一事实**：多插件激活由 `PluginRegistry` 统一仲裁——持有实况内容（`isEngaged`）的插件中优先级最高者胜出，全部无实况时回落至优先级最低的常驻插件；重复插件 ID 注册一律 Fail-Fast 阻断；
+- **激活仲裁唯一事实**：多插件激活由 `PluginRegistry` 统一仲裁——持有实况内容（`isEngaged`）的插件中优先级最高者胜出，全部无实况时严格返回 nil（坚守零面孔铁律 docs §5.2，自然回落空态占位）；重复插件 ID 注册一律 Fail-Fast 阻断；
 
-- **多屏生命周期引用计数**：全平台展开计数 0→1 派发 `onExpand()`，1→0 向同一插件闭环派发 `onCollapse()`，插件 SPI 不感知 displayID；
+- **多屏生命周期引用计数与 displayID 通道**：全平台展开计数 0→1 派发 `onExpand(displayID:)`，1→0 向同一插件闭环派发 `onCollapse(displayID:)`，拔屏补报点闭环触发收起通知，支持插件感知屏幕通道（docs 决策 C2）；
 
-- **坚持进程内 Swift SPI 优先**：现阶段严格采用进程内原生协议契约，杜绝过早设计 XPC 跨进程 UI 隔离引发的通信延迟与渲染撕裂；未来若引入外部脚本，必须限制为“纯后台异步数据源”，严禁脚本直接跨桥操控 120Hz 实时渲染树。
+- **插件逻辑进程隔离与渲染铁律（设计基线，详见 `docs/PluginSystemDesign.md`）**：插件逻辑演进为独立 XPC 进程承载（崩溃隔离、权限最小化、调用超时 Fail-Fast 降级）；插件与宿主之间只传输可序列化数据（Codable），**UI 渲染恒在主进程主线程直读**——120Hz 实时渲染树严禁跨进程触碰，这是绝对红线：严禁任何跨进程形式操控渲染树，杜绝通信延迟引发的渲染撕裂与帧断层；未来若引入外部脚本，必须限制为「纯后台异步数据源」。
 
 ### 2.9 依赖与网络边界不变量
 
@@ -266,7 +278,7 @@ CanopyDeck/
 
   - **耳翼留白一致的是「槽位」两侧，不是内容两侧**：槽位到岛体可见外边缘与到物理刘海边缘的两段留白必须**等宽**（各 `WING_CONTENT_PADDING`），且在紧凑/展开两态下**同值恒定**，视觉才统一。度量基准是**可见体边缘**——底座轮廓的主竖边位于 `minX + topEarRadius` / `maxX − topEarRadius`，标称胶囊框与可见轮廓之间恒差一个喇叭弧半径。因此布局必须先经 `FluidTheme.CornerRadius.topEarRadius(hasPhysicalNotch:)` 退让再留白，否则留白会被喇叭弧整段吃掉（紧凑态曾因此实际为 0，展开态取 8 亦只兑现约 3）。喇叭弧半径与耳翼留白各只有一处出处，**严禁在布局、形状、描边、裁剪任一处自行书写** **`hasPhysicalNotch ? TOP_EAR : 0`** **或另立同义常量**，否则判定会各自漂移；
 
-  - **内容在槽内撑满并贴可见外沿，严禁居中**：耳翼空间宝贵，内容须占满槽位、把留白集中到靠刘海一侧；居中会在内容两侧各摊一大块空白，属于浪费空间。槽位几何由 `IslandLayoutEngine` 定夺，槽内排布由支持层（`PluginLiveSurface` / `IslandHostView`）统一施加；`CanopyPlugin` 的四个耳翼视图方法只准返回固有尺寸内容，**严禁**在插件内声明槽内对齐或撑满宽度——内层一旦撑满就会吃掉整个槽位，外层排布随即失效。**注意区分两层契约**：需要一致的是槽位的两段留白，而不是内容到两侧的距离（后者随内容宽度变化，强求相等只会逼出居中浪费）。
+  - **内容在槽内撑满并贴可见外沿，严禁居中**：耳翼空间宝贵，内容须占满槽位、把留白集中到靠刘海一侧；居中会在内容两侧各摊一大块空白，属于浪费空间。槽位几何由 `IslandLayoutEngine` 定夺，槽内排布由支持层（`PluginLiveSurface` / `IslandHostView`）统一施加；插件指示器与耳翼声明只准返回固有尺寸内容，**严禁**在插件内声明槽内对齐或撑满宽度——内层一旦撑满就会吃掉整个槽位，外层排布随即失效。**注意区分两层契约**：需要一致的是槽位的两段留白，而不是内容到两侧的距离（后者随内容宽度变化，强求相等只会逼出居中浪费）。
 
 - **外接平直显示器 (`hasPhysicalNotch == false`)**：
 

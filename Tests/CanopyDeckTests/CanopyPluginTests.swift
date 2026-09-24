@@ -1,9 +1,10 @@
 import Foundation
 import SwiftUI
 import Testing
+import CanopyPluginSPI
 @testable import CanopyDeckKit
 
-@Suite("CanopyPlugin 插件 SPI 协议测试")
+@Suite("CanopyPluginSPI 元数据与优先级测试")
 struct CanopyPluginTests {
     
     @Test("验证插件优先级排序与元数据完整性")
@@ -29,43 +30,5 @@ struct CanopyPluginTests {
         #expect(manifest.name == "Test")
         #expect(manifest.priority == .contextualMedia)
     }
-    
-    @Test("验证 BuiltinDemoPlugin 视图与生命周期流转")
-    @MainActor
-    func testBuiltinDemoPluginLifecycle() {
-        let plugin = BuiltinDemoPlugin.shared
-        
-        #expect(plugin.manifest.id == "com.canopydeck.core")
-        #expect(plugin.preferredExpandedSize.width > 0)
-        #expect(plugin.preferredExpandedSize.height > 0)
-        
-        // 验证视图生成非空
-        #expect(plugin.compactLeadingView() != nil)
-        #expect(plugin.compactTrailingView() != nil)
-        
-        // 验证展开与收起生命周期状态响应
-        #expect(plugin.isExpandedState == false)
-        plugin.onExpand()
-        #expect(plugin.isExpandedState == true)
-        plugin.onCollapse()
-        #expect(plugin.isExpandedState == false)
-    }
-    
-    final class MockDefaultPlugin: CanopyPlugin {
-        let manifest = PluginManifest(id: "mock.default", name: "Mock")
-        let preferredExpandedSize = CGSize(width: 200, height: 60)
-        func compactLeadingView() -> AnyView? { nil }
-        func compactTrailingView() -> AnyView? { nil }
-        func expandedView() -> AnyView { AnyView(EmptyView()) }
-    }
-    
-    @Test("验证遵循默认协议实现的插件生命周期安全调用")
-    @MainActor
-    func testDefaultPluginProtocolSafety() {
-        let mock = MockDefaultPlugin()
-        // 验证调用默认协议扩展的 onExpand/onCollapse 不抛异常且正常结束
-        mock.onExpand()
-        mock.onCollapse()
-        #expect(mock.manifest.name == "Mock")
-    }
 }
+

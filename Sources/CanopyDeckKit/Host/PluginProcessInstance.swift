@@ -1,0 +1,231 @@
+import Foundation
+import CanopyPluginSPI
+
+/// XPC 插件进程生命周期治理代理实体（运行于宿主主线程状态域）
+@Observable
+@MainActor
+public final class PluginProcessInstance: Identifiable {
+    /// 插件唯一标识符（不可变常量，满足 Identifiable 非隔离要求）
+    public nonisolated let id: String
+    
+    /// 握手取得的插件元数据
+    public private(set) var manifest: PluginManifest?
+    /// 握手取得的静态描述
+    public private(set) var descriptor: PluginDescriptor?
+    /// 插件最新推送的动态状态快照
+    public private(set) var currentSnapshot: PluginSnapshot?
+    /// 插件当前是否持有实况内容（用于激活仲裁）
+    public private(set) var isEngaged: Bool = false
+    /// 插件是否已降级熔断（因版本不匹配或连续崩溃超阈值阻断）
+    public private(set) var isDegraded: Bool = false
+    
+    /// 插件生效优先级数值（内聚封装，消除外部深层 Message Chains）
+    public var effectivePriority: Int {
+        manifest?.priority.rawValue ?? descriptor?.manifest.priority.rawValue ?? 0
+    }
+    
+    /// 插件 bundle 路径（若从磁盘扫描加载）
+    public let bundleURL: URL?
+    /// 插件可执行文件路径
+    public let executableURL: URL?
+    
+    /// 类型安全的插件服务接口
+    public let service: any CanopyPluginService
+    
+    /// 连续崩溃历史记录时间戳
+    private var crashHistory: [Date] = []
+    /// 熔断窗口时长（秒）
+    private let crashWindowSeconds: TimeInterval
+    /// 熔断最大允许崩溃次数
+    private let maxCrashCount: Int
+    /// engaged 状态防抖时长
+    private let debounceInterval: TimeInterval
+    
+    /// engaged 状态防抖任务
+    private var engagedDebounceTask: Task<Void, Never>?
+    
+    /// 宿主回调通知闭包
+    public var onSnapshotUpdated: ((PluginSnapshot) -> Void)?
+    public var onEngagedChanged: ((Bool) -> Void)?
+    public var onSurfaceActionRequested: ((PluginSurfaceAction) -> Void)?
+    public var onDegraded: (() -> Void)?
+    
+    /// 底层连接引用（可选，用于真实 XPC 连接）
+    private var connection: NSXPCConnection?
+    /// 底层子进程引用（可选，用于 NSTask 运行管控）
+    private var process: Process?
+    
+    public init(
+        id: String,
+        manifest: PluginManifest? = nil,
+        service: any CanopyPluginService,
+        bundleURL: URL? = nil,
+        executableURL: URL? = nil,
+        connection: NSXPCConnection? = nil,
+        process: Process? = nil,
+        maxCrashCount: Int = 3,
+        crashWindowSeconds: TimeInterval = 30.0,
+        debounceInterval: TimeInterval = FluidTheme.Timing.ENGAGED_DEBOUNCE_INTERVAL
+    ) {
+        self.id = id
+        self.manifest = manifest
+        self.service = service
+        self.bundleURL = bundleURL
+        self.executableURL = executableURL
+        self.connection = connection
+        self.process = process
+        self.maxCrashCount = maxCrashCount
+        self.crashWindowSeconds = crashWindowSeconds
+        self.debounceInterval = debounceInterval
+    }
+    
+    /// 启动握手与版本对齐（Fail-Fast：版本不匹配直接标记降级并抛出异常）
+    public func handshake() async throws -> PluginDescriptor {
+        guard !isDegraded else {
+            throw CanopyPluginXPCError.remoteError
+        }
+        
+        do {
+            let desc = try await service.descriptor(apiVersion: CanopyPluginXPCConstants.currentAPIVersion)
+            guard desc.apiVersion == CanopyPluginXPCConstants.currentAPIVersion else {
+                markDegraded()
+                throw CanopyPluginXPCError.versionMismatch
+            }
+            self.descriptor = desc
+            self.manifest = desc.manifest
+            return desc
+        } catch {
+            markDegraded()
+            throw error
+        }
+    }
+    
+    /// 接收快照（由宿主端 Host Bridge 投递，去重保护杜绝无效刷新）
+    public func applySnapshot(_ snapshot: PluginSnapshot) {
+        guard !isDegraded else { return }
+        guard currentSnapshot != snapshot else { return }
+        self.currentSnapshot = snapshot
+        onSnapshotUpdated?(snapshot)
+    }
+    
+    /// 接收 engaged 变更通知（带防抖保护，docs 4.2）
+    public func applyEngaged(_ engaged: Bool) {
+        guard !isDegraded else { return }
+        guard isEngaged != engaged else {
+            engagedDebounceTask?.cancel()
+            engagedDebounceTask = nil
+            return
+        }
+        
+        engagedDebounceTask?.cancel()
+        
+        if debounceInterval <= 0 {
+            self.isEngaged = engaged
+            self.onEngagedChanged?(engaged)
+            return
+        }
+        
+        let interval = debounceInterval
+        engagedDebounceTask = Task { @MainActor [weak self] in
+            let nanos = UInt64(interval * 1_000_000_000)
+            try? await Task.sleep(nanoseconds: nanos)
+            guard !Task.isCancelled, let self, !self.isDegraded else { return }
+            self.isEngaged = engaged
+            self.onEngagedChanged?(engaged)
+        }
+    }
+    
+    /// 接收界面动作请求
+    public func applySurfaceAction(_ action: PluginSurfaceAction) {
+        guard !isDegraded else { return }
+        onSurfaceActionRequested?(action)
+    }
+    
+    /// 记录并处理一次非预期退出/崩溃
+    /// - Returns: true 表示允许重试拉起；false 表示已触发限次熔断，降级剔除
+    @discardableResult
+    public func recordCrash(at date: Date = Date()) -> Bool {
+        let cutoff = date.addingTimeInterval(-crashWindowSeconds)
+        crashHistory.append(date)
+        crashHistory.removeAll { $0 < cutoff }
+        
+        if crashHistory.count >= maxCrashCount {
+            markDegraded()
+            return false
+        }
+        return true
+    }
+    
+    /// 显式标记降级熔断
+    public func markDegraded() {
+        engagedDebounceTask?.cancel()
+        engagedDebounceTask = nil
+        self.isDegraded = true
+        self.currentSnapshot = nil
+        self.isEngaged = false
+        onDegraded?()
+    }
+    
+    /// 重新恢复降级状态（用于用户显式重新启用或开发重载）
+    public func resetDegraded() {
+        self.isDegraded = false
+        self.crashHistory.removeAll()
+    }
+    
+    /// 插件当前是否处于闲置状态（无实况、无指示器且非降级，用于收起态闲置资源回收 docs 3.2）
+    public var isIdle: Bool {
+        !isEngaged && currentSnapshot?.indicatorContent == nil && !isDegraded
+    }
+    
+    /// 插件运行状态描述文案（内聚封装，消除外部 Feature Envy）
+    public func statusDescription(isEnabled: Bool) -> String {
+        if isDegraded {
+            return "已熔断降级 (异常崩溃)"
+        }
+        let priority = manifest?.priority ?? descriptor?.manifest.priority ?? .contextualMedia
+        let priorityText: String
+        switch priority {
+        case .passiveStatus: priorityText = "被动状态"
+        case .contextualMedia: priorityText = "上下文媒体"
+        case .physicalInteraction: priorityText = "物理高频交互"
+        }
+        guard isEnabled else { return "\(priorityText) · 已停用" }
+        return "\(priorityText) · \(isEngaged ? "实况中" : "待命")"
+    }
+    
+    /// 生命周期派发：灵动岛展开（带 displayID 通道，docs 4.2）
+    public func onExpand(displayID: UInt32) {
+        guard !isDegraded else { return }
+        service.onExpand(displayID: displayID)
+    }
+    
+    /// 生命周期派发：灵动岛收起（带 displayID 通道，docs 4.2）
+    public func onCollapse(displayID: UInt32) {
+        guard !isDegraded else { return }
+        service.onCollapse(displayID: displayID)
+    }
+    
+    /// 请求插件闲置退出（docs 3.2 闲置退出机制）
+    public func requestShutdown() {
+        service.shutdownRequest()
+    }
+    
+    /// 下发配置偏好值
+    public func applyPreferences(values: PluginPreferenceValues) {
+        guard !isDegraded else { return }
+        service.applyPreferences(values: values)
+    }
+    
+    /// 终止与清理底层连接及进程资源
+    public func terminate() {
+        engagedDebounceTask?.cancel()
+        engagedDebounceTask = nil
+        requestShutdown()
+        connection?.invalidate()
+        connection = nil
+        if let process, process.isRunning {
+            process.terminate()
+        }
+        self.process = nil
+    }
+}

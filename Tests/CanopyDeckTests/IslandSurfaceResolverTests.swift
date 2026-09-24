@@ -1,10 +1,25 @@
 import Foundation
 import SwiftUI
 import Testing
+import CanopyPluginSPI
 @testable import CanopyDeckKit
 
 @Suite("IslandSurfaceResolver 插槽填充者解析测试")
 struct IslandSurfaceResolverTests {
+    
+    final class MockXPCService: CanopyPluginService, @unchecked Sendable {
+        let descriptorResult: PluginDescriptor
+        init(descriptor: PluginDescriptor) {
+            self.descriptorResult = descriptor
+        }
+        func descriptor(apiVersion: Int) async throws -> PluginDescriptor { descriptorResult }
+        func execute(commandID: PluginCommandID, parameters: [String: String]) async throws -> PluginCommandResult { PluginCommandResult() }
+        func perform(action: PluginAction) async throws -> PluginCommandResult { PluginCommandResult() }
+        func onExpand(displayID: UInt32) {}
+        func onCollapse(displayID: UInt32) {}
+        func shutdownRequest() {}
+        func applyPreferences(values: PluginPreferenceValues) {}
+    }
     
     /// 可控 Mock 面板：只声明契约必需项，用于验证解析与切换入口聚合
     @MainActor
@@ -103,5 +118,78 @@ struct IslandSurfaceResolverTests {
         #expect(resolver.switchableSurfaces(excluding: .pluginLive).map(\.id) == [switchableID])
         // 从面板出发不包含插件实况通道（它并非「另一个面板」，而是常驻通道）
         #expect(resolver.switchableSurfaces(excluding: switchableID).isEmpty)
+    }
+    
+    @Test("动态注销：注销后无法再解析且从切换入口排除")
+    @MainActor
+    func testDynamicUnregister() {
+        let resolver = makeResolver()
+        let id = IslandSurfaceID("com.canopydeck.dynamic.panel")
+        resolver.registerBuiltin(MockSwitchableSurface(displayName: "动态面板", switchIconSystemName: "star"), for: id)
+        #expect(resolver.surface(for: id) != nil)
+        #expect(resolver.switchableSurfaces(excluding: .pluginLive).map(\.id) == [id])
+        
+        resolver.unregister(id: id)
+        #expect(resolver.surface(for: id) == nil)
+        #expect(resolver.switchableSurfaces(excluding: .pluginLive).isEmpty)
+    }
+    
+    @Test("按插件批量注销命令面板：目标插件命令全部清理，其余面板不受干扰")
+    @MainActor
+    func testUnregisterCommandsForPluginID() {
+        let resolver = makeResolver()
+        let cmdA1 = IslandSurfaceID("com.canopydeck.surface.command.pluginA.c1")
+        let cmdA2 = IslandSurfaceID("com.canopydeck.surface.command.pluginA.c2")
+        let cmdB1 = IslandSurfaceID("com.canopydeck.surface.command.pluginB.c1")
+        
+        resolver.registerBuiltin(MockSwitchableSurface(displayName: "A1", switchIconSystemName: "1.circle"), for: cmdA1)
+        resolver.registerBuiltin(MockSwitchableSurface(displayName: "A2", switchIconSystemName: "2.circle"), for: cmdA2)
+        resolver.registerBuiltin(MockSwitchableSurface(displayName: "B1", switchIconSystemName: "3.circle"), for: cmdB1)
+        
+        #expect(resolver.surface(for: cmdA1) != nil)
+        #expect(resolver.surface(for: cmdA2) != nil)
+        #expect(resolver.surface(for: cmdB1) != nil)
+        
+        resolver.unregisterCommands(forPluginID: "pluginA")
+        #expect(resolver.surface(for: cmdA1) == nil)
+        #expect(resolver.surface(for: cmdA2) == nil)
+        #expect(resolver.surface(for: cmdB1) != nil)
+    }
+    
+    @Test("PluginLiveSurface 优先根据激活 XPC 插件声明解析展开画幅与指示器")
+    @MainActor
+    func testPluginLiveSurfaceAdaptsXPCSizeAndIndicator() async throws {
+        let registry = PluginRegistry(settingsStore: SettingsStore(userDefaults: UserDefaults(suiteName: "test.size.\(UUID().uuidString)")!))
+        let surface = PluginLiveSurface(pluginRegistry: registry)
+        
+        // 初始无插件：默认尺寸，无指示器
+        #expect(surface.preferredExpandedSize.width == FluidTheme.Dimension.DEFAULT_EXTENDED_WIDTH)
+        #expect(surface.preferredExpandedSize.height == FluidTheme.Dimension.DEFAULT_EXTENDED_HEIGHT)
+        #expect(surface.compactLeadingView() == nil)
+        
+        // 注册带指示器与尺寸的 XPC 插件
+        let desc = PluginDescriptor(
+            manifest: PluginManifest(id: "xpc.ui", name: "UI Plugin", priority: .contextualMedia),
+            preferredExpandedSize: PluginSize(width: 480, height: 260),
+            apiVersion: CanopyPluginXPCConstants.currentAPIVersion
+        )
+        let service = MockXPCService(descriptor: desc)
+        let instance = PluginProcessInstance(id: "xpc.ui", manifest: desc.manifest, service: service, debounceInterval: 0)
+        instance.applyEngaged(true)
+        instance.applySnapshot(PluginSnapshot(
+            indicatorContent: PluginIndicatorContent(text: "50%", iconSystemName: "battery.50"),
+            mainContent: .text("XPC Main View", style: PluginTextStyle())
+        ))
+        
+        registry.register(instance)
+        _ = try? await instance.handshake()
+        
+        #expect(surface.preferredExpandedSize.width == 480)
+        #expect(surface.preferredExpandedSize.height == 260)
+        #expect(surface.compactLeadingView() != nil)
+        
+        let context = IslandSurfaceContext(displayID: 0, showSurface: { _ in })
+        #expect(surface.expandedLeadingView(context: context) != nil)
+        #expect(surface.expandedMainView(context: context) != nil)
     }
 }

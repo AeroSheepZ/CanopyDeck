@@ -214,8 +214,13 @@ public final class InteractionMonitor {
         machine.collapseExplicitly()
     }
     
-    /// 键盘语义：Esc 收起展开态（D4）
+    /// 键盘语义：全局快捷键匹配与 Esc 收起展开态（D4）
     private func handleKeyDown(_ event: NSEvent) {
+        // 优先匹配全局热键命令（B4 决策）
+        if GlobalHotKeyManager.shared.handleKeyEvent(event) {
+            return
+        }
+        
         guard event.keyCode == Self.ESCAPE_KEY_CODE else { return }
         guard settingsStore.settings.enableEscapeToCollapse else { return }
         // Esc 属离散全局操作，锚定「光标当前所在屏」，与点击岛外收起同锚点；

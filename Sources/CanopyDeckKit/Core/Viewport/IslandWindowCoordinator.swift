@@ -95,7 +95,7 @@ public final class IslandWindowCoordinator {
                 // 面板销毁不会推动 SwiftUI onChange，故此处是这条路径的唯一补报点。
                 if let machine = machinesByDisplay.removeValue(forKey: displayID),
                    machine.currentState.isExpanded {
-                    pluginRegistry.noteIslandExpansionDidChange(isExpanded: false)
+                    pluginRegistry.noteIslandExpansionDidChange(isExpanded: false, displayID: displayID)
                 }
                 if let panel = panelsByDisplay.removeValue(forKey: displayID) {
                     panel.orderOut(nil)

@@ -28,6 +28,25 @@ public final class IslandSurfaceResolver {
         registrationOrder.append(id)
     }
     
+    /// 动态注销面板（Fail-Fast：未登记的标识属逻辑错误，原地阻断）
+    public func unregister(id: IslandSurfaceID) {
+        precondition(
+            builtins[id] != nil,
+            "IslandSurfaceResolver: 尝试注销未注册的面板 - \(id.rawValue)"
+        )
+        builtins.removeValue(forKey: id)
+        registrationOrder.removeAll { $0 == id }
+    }
+    
+    /// 按插件 ID 批量注销其动态命令面板（用于插件崩溃、断开或停用时的资源清理）
+    public func unregisterCommands(forPluginID pluginID: String) {
+        let targetIDs = registrationOrder.filter { $0.isPluginCommand(forPluginID: pluginID) }
+        for targetID in targetIDs {
+            builtins.removeValue(forKey: targetID)
+        }
+        registrationOrder.removeAll { $0.isPluginCommand(forPluginID: pluginID) }
+    }
+    
     /// 解析指定标识对应的插槽填充者（未登记一律 Fail-Fast 返回 nil，绝不回退到其他面板）
     public func surface(for id: IslandSurfaceID) -> (any IslandSurface)? {
         if id == .pluginLive {

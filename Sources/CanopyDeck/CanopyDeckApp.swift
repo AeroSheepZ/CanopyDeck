@@ -29,8 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 应用持久化的登录启动偏好
         LoginItemManager.applyCurrentSetting()
         
-        // 注册内置插件（多插件仲裁的唯一注册入口）
-        PluginRegistry.shared.register(BuiltinDemoPlugin.shared)
+        // 扫描并加载 XPC 插件（内置、用户与开发目录）
+        PluginRegistry.shared.scanAndLoadPlugins()
         
         // 登记灵动岛内嵌设置面板：与插件实况同构的插槽填充者，宿主呈现层不识别其身份
         // （单一视口闭环不变量：所有界面一律经插槽契约在灵动岛展开态内呈现）
