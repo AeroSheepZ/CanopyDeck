@@ -6,9 +6,8 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${PROJECT_DIR}"
 
 APP_NAME="CanopyDeck"
-# 版本号单一来源：CFBundleShortVersionString 须与 git 发布标签保持一致
+# 营销版本与构建号。何时修改见 AGENTS.md 4.3。
 APP_VERSION="0.8.0"
-# 构建序号：CFBundleVersion，每次发版递增
 APP_BUILD_VERSION="8"
 
 # 版本一致性闸门
@@ -16,14 +15,35 @@ APP_BUILD_VERSION="8"
 # 自述版本」的漂移。HEAD 未打标签时静默跳过——本地开发构建不应被此闸门打断。
 # 兼容 v 前缀（v0.2.0 与 0.2.0 视为同一版本）。
 GIT_TAG="$(git describe --exact-match --tags HEAD 2>/dev/null || true)"
+TAG_VERSION="${GIT_TAG#v}"
 if [[ -n "${GIT_TAG}" ]]; then
-    TAG_VERSION="${GIT_TAG#v}"
     if [[ "${TAG_VERSION}" != "${APP_VERSION}" ]]; then
         echo "错误：HEAD 标签版本 ${TAG_VERSION} 与脚本 APP_VERSION ${APP_VERSION} 不一致" >&2
         echo "      请同步 scripts/build_app.sh 顶部的 APP_VERSION 后再打包" >&2
         exit 1
     fi
     echo "==> 0. 版本一致性校验通过：git 标签 ${GIT_TAG} == APP_VERSION ${APP_VERSION}"
+fi
+
+# 发布包：HEAD 恰好是与 APP_VERSION 一致的标签，且工作区干净（含未跟踪文件）。
+# 其余本地包写入 CanopyDeckSourceRevision。关于区据此附上 dev，托盘标题仍只显示营销版本。
+WORKTREE_STATUS="$(git status --porcelain 2>/dev/null || true)"
+SOURCE_REVISION=""
+if [[ -n "${GIT_TAG}" && "${TAG_VERSION}" == "${APP_VERSION}" && -z "${WORKTREE_STATUS}" ]]; then
+    echo "==> 0.1 发布包：${APP_VERSION} (${APP_BUILD_VERSION})"
+else
+    SOURCE_REVISION="$(git describe --tags --always --dirty 2>/dev/null || true)"
+    if [[ -z "${SOURCE_REVISION}" ]]; then
+        SOURCE_REVISION="dev"
+    elif [[ -n "${WORKTREE_STATUS}" && "${SOURCE_REVISION}" != *-dirty ]]; then
+        SOURCE_REVISION="${SOURCE_REVISION}-dirty"
+    fi
+    echo "==> 0.1 开发包：${APP_VERSION} (${APP_BUILD_VERSION}) ${SOURCE_REVISION}"
+fi
+SOURCE_REVISION_PLIST=""
+if [[ -n "${SOURCE_REVISION}" ]]; then
+    SOURCE_REVISION_PLIST="    <key>CanopyDeckSourceRevision</key>
+    <string>${SOURCE_REVISION}</string>"
 fi
 
 BUILD_DIR="${PROJECT_DIR}/build"
@@ -89,6 +109,7 @@ cat <<EOF > "${CONTENTS_DIR}/Info.plist"
     <string>${APP_VERSION}</string>
     <key>CFBundleVersion</key>
     <string>${APP_BUILD_VERSION}</string>
+${SOURCE_REVISION_PLIST}
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>LSMinimumSystemVersion</key>

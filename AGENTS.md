@@ -59,7 +59,7 @@ CanopyDeck 是一款专为 macOS 打造的原生模块化灵动岛宿主平台�
 CanopyDeck/
 ├── Sources/CanopyDeck/               # 主应用入口
 │   ├── CanopyDeckApp.swift           # 应用生命周期代理、托盘常驻与权限启动引导
-│   ├── AppVersion.swift              # 版本号读取（唯一来源为打包脚本注入的 Info.plist 键值）
+│   ├── AppVersion.swift              # 版本号读取（营销版本、构建号与非发布修订均来自打包脚本注入的 Info.plist）
 │   ├── LoginItemManager.swift        # 基于 SMAppService 的登录自启动管理
 │   └── Settings/                     # 灵动岛内嵌设置面板（双层结构：页面层负责组合，组件层承载视觉契约）
 │       ├── SettingsIslandSurface.swift # 面板的插槽填充适配器（与插件实况同构接入，宿主对它一无所知）
@@ -397,6 +397,12 @@ bash scripts/build_app.sh
   2. 组装标准 `.app` Bundle 目录结构与 `Info.plist`（配置 `LSUIElement = true`）；
   3. 优先执行本地持久证书代码签名（`CanopyDeck Development`，确保 TCC 权限永久记忆），未命中时安全回落 Ad-hoc 签名；
   4. 生成产物：`build/CanopyDeck.app`。
+
+- **版本只在发布时动**。`scripts/build_app.sh` 的 `APP_VERSION`（营销版本，写入 `CFBundleShortVersionString`）只在一次可安装交付时修改，并打同名 git 标签（允许 `v` 前缀）。日常提交不改。补丁位用于已发布版本上的缺陷修复，次版本用于一次新的可安装交付，主版本留到对外稳定之后。插件 SPI 的 `apiVersion` 不随 `APP_VERSION` 变动；
+
+- **构建号与营销版本脱钩**。`APP_BUILD_VERSION`（写入 `CFBundleVersion`）是单调递增的整数。每次打出要留存的可安装包时加一，禁止回退，禁止为了对齐次版本而改写；
+
+- **未发布的包必须能被看出来**。HEAD 不是与 `APP_VERSION` 一致的干净标签时，脚本写入 `CanopyDeckSourceRevision`。`AppVersion.fullDescription` 在构建号后附 `dev`；`AppVersion.menuTitle` 仍只显示营销版本。
 
 ### 4.4 运行验证
 

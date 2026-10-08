@@ -63,3 +63,5 @@ bash scripts/build_app.sh
 # 4. 启动应用
 open build/CanopyDeck.app
 ```
+
+版本由 `scripts/build_app.sh` 的 `APP_VERSION` 与 `APP_BUILD_VERSION` 注入。不是发布标签上的干净构建时，设置里的版本行会带 `dev`。何时改这两个值见 `AGENTS.md` 4.3。
