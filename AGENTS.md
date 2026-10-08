@@ -12,6 +12,7 @@
 4. [视口体系与流体交互准则](#3-视口体系与流体交互准则)
 5. [研发自测与发布闭环工作流](#4-研发自测与发布闭环工作流)
 6. [编码规范与协作纪律](#5-编码规范与协作纪律)
+7. [Cursor Cloud 环境](#6-cursor-cloud-环境)
 
 ***
 
@@ -456,6 +457,14 @@ open build/CanopyDeck.app
   - **严禁在代码或文档中引入 Emoji 符号**；
 
 - 遇到需要撤销历史的场景，必须通过前向安全提交或精准安全检出解决。
+
+***
+
+## 6. Cursor Cloud 环境
+
+Cloud Agent 的虚拟机是 Linux。本仓库的可执行目标与测试目标依赖 AppKit、SwiftUI 与 Objective-C 互操作，`swift build`、`swift test` 与 `scripts/build_app.sh` 只能在 macOS 上完成。Linux 环境提供与 `Package.swift` 的 `swift-tools-version` 一致的 Swift 工具链（Swiftly 安装，`swift` / `swiftc` / `swiftly` / `sourcekit-lsp` 位于 `/usr/local/bin`）。
+
+Linux 上可执行的产品验证：用 `swiftc` 编译 `Sources/CanopyPluginSPI` 中除 `CanopyPluginXPCTransport.swift` 与 `PluginXPCTransportBridge.swift` 以外的源文件，构造 `PluginDescriptor` 与 `PluginSnapshot` 并做 Codable 往返。这两份 XPC 源文件使用 `@objc`，在 Linux 上无法编译。全量测试与 `.app` 打包仍按第 4 章在 macOS 上执行。
 
 ***
 
