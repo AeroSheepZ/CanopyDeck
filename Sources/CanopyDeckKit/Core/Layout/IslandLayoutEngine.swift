@@ -64,7 +64,21 @@ enum IslandLayoutEngine {
         let originY = screenFrame.maxY - viewportHeight
         return CGRect(x: originX, y: originY, width: viewportWidth, height: viewportHeight)
     }
-    
+
+    /// 展开画幅钳制到视口已有的具名上限。非有限或非正的声明改用默认展开尺寸。
+    static func clampedExpandedSize(_ size: CGSize) -> CGSize {
+        let width = (size.width.isFinite && size.width > 0)
+            ? size.width
+            : FluidTheme.Dimension.DEFAULT_EXTENDED_WIDTH
+        let height = (size.height.isFinite && size.height > 0)
+            ? size.height
+            : FluidTheme.Dimension.DEFAULT_EXTENDED_HEIGHT
+        return CGSize(
+            width: min(width, FluidTheme.Dimension.MAX_VIEWPORT_WIDTH),
+            height: min(height, FluidTheme.Dimension.VIEWPORT_HEIGHT)
+        )
+    }
+
     /// 计算灵动岛胶囊在本屏屏幕坐标系中的有效交互矩形（全局 Cocoa 坐标）
     /// 悬停感知与 Hit-Test 必须同源于此：视图层不得再自行判定 hover，否则悬停意图将出现两个所有者
     static func capsuleScreenRect(
@@ -134,8 +148,9 @@ enum IslandLayoutEngine {
             compactHeight = geometry.statusBarHeight
         }
         
-        let capsuleWidth = isExpanded ? expandedSize.width : compactWidth
-        let capsuleHeight = isExpanded ? expandedSize.height : compactHeight
+        let expanded = Self.clampedExpandedSize(expandedSize)
+        let capsuleWidth = isExpanded ? expanded.width : compactWidth
+        let capsuleHeight = isExpanded ? expanded.height : compactHeight
         let cornerRadius = isExpanded
             ? FluidTheme.CornerRadius.EXTENDED_BOTTOM
             : FluidTheme.CornerRadius.COMPACT_BOTTOM

@@ -47,8 +47,10 @@ public enum CanopyPluginXPCConstants {
     public static let currentAPIVersion: Int = 1
     /// 错误域标识
     public static let errorDomain = "com.canopydeck.plugin.xpc"
-    /// 匿名 endpoint 一次性交接的等待上限。超时视同拉起失败。
-    public static let ENDPOINT_HANDOFF_TIMEOUT: TimeInterval = 5
+    /// 当前 SPI 调用的等待上限。管道与 XPC 客户端共用。
+    public static let CALL_TIMEOUT: TimeInterval = 5
+    /// 匿名 endpoint 一次性交接的等待上限。与调用超时同一时长。
+    public static let ENDPOINT_HANDOFF_TIMEOUT: TimeInterval = CALL_TIMEOUT
     /// endpoint 归档帧的最大字节数。超过即视为非法帧。
     public static let ENDPOINT_FRAME_MAX_BYTES: UInt32 = 65_536
 }

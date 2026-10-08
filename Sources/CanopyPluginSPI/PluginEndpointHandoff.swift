@@ -6,13 +6,7 @@ import Foundation
 public enum PluginEndpointHandoff {
     public static func write(endpoint: NSXPCListenerEndpoint, to handle: FileHandle) throws {
         let payload = try NSKeyedArchiver.archivedData(withRootObject: endpoint, requiringSecureCoding: true)
-        guard payload.count <= CanopyPluginXPCConstants.ENDPOINT_FRAME_MAX_BYTES else {
-            throw CanopyPluginXPCError.invalidResponse
-        }
-        var length = UInt32(payload.count).bigEndian
-        var packet = Data(bytes: &length, count: MemoryLayout<UInt32>.size)
-        packet.append(payload)
-        try handle.write(contentsOf: packet)
+        try PluginPipeFraming.writeFrame(payload: payload, to: handle)
     }
     
     /// 阻塞读满一帧。调用方必须放在主线程之外，避免卡住宿主。
@@ -42,29 +36,13 @@ public enum PluginEndpointHandoff {
     }
     
     private static func readFrame(from handle: FileHandle) throws -> NSXPCListenerEndpoint {
-        let header = try readExact(from: handle, count: MemoryLayout<UInt32>.size)
-        let length = header.withUnsafeBytes { raw in
-            UInt32(bigEndian: raw.load(as: UInt32.self))
-        }
-        guard length > 0, length <= CanopyPluginXPCConstants.ENDPOINT_FRAME_MAX_BYTES else {
+        guard let payload = try PluginPipeFraming.readFramePayload(from: handle) else {
             throw CanopyPluginXPCError.invalidResponse
         }
-        let payload = try readExact(from: handle, count: Int(length))
         guard let endpoint = try NSKeyedUnarchiver.unarchivedObject(ofClass: NSXPCListenerEndpoint.self, from: payload) else {
             throw CanopyPluginXPCError.invalidResponse
         }
         return endpoint
-    }
-    
-    private static func readExact(from handle: FileHandle, count: Int) throws -> Data {
-        var buffer = Data()
-        while buffer.count < count {
-            guard let chunk = try handle.read(upToCount: count - buffer.count), !chunk.isEmpty else {
-                throw CanopyPluginXPCError.invalidResponse
-            }
-            buffer.append(chunk)
-        }
-        return buffer
     }
 }
 

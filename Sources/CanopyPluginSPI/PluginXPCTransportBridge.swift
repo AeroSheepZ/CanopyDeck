@@ -193,7 +193,7 @@ public final class CanopyPluginServiceXPCClient: CanopyPluginService, @unchecked
     private let remote: CanopyPluginServiceXPCProtocol
     private let timeoutInterval: TimeInterval
     
-    public init(remote: CanopyPluginServiceXPCProtocol, timeoutInterval: TimeInterval = 5.0) {
+    public init(remote: CanopyPluginServiceXPCProtocol, timeoutInterval: TimeInterval = CanopyPluginXPCConstants.CALL_TIMEOUT) {
         self.remote = remote
         self.timeoutInterval = timeoutInterval
     }

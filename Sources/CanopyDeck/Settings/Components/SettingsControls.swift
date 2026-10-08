@@ -84,3 +84,22 @@ struct SettingsToggleRow: View {
         }
     }
 }
+
+/// 一组快捷键键帽。符号由平台从快捷键声明转换，插件不自己画。
+struct SettingsShortcutKeys: View {
+    let symbols: [String]
+    
+    var body: some View {
+        HStack(spacing: FluidTheme.Panel.KEYCAP_SPACING) {
+            ForEach(symbols, id: \.self) { symbol in
+                Text(symbol)
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
+                    .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+                    .padding(.horizontal, FluidTheme.Panel.KEYCAP_HORIZONTAL_PADDING)
+                    .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
+                    .background(Color.white.opacity(FluidTheme.Panel.ACTION_BACKGROUND_OPACITY))
+                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+            }
+        }
+    }
+}

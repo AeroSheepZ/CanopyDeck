@@ -28,10 +28,11 @@ public final class PluginProcessInstance: Identifiable {
     public let bundleURL: URL?
     /// 插件可执行文件路径
     public let executableURL: URL?
-    
-    /// 类型安全的插件服务接口
-    public let service: any CanopyPluginService
-    
+    /// 扫描时认下的目录种类。崩溃重拉要用它，不能再猜。
+    var bundleOrigin: PluginBundleOrigin?
+    /// 类型安全的插件服务接口。进程重新拉起时替换。
+    public private(set) var service: any CanopyPluginService
+
     /// 连续崩溃历史记录时间戳
     private var crashHistory: [Date] = []
     /// 熔断窗口时长（秒）
@@ -60,6 +61,9 @@ public final class PluginProcessInstance: Identifiable {
     private var shutdownRequested = false
     /// 同一次退出只记一笔（连接失效与进程结束会各来一次）
     private var didRecordExit = false
+    /// 合并窗口里还没提交的快照
+    private var pendingSnapshot: PluginSnapshot?
+    private var mergeWindowTask: Task<Void, Never>?
     
     public init(
         id: String,
@@ -69,8 +73,8 @@ public final class PluginProcessInstance: Identifiable {
         executableURL: URL? = nil,
         connection: NSXPCConnection? = nil,
         process: Process? = nil,
-        maxCrashCount: Int = 3,
-        crashWindowSeconds: TimeInterval = 30.0,
+        maxCrashCount: Int = PluginProcessInstance.MAX_CRASH_COUNT,
+        crashWindowSeconds: TimeInterval = PluginProcessInstance.CRASH_WINDOW_SECONDS,
         debounceInterval: TimeInterval = FluidTheme.Timing.ENGAGED_DEBOUNCE_INTERVAL
     ) {
         self.id = id
@@ -106,14 +110,44 @@ public final class PluginProcessInstance: Identifiable {
         }
     }
     
-    /// 接收快照（由宿主端 Host Bridge 投递，去重保护杜绝无效刷新）
+    /// 熔断窗口内允许的崩溃次数
+    public static let MAX_CRASH_COUNT = 3
+    /// 熔断窗口时长
+    public static let CRASH_WINDOW_SECONDS: TimeInterval = 30
+
+    /// 接收快照。窗口内后来的快照合并成窗口结束时的一次提交。
     public func applySnapshot(_ snapshot: PluginSnapshot) {
         guard !isDegraded else { return }
+        if mergeWindowTask == nil {
+            commitSnapshot(snapshot)
+            armMergeWindow()
+        } else {
+            pendingSnapshot = snapshot
+        }
+    }
+
+    private func armMergeWindow() {
+        let interval = FluidTheme.Timing.SNAPSHOT_MERGE_INTERVAL
+        mergeWindowTask = Task { @MainActor [weak self] in
+            let nanos = UInt64(interval * 1_000_000_000)
+            try? await Task.sleep(nanoseconds: nanos)
+            guard let self, !Task.isCancelled else { return }
+            self.mergeWindowTask = nil
+            if let pending = self.pendingSnapshot {
+                self.pendingSnapshot = nil
+                self.commitSnapshot(pending)
+                self.armMergeWindow()
+            }
+        }
+    }
+
+    private func commitSnapshot(_ snapshot: PluginSnapshot) {
+        guard !isDegraded else { return }
         guard currentSnapshot != snapshot else { return }
-        self.currentSnapshot = snapshot
+        currentSnapshot = snapshot
         onSnapshotUpdated?(snapshot)
     }
-    
+
     /// 接收 engaged 变更通知（带防抖保护，docs 4.2）
     public func applyEngaged(_ engaged: Bool) {
         guard !isDegraded else { return }
@@ -166,6 +200,9 @@ public final class PluginProcessInstance: Identifiable {
     public func markDegraded() {
         engagedDebounceTask?.cancel()
         engagedDebounceTask = nil
+        mergeWindowTask?.cancel()
+        mergeWindowTask = nil
+        pendingSnapshot = nil
         self.isDegraded = true
         self.currentSnapshot = nil
         self.isEngaged = false
@@ -223,16 +260,29 @@ public final class PluginProcessInstance: Identifiable {
         shutdownRequested = true
     }
     
-    /// 接上已经建立的 NSXPC 连接，并留住宿主侧导出对象。
-    func attach(
-        connection: NSXPCConnection,
-        adapter: PluginInstanceHostAdapter
-    ) {
-        self.connection = connection
-        self.hostAdapter = adapter
+    var isProcessRunning: Bool {
+        process?.isRunning == true
+    }
+
+    func rememberOrigin(_ origin: PluginBundleOrigin) {
+        bundleOrigin = origin
+    }
+
+    func prepareForRelaunch() {
+        didRecordExit = false
+        shutdownRequested = false
+    }
+
+    func replaceRuntime(service: any CanopyPluginService, process: Process) {
+        self.service = service
+        self.process = process
+    }
+
+    func retainHostAdapter(_ adapter: PluginInstanceHostAdapter) {
+        hostAdapter = adapter
         adapter.instance = self
     }
-    
+
     /// 连接失效或进程结束。同一次退出只处理一次；正常退出不计崩溃。
     func noteConnectionEnded(relaunch: (@MainActor (URL) -> Void)? = nil) {
         guard !didRecordExit else { return }
@@ -253,6 +303,9 @@ public final class PluginProcessInstance: Identifiable {
     public func terminate() {
         engagedDebounceTask?.cancel()
         engagedDebounceTask = nil
+        mergeWindowTask?.cancel()
+        mergeWindowTask = nil
+        pendingSnapshot = nil
         shutdownRequested = true
         service.shutdownRequest()
         connection?.invalidate()

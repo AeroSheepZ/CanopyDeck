@@ -258,6 +258,8 @@ public enum FluidTheme {
         public static let COLLAPSE_FADE_DURATION: TimeInterval = 0.20
         /// 收起侧透明度淡出启动延迟：先保持不透明让形状弹簧收缩主导视觉，再进入淡出段
         public static let COLLAPSE_FADE_DELAY: TimeInterval = 0.12
+        /// 插件快照合并窗口。同一窗口内只向渲染树提交一次。
+        public static let SNAPSHOT_MERGE_INTERVAL: TimeInterval = 1.0 / 60.0
         /// 插件 engaged 实况状态变更去抖窗口（秒，防止焦点瞬间切换横跳）
         public static let ENGAGED_DEBOUNCE_INTERVAL: TimeInterval = 0.05
     }
@@ -296,6 +298,10 @@ public enum FluidTheme {
         public static let ACTION_HORIZONTAL_PADDING: CGFloat = 6.0
         /// 行内操作按钮垂直内边距
         public static let ACTION_VERTICAL_PADDING: CGFloat = 2.0
+        /// 快捷键键帽之间的间距
+        public static let KEYCAP_SPACING: CGFloat = 2.0
+        /// 快捷键键帽水平内边距
+        public static let KEYCAP_HORIZONTAL_PADDING: CGFloat = 4.0
         /// 插件行图标尺寸
         public static let PLUGIN_ICON_FONT_SIZE: CGFloat = 11.0
         /// 空态引导卡片图标字号（全部插件被停用时由主槽位承载）
@@ -338,6 +344,16 @@ public enum FluidTheme {
         public static let ROW_VALUE_FONT_SIZE: CGFloat = 11.0
         /// 设置行次级说明与行内按钮字号
         public static let ROW_HINT_FONT_SIZE: CGFloat = 10.0
+        /// 仪表读数字号
+        public static let READOUT_VALUE_FONT_SIZE: CGFloat = 16.0
+        /// 波形统计图高度
+        public static let WAVE_CHART_HEIGHT: CGFloat = 36.0
+        /// 波形描边线宽
+        public static let WAVE_STROKE_WIDTH: CGFloat = 1.5
+        /// 波形填充在波峰处的不透明度
+        public static let WAVE_FILL_PEAK_OPACITY: Double = 0.38
+        /// 波形填充在基线处的不透明度
+        public static let WAVE_FILL_FLOOR_OPACITY: Double = 0.02
         
         // MARK: - 语义色
         /// 授权通过状态色

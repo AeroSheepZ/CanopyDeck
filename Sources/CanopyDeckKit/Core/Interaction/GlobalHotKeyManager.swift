@@ -67,6 +67,17 @@ public struct GlobalHotKey: Hashable, Sendable, CustomStringConvertible {
         modStrings.sort()
         self.rawRepresentation = (modStrings + [self.keyChar]).joined(separator: "+")
     }
+    
+    /// 键帽符号。顺序为控制、选项、上档、命令，主键单字符大写。
+    public var keycapSymbols: [String] {
+        var symbols: [String] = []
+        if modifiers.contains(.control) { symbols.append("⌃") }
+        if modifiers.contains(.option) { symbols.append("⌥") }
+        if modifiers.contains(.shift) { symbols.append("⇧") }
+        if modifiers.contains(.command) { symbols.append("⌘") }
+        symbols.append(keyChar.count == 1 ? keyChar.uppercased() : keyChar)
+        return symbols
+    }
 }
 
 /// 全局热键错误枚举（遵循 Fail-Fast 原则，冲突时原地暴露）
@@ -74,6 +85,27 @@ public enum GlobalHotKeyError: Error, Equatable, Sendable {
     case conflict(shortcut: String, existingPluginID: String)
     case invalidFormat(shortcut: String)
     case systemRegistrationFailed(shortcut: String)
+
+    /// 设置页冲突卡和命令行共用这一份文案。快捷键这一轮只展示，不提供改键。
+    public func presentedCopy(ownerName: (String) -> String) -> (title: String, detail: String) {
+        switch self {
+        case .conflict(let shortcut, let existingPluginID):
+            return (
+                "快捷键 \(shortcut) 冲突",
+                "已被 \(ownerName(existingPluginID)) 占用。快捷键只展示声明值，不能在这里改"
+            )
+        case .invalidFormat(let shortcut):
+            return (
+                "快捷键 \(shortcut) 格式无效",
+                "必须包含修饰键与字母键"
+            )
+        case .systemRegistrationFailed(let shortcut):
+            return (
+                "快捷键 \(shortcut) 注册失败",
+                "系统拒绝了这次热键占用，命令仍可从耳翼触发"
+            )
+        }
+    }
 }
 
 /// 全局快捷键管理器（B4 决策：命令入口全局热键注册、注销与冲突检测）
@@ -95,7 +127,7 @@ public final class GlobalHotKeyManager {
     private var nextCarbonID: UInt32 = 1
     private var handlerInstalled = false
     private let installsSystemHotKeys: Bool
-    private let carbonSignature: OSType = 0x43444B48
+    private static let CARBON_SIGNATURE: OSType = 0x43444B48
     
     /// 测试构造不向系统注册，避免单元测试占用真实热键。生产单例会注册并吞键。
     init(installsSystemHotKeys: Bool = false) {
@@ -177,7 +209,7 @@ public final class GlobalHotKeyManager {
         let status = RegisterEventHotKey(
             keyCode,
             carbonFlags,
-            EventHotKeyID(signature: carbonSignature, id: carbonID),
+            EventHotKeyID(signature: Self.CARBON_SIGNATURE, id: carbonID),
             GetApplicationEventTarget(),
             0,
             &hotKeyRef
@@ -192,13 +224,12 @@ public final class GlobalHotKeyManager {
     
     private func installCarbonHandlerIfNeeded() {
         guard !handlerInstalled else { return }
-        handlerInstalled = true
         var spec = EventTypeSpec(
             eventClass: OSType(kEventClassKeyboard),
             eventKind: UInt32(kEventHotKeyPressed)
         )
         let selfPointer = Unmanaged.passUnretained(self).toOpaque()
-        InstallEventHandler(
+        let status = InstallEventHandler(
             GetApplicationEventTarget(),
             { _, event, userData -> OSStatus in
                 guard let event, let userData else { return OSStatus(eventNotHandledErr) }
@@ -227,6 +258,11 @@ public final class GlobalHotKeyManager {
             selfPointer,
             nil
         )
+        guard status == noErr else {
+            NSLog("CanopyDeck: 热键事件处理安装失败 %d", status)
+            return
+        }
+        handlerInstalled = true
     }
     
     private func fireCarbonHotKey(id: UInt32) {

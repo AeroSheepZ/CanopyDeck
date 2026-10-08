@@ -30,23 +30,40 @@ public enum PluginPipeMessage: Codable, Sendable {
     case logEntry(entry: PluginLogEntry)
 }
 
-/// 管道帧编码器与解码器（4 字节大端网络字节序长度前缀 + JSON 负载）
+/// 管道帧编码器与解码器（长度前缀 + JSON 负载）
 public enum PluginPipeFraming {
+    public static let LENGTH_PREFIX_BYTES = MemoryLayout<UInt32>.size
+
     public static func write(message: PluginPipeMessage, to handle: FileHandle) throws {
         let payload = try PluginJSONCoding.encode(message)
+        try writeFrame(payload: payload, to: handle)
+    }
+
+    public static func writeFrame(payload: Data, to handle: FileHandle) throws {
+        guard payload.count > 0, payload.count <= Int(CanopyPluginXPCConstants.ENDPOINT_FRAME_MAX_BYTES) else {
+            throw CanopyPluginXPCError.invalidResponse
+        }
         var length = UInt32(payload.count).bigEndian
-        var packet = Data(bytes: &length, count: 4)
+        var packet = Data(bytes: &length, count: LENGTH_PREFIX_BYTES)
         packet.append(payload)
         try handle.write(contentsOf: packet)
     }
-    
+
     public static func readMessage(from handle: FileHandle) throws -> PluginPipeMessage? {
-        guard let lengthData = try handle.read(upToCount: 4), lengthData.count == 4 else {
+        guard let payload = try readFramePayload(from: handle) else { return nil }
+        return try PluginJSONCoding.decode(PluginPipeMessage.self, from: payload)
+    }
+
+    /// 读满一帧负载。对端关闭时返回 nil。长度越界直接拒绝，不按声明分配。
+    public static func readFramePayload(from handle: FileHandle) throws -> Data? {
+        guard let lengthData = try handle.read(upToCount: LENGTH_PREFIX_BYTES),
+              lengthData.count == LENGTH_PREFIX_BYTES else {
             return nil
         }
         let length = lengthData.withUnsafeBytes { $0.load(as: UInt32.self).bigEndian }
-        guard length > 0 else { return nil }
-        
+        guard length > 0, length <= CanopyPluginXPCConstants.ENDPOINT_FRAME_MAX_BYTES else {
+            throw CanopyPluginXPCError.invalidResponse
+        }
         var buffer = Data()
         buffer.reserveCapacity(Int(length))
         while buffer.count < Int(length) {
@@ -56,7 +73,7 @@ public enum PluginPipeFraming {
             }
             buffer.append(chunk)
         }
-        return try PluginJSONCoding.decode(PluginPipeMessage.self, from: buffer)
+        return buffer
     }
 }
 
@@ -111,7 +128,7 @@ public final class PluginPipeHostTransport: CanopyPluginService, @unchecked Send
     public var onLogEntry: (@Sendable (PluginLogEntry) -> Void)?
     public var onDisconnect: (@Sendable () -> Void)?
     
-    public init(readHandle: FileHandle, writeHandle: FileHandle, timeoutInterval: TimeInterval = 5.0) {
+    public init(readHandle: FileHandle, writeHandle: FileHandle, timeoutInterval: TimeInterval = CanopyPluginXPCConstants.CALL_TIMEOUT) {
         self.readHandle = readHandle
         self.channel = PipeHostChannel(writeHandle: writeHandle)
         self.timeoutInterval = timeoutInterval

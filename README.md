@@ -6,7 +6,7 @@
 [![Platform](https://img.shields.io/badge/Platform-macOS%2014.0%2B-orange.svg)](https://www.apple.com/macos/)
 [![Language](https://img.shields.io/badge/Language-Swift%206.4%2B-brightgreen.svg)](https://swift.org)
 [![Dependencies](https://img.shields.io/badge/Dependencies-0%20(Pure%20Native)-blue.svg)](Package.swift)
-[![Tests](https://img.shields.io/badge/Tests-87%20passed-success.svg)](Tests/CanopyDeckTests)
+[![Tests](https://img.shields.io/badge/Tests-passed-success.svg)](Tests/CanopyDeckTests)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 ---
@@ -23,9 +23,9 @@
 - **硬件级事件物理穿透 (Zero-Occlusion Passthrough)**：仅在可见灵动岛胶囊有效像素区认领鼠标，透明区域 100% 物理直通底层应用（底层浏览器标签栏、书签栏点击毫无阻碍）。
 - **零面孔铁律与流体唤醒 (Zero-Face & Fluid Wake-up)**：平台层坚持纯净基础设施定位，绝不内建任何功能面孔。无插件或未产生指示器时耳翼自动收拢不可见，**岛随内容醒来**；在 Apple 物理弹簧驱动下如破茧展翅般舒展。
 - **非对称三区空间拓扑与三槽架构 (`IslandSpatialLayout`)**：独创强类型空间拓扑网格，彻底避让物理刘海硬件盲区；展开态 100% 榨干刘海两翼空间（左翼导航/徽标、右翼操作/指示），主视口于刘海下方安全展开。
-- **XPC 进程隔离与声明式 SPI (`CanopyPluginSPI`)**：插件逻辑运行于独立 XPC 子进程（崩溃隔离、权限最小化、超时 Fail-Fast 降级），仅向宿主传输 Codable 数据；**UI 渲染恒在宿主主进程主线程直读**，坚守渲染树严禁跨进程触碰与空闲态 0 CPU 铁律。
-- **命令层入口与全局热键 (`GlobalHotKeyManager`)**：支持插件声明命令清单与全局快捷键唤醒，右耳翼全量聚合命令入口，热键冲突显式上报用户裁决。
-- **插件偏好 Schema 自动表单与二级持久化**：插件声明配置 Schema，宿主在设置面板内自动生成表单，经 `SettingsStore` 二级命名空间与 Keychain 安全持久化。
+- **插件与灵动岛分开运行**：插件出问题不会把灵动岛一起带走。命令、快捷键和偏好都在岛内的插件页里看。
+- **命令层入口与全局热键 (`GlobalHotKeyManager`)**：插件声明命令与全局快捷键，右耳翼聚合命令入口，热键命中后前台应用收不到该键。冲突在设置里标出。
+- **插件页由平台统一绘制**：列表看名称、描述、快捷键与开关；点进详情看命令、键帽和该插件声明的偏好。偏好经 `SettingsStore` 二级命名空间与 Keychain 持久化。插件不自绘设置界面。
 - **灵动岛内嵌设置面板**：偏好、插件与系统三个分组全量在灵动岛展开态视口内自闭环呈现，全程不产生任何独立原生窗口。
 - **权限探针与按需呈现 (`PermissionManager`)**：辅助功能权限为碰顶唤出的前置依赖，未授权时显式降级并在日志暴露；设置面板只呈现当前版本真正消费的权限。
 - **100% 官方公开 API 与零外部依赖**：零私有 CGS 黑魔法，零第三方包，无畏 macOS 大版本升级。
@@ -42,9 +42,9 @@
 | **依赖与模块** | SPM 单 Package + 内部清晰目录分层 | 零第三方重型依赖库（Zero External Dependencies），极速冷编译与高鲁棒性。 |
 | **数据持久化** | 强类型 Codable JSON / UserDefaults / Keychain | 封装为 `SettingsStore` 单入口（支持插件二级命名空间与 Keychain 凭据），拒绝散落 `@AppStorage`；拒绝 SwiftData 避免常驻内存膨胀。 |
 | **网络层** | 原生 URLSession + async/await | 纯标准库实现，严禁引入 Alamofire 等冗余第三方包。 |
-| **扩展系统** | XPC 独立子进程 + 宿主主线程 120Hz 声明式映射 | 进程隔离确保崩溃不波及宿主；双层 SPI 传输只传 Codable 数据包，UI 渲染恒在主进程主线程，空闲态 0 CPU 占用。 |
+| **扩展系统** | 插件单独运行 | 插件出问题不会把灵动岛一起带走。通道与契约见设计文档，本表不复述。 |
 | **权限管理** | Accessibility 为必需依赖，ScreenCapture 仅保留探针 | 设置面板只呈现当前版本实际消费的权限；未授权时显式降级并在日志暴露，杜绝隐性失效。 |
-| **测试与质量** | Swift Testing + XCTest | 全量 87 个自动化测试用例 100% 覆盖几何测绘、空间拓扑、状态机、持久化仓储、权限探针、全局热键与 XPC 插件双层 SPI。 |
+| **测试与质量** | Swift Testing + XCTest | 全量自动化测试覆盖几何测绘、空间拓扑、状态机、持久化仓储、权限探针、全局热键与插件双层 SPI。 |
 
 ---
 

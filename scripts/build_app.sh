@@ -7,9 +7,9 @@ cd "${PROJECT_DIR}"
 
 APP_NAME="CanopyDeck"
 # 版本号单一来源：CFBundleShortVersionString 须与 git 发布标签保持一致
-APP_VERSION="0.7.0"
+APP_VERSION="0.8.0"
 # 构建序号：CFBundleVersion，每次发版递增
-APP_BUILD_VERSION="7"
+APP_BUILD_VERSION="8"
 
 # 版本一致性闸门
 # 若当前 HEAD 恰好打有标签，其版本号必须与 APP_VERSION 一致，杜绝「git 标签版本 != .app

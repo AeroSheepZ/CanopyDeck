@@ -43,6 +43,7 @@ public struct PluginContentView: View {
                     PluginContentView(content: child, depth: depth + 1, onAction: onAction)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             
         case .text(let text, let style):
             Text(text)
@@ -50,6 +51,7 @@ public struct PluginContentView: View {
                     size: mapFontSize(style.fontScale),
                     weight: style.isBold ? .bold : .regular
                 ))
+                .monospacedDigit()
                 .foregroundColor(.white.opacity(
                     style.isSecondary
                     ? FluidTheme.Panel.TEXT_SECONDARY_OPACITY
@@ -82,11 +84,12 @@ public struct PluginContentView: View {
         case .grid(let rows):
             VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                    HStack(alignment: .top, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                         ForEach(Array(row.enumerated()), id: \.offset) { _, item in
                             PluginContentView(content: item, depth: depth + 1, onAction: onAction)
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             
@@ -150,6 +153,9 @@ public struct PluginContentView: View {
                 .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            
+        case .wave(let wave):
+            WaveChart(samples: wave.samples, capacity: wave.capacity, tone: wave.tone)
         }
     }
     
@@ -221,14 +227,129 @@ public struct PluginContentView: View {
         case .small: return FluidTheme.Panel.ROW_HINT_FONT_SIZE
         case .medium: return FluidTheme.Panel.ROW_LABEL_FONT_SIZE
         case .large: return FluidTheme.Panel.PLACEHOLDER_ICON_FONT_SIZE
+        case .readout: return FluidTheme.Panel.READOUT_VALUE_FONT_SIZE
         }
     }
     
     private func mapSpacerSize(_ size: PluginRelativeSize) -> CGFloat {
         switch size {
-        case .small: return FluidTheme.Panel.SECTION_SPACING
+        case .small, .readout: return FluidTheme.Panel.SECTION_SPACING
         case .medium: return FluidTheme.Panel.SECTION_GAP
         case .large: return FluidTheme.Panel.CARD_PADDING
+        }
+    }
+}
+
+/// 波形统计图：样本靠右排进固定槽位，新点从右侧进入，旧点向左移出。
+private struct WaveChart: View {
+    let samples: [Double]
+    let capacity: Int
+    let tone: PluginWaveTone
+    
+    var body: some View {
+        let tint = fillColor
+        ZStack {
+            VStack {
+                Spacer(minLength: 0)
+                Rectangle()
+                    .fill(Color.white.opacity(FluidTheme.Panel.DIVIDER_OPACITY))
+                    .frame(height: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
+            }
+            WaveFillShape(samples: samples, capacity: capacity)
+                .fill(LinearGradient(
+                    colors: [
+                        tint.opacity(FluidTheme.Panel.WAVE_FILL_PEAK_OPACITY),
+                        tint.opacity(FluidTheme.Panel.WAVE_FILL_FLOOR_OPACITY)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ))
+            WaveLineShape(samples: samples, capacity: capacity)
+                .stroke(
+                    tint,
+                    style: StrokeStyle(
+                        lineWidth: FluidTheme.Panel.WAVE_STROKE_WIDTH,
+                        lineCap: .round,
+                        lineJoin: .round
+                    )
+                )
+        }
+        .frame(height: FluidTheme.Panel.WAVE_CHART_HEIGHT)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    
+    private var fillColor: Color {
+        switch tone {
+        case .neutral:
+            return FluidTheme.ColorPalette.STATUS_INTERACTION_BLUE
+        case .warning:
+            return FluidTheme.Panel.STATUS_WARNING_COLOR
+        }
+    }
+}
+
+private struct WaveLineShape: Shape {
+    let samples: [Double]
+    let capacity: Int
+    
+    func path(in rect: CGRect) -> Path {
+        WaveGeometry.linePath(samples: samples, capacity: capacity, in: rect)
+    }
+}
+
+private struct WaveFillShape: Shape {
+    let samples: [Double]
+    let capacity: Int
+    
+    func path(in rect: CGRect) -> Path {
+        WaveGeometry.fillPath(samples: samples, capacity: capacity, in: rect)
+    }
+}
+
+private enum WaveGeometry {
+    static func linePath(samples: [Double], capacity: Int, in rect: CGRect) -> Path {
+        let points = plotPoints(samples: samples, capacity: capacity, in: rect)
+        guard let first = points.first else { return Path() }
+        var path = Path()
+        path.move(to: first)
+        guard points.count > 1 else { return path }
+        for index in 1..<points.count {
+            let previous = points[index - 1]
+            let current = points[index]
+            let midX = (previous.x + current.x) / 2
+            path.addCurve(
+                to: current,
+                control1: CGPoint(x: midX, y: previous.y),
+                control2: CGPoint(x: midX, y: current.y)
+            )
+        }
+        return path
+    }
+    
+    static func fillPath(samples: [Double], capacity: Int, in rect: CGRect) -> Path {
+        let points = plotPoints(samples: samples, capacity: capacity, in: rect)
+        guard let first = points.first, let last = points.last else { return Path() }
+        var path = linePath(samples: samples, capacity: capacity, in: rect)
+        path.addLine(to: CGPoint(x: last.x, y: rect.maxY))
+        path.addLine(to: CGPoint(x: first.x, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+    
+    private static func plotPoints(samples: [Double], capacity: Int, in rect: CGRect) -> [CGPoint] {
+        guard samples.allSatisfy({ $0.isFinite && (0...1).contains($0) }), capacity > 0 else { return [] }
+        guard !samples.isEmpty, rect.width > 0, rect.height > 0 else { return [] }
+        let plotted = samples.count == 1 ? [samples[0], samples[0]] : samples
+        let window = max(capacity, plotted.count, 2)
+        let step = rect.width / CGFloat(window - 1)
+        let start = window - plotted.count
+        let inset = FluidTheme.Panel.WAVE_STROKE_WIDTH / 2
+        let plotHeight = max(0, rect.height - inset * 2)
+        return plotted.enumerated().map { index, value in
+            CGPoint(
+                x: rect.minX + CGFloat(start + index) * step,
+                y: rect.minY + inset + plotHeight * (1 - CGFloat(value))
+            )
         }
     }
 }

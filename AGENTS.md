@@ -49,7 +49,7 @@ CanopyDeck 是一款专为 macOS 打造的原生模块化灵动岛宿主平台�
 | **依赖管理**  | SPM 单 Package + 内部清晰目录分层                          | 零第三方重型依赖库（Zero External Dependencies），保持极速编译、高可维护性与最小供应链攻击面。                                                      |
 | **数据持久化** | 强类型 Codable JSON / UserDefaults (`SettingsStore`) | 统一收敛为单入口强类型仓储，严禁在视图层散落 `@AppStorage`；拒绝 SwiftData/Core Data 避免拉起 SQLite 引擎引发常驻内存膨胀。                               |
 | **网络请求**  | 原生 URLSession + async/await                       | 纯标准库实现轻量网络通讯，严禁引入 Alamofire 等冗余第三方网络包。                                                                            |
-| **扩展系统**  | 声明式 Codable 契约 + XPC 逻辑进程隔离（设计基线，详见 `docs/PluginSystemDesign.md`） | 插件逻辑运行于独立 XPC 进程（崩溃隔离、调用超时 Fail-Fast 降级），与宿主只传输可序列化数据；**UI 渲染恒在主进程主线程直读，120Hz 渲染树严禁跨进程触碰**。收起后的高频挂起与进程去留见 2.8。         |
+| **扩展系统**  | 声明式 Codable 契约 + 独立子进程隔离（通道形态见 `docs/PluginSystemDesign.md` 3.2） | 插件逻辑运行于独立子进程（崩溃隔离、调用超时 Fail-Fast 降级），与宿主只传输可序列化数据；**UI 渲染恒在主进程主线程直读，120Hz 渲染树严禁跨进程触碰**。收起后的高频挂起与进程去留见 2.8。         |
 | **权限管理**  | Accessibility + ScreenCapture 双权限探针               | 统一由 `PermissionManager` 集中检测与引导，遵循 Fail-Fast 原则，未授权时显式降级并在日志暴露，杜绝隐性失效。                                            |
 | **测试与质量** | Swift Testing + XCTest                            | 基于 Apple 官方全新 Swift Testing 框架，全量覆盖几何测绘、状态机、持久化仓储、权限探针与插件 SPI。                                                    |
 
@@ -77,11 +77,13 @@ CanopyDeck/
 │   │   ├── Layout/                   # 灵动岛布局、视口 Frame 与屏幕坐标系交互矩形的唯一事实源，渲染 / Hit-Test / 悬停感知共同消费 (IslandLayoutEngine, IslandSpatialLayout)
 │   │   ├── Permissions/              # 系统权限检测与授权引导 (PermissionManager, PermissionType)
 │   │   └── Persistence/              # 用户偏好单一真实来源、持久化与取值边界 (SettingsStore, UserSettings, SettingsLimits)
-│   └── Host/                         # 灵动岛宿主视图、插槽通用支持层、XPC 插件进程治理与仲裁 (IslandHostView, IslandSurface, IslandSurfaceResolver, PluginLiveSurface, PluginProcessInstance, PluginRegistry, PluginCommandSurface, PluginContentView)
-├── Sources/CanopyPluginSPI/          # 独立共享插件 SPI 协议库（类型安全层与 XPC 传输层）
+│   └── Host/                         # 灵动岛宿主视图、插槽通用支持层、插件进程治理与仲裁 (IslandHostView, IslandSurface, IslandSurfaceResolver, PluginLiveSurface, PluginProcessInstance, PluginRegistry, PluginBundleGate, PluginMainPageStack, PluginCommandSurface, PluginContentView)
+├── Sources/CanopyPluginSPI/          # 独立共享插件 SPI 协议库（类型安全层与传输层）
 │   ├── CanopyPluginService.swift     # 插件类型安全服务协议（含 displayID 生命周期与 shutdownRequest）
-│   ├── CanopyPluginXPCTransport.swift# 底层 @objc XPC 传输层协议
+│   ├── CanopyPluginXPCTransport.swift# 底层 @objc 传输层协议
 │   ├── PluginXPCTransportBridge.swift# 双向 Codable ↔ Data 桥接与客户端代理
+│   ├── PluginPipeTransportBridge.swift # 现行分帧通道（宿主侧与插件侧）
+│   ├── PluginEndpointHandoff.swift   # 匿名 endpoint 交接类型；生产拉起不使用，见设计文档 3.2
 │   ├── PluginDescriptor.swift        # 静态描述模型与版本号
 │   ├── PluginManifest.swift          # 插件元数据与优先级
 │   ├── PluginSnapshot.swift          # 动态状态快照与指示器
@@ -89,6 +91,7 @@ CanopyDeck/
 │   ├── PluginCommands.swift          # 命令清单与全局热键描述
 │   ├── PreferenceSchema.swift        # 插件偏好声明与字段类型
 │   └── PluginHost.swift              # 宿主服务协议
+├── Plugins/SysPulse/                 # 样例插件（系统状态读数与波形），经 scripts/build_plugin.sh 打包为 .canopyplugin
 └── Tests/CanopyDeckTests/            # Swift Testing 自动化单元测试套件
     ├── NotchGeometryTests.swift      # 物理刘海居中计算、外接屏 0 宽隐退、热区跨度参数化与几何相等性测试
     ├── IslandStateMachineTests.swift # 紧凑态初始值、手动切换、插槽填充者流转复位与防抖撤销测试
@@ -98,7 +101,7 @@ CanopyDeck/
     ├── GlobalHotKeyManagerTests.swift# 全局热键注册、按键事件匹配与冲突检测测试
     ├── SettingsStoreTests.swift      # 偏好默认值、持久化更新重载、schema 演进兼容解码与 Keychain 敏感凭据存取测试
     ├── PermissionManagerTests.swift  # 权限类型枚举、深层路由 URL 与状态判定测试
-    └── CanopyPluginSPITests.swift    # 双层 SPI 契约序列化、XPC 传输桥接、超时降级与生命周期测试
+    └── CanopyPluginSPITests.swift    # 双层 SPI 契约序列化、传输桥接、超时降级与生命周期测试
 ```
 
 ### 1.3 单向数据流动拓扑
@@ -200,7 +203,7 @@ CanopyDeck/
 
 - **多屏生命周期引用计数**：全平台一个展开计数。0→1 派发一次 `onExpand(displayID:)`，1→0 派发一次 `onCollapse(displayID:)`。`displayID` 只标识把计数推过该边界的那块屏，不表示当前展开中的屏集合。拔屏且该屏处于展开态时，由 `IslandWindowCoordinator.reconcilePanels` 补发收起，避免计数泄漏。v1 快照不按屏区分内容；
 
-- **插件逻辑进程隔离与渲染铁律（设计基线，详见 `docs/PluginSystemDesign.md`）**：插件逻辑运行于独立 XPC 进程（崩溃隔离、调用超时 Fail-Fast 降级）；插件与宿主之间只传输可序列化数据（Codable），**UI 渲染恒在主进程主线程直读**——120Hz 实时渲染树严禁跨进程触碰，这是绝对红线：严禁任何跨进程形式操控渲染树，杜绝通信延迟引发的渲染撕裂与帧断层；未来若引入外部脚本，必须限制为「纯后台异步数据源」。
+- **插件逻辑进程隔离与渲染铁律（通道形态见 `docs/PluginSystemDesign.md` 3.2）**：插件逻辑运行于独立子进程（崩溃隔离、调用超时 Fail-Fast 降级）；插件与宿主之间只传输可序列化数据（Codable），**UI 渲染恒在主进程主线程直读**——120Hz 实时渲染树严禁跨进程触碰，这是绝对红线：严禁任何跨进程形式操控渲染树，杜绝通信延迟引发的渲染撕裂与帧断层；未来若引入外部脚本，必须限制为「纯后台异步数据源」。
 
 ### 2.9 依赖与网络边界不变量
 
@@ -306,7 +309,7 @@ CanopyDeck/
 
   - 任何设置组合下，本屏都必须至少保留一条可发现的通路；跨屏兜底恒为托盘菜单。
 
-- **I2 点击与悬停对称成通路**：点击紧凑胶囊 = 立即展开；点击展开态岛体的**非控件区** = 收起；点击岛外（`UserSettings.enableClickOutsideToCollapse`）= 收起。面板内控件自身的点击先于收起手势被其消费（SwiftUI 手势层级天然保证），故只有空白区会走到收起分支。**收起必须与展开对称，不允许只能进不能出。**
+- **I2 点击与悬停对称成通路**：点击紧凑胶囊 = 立即展开；点击展开态岛体的**非控件区** = 收起；点击岛外（`UserSettings.enableClickOutsideToCollapse`）= 收起。面板内控件自身的点击先于收起手势被其消费，故只有空白区会走到收起分支。控件必须把命中区铺满自己的布局范围；只认字形的按钮会把行内空白漏给收起手势。**收起必须与展开对称，不允许只能进不能出。**
 
 - **I3 显式收起后抑制悬停再展开**：任何显式收起（点击空白区、点岛外、Esc、托盘切换）后置 `IslandStateMachine.isHoverSuppressed`。理由：用户显式收起时光标必然仍在交互区内，若无抑制，悬停规则会在数十毫秒后把面板重新展开，观感即「点了没反应 / 点不动」。抑制**只挡悬停展开、不挡「光标在场」这一事实**——抑制期间光标仍停在岛内时绝不收起；解除条件唯一，且只解除一个「在场周期」：光标离开交互区域一次（`handleMouseLeave`）。显式展开（`expandByTap`）必须能立即穿透抑制态。
 
@@ -322,7 +325,11 @@ CanopyDeck/
 
   - 点击收起由命中测试后的视图手势与全局 `.leftMouseDown` / `.rightMouseDown` 监听承担，键盘 Esc 由全局 `.keyDown` 监听承担；二者的回调链只向状态机投递离散事件（`expandByTap` / `collapseExplicitly`），**严禁调用** **`cancelPendingCollapse`** **/** **`cancelPendingExpand`** **去干预悬停定时器**——两个判定源互相撤销对方的未决定时器，正是本节明文禁止的坑；
 
-  - 点击与键盘**不得并入移动节流**：被 20ms 节流吞掉的点击直接表现为「点了没反应」；岛外点击收起的判定必须**早于**屏幕下半部熔断短路，否则屏幕下半部的点击无法收起，收起通路随即残缺。
+  - 点击与键盘**不得并入移动节流**：被 `FluidTheme.Timing.MOUSE_THROTTLE_INTERVAL` 吞掉的点击直接表现为「点了没反应」；岛外点击收起的判定必须**早于**屏幕下半部熔断短路，否则屏幕下半部的点击无法收起，收起通路随即残缺。
+
+  - **应用不在前台时的移动采样**：全局监视器收不到落在未激活面板上的移动。辅助功能已授权时，`InteractionMonitor` 用只听不改的事件钩补这一段 `mouseMoved`；应用已在前台时不与本地监视重复采样。`IslandPanel` 使用 `.nonactivatingPanel`，点击岛体不激活应用。
+
+  - **点击展开后的短窗口**：点击展开后、尚未确认光标在岛内之前，忽略尚未确认的悬停离开。已经确认在岛内的离开仍收起。窗口时长是 `FluidTheme.Timing.CLICK_EXPAND_SETTLE`。同一次点击不得连着展开又收起，间隔是 `FluidTheme.Timing.CLICK_TOGGLE_COALESCE`。
 
 - **唤出区深度按屏形态分立**：光标距离屏幕顶边缘小于等于阈值即判定进入唤出区，阈值唯一出处为 `NotchGeometry.topEdgeHotZoneThreshold(hasPhysicalNotch:externalHotZoneDepth:)`——刘海屏取**固定浅阈值**（紧凑胶囊常态可见可悬停，唤出区仅作补位），平直外接屏取**偏好驱动的深阈值**（常态完全隐退、屏上无任何可见目标，顶边唤出区是唯一唤出通路），其默认值对标估算物理刘海高（`NotchGeometry.ESTIMATED_PHYSICAL_NOTCH_HEIGHT`），并随偏好 `UserSettings.externalHotZoneDepth` 可调；**二者严禁合并为同一常量**，否则外接屏唤出会因判定带过窄而退化成「盲戳一片看不见的极窄区域」；平直屏热区宽度与高度两组参数（`externalHotZoneSpan` / `externalHotZoneDepth`）各自独立可调，最小档位以「等效紧凑胶囊」占地为下限语义（见 `SettingsLimits` 与 0 章单一来源纪律），确保悬停命中带与内建屏一致；
 

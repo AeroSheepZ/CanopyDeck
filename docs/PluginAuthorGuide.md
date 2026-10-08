@@ -23,11 +23,11 @@
 CanopyDeck 坚守**逻辑进程隔离**与**主进程流体渲染**的纯净双进程拓扑：
 
 ```
-CanopyDeck 宿主进程 (Main Process)              插件子进程 (XPC Process)
+CanopyDeck 宿主进程 (Main Process)              插件子进程
 ┌────────────────────────────────────┐          ┌─────────────────────────────┐
 │ 120Hz 流体弹簧形变 / SwiftUI 渲染树 │          │ CanopyPluginService         │
 │ 像素级 Hit-Test / 手势直通底层      │          │  · 业务逻辑 / 网络请求 / 计时器│
-├────────────────────────────────────┤  NSXPC   │  · 状态快照与指示器计算     │
+├────────────────────────────────────┤  分帧管道 │  · 状态快照与指示器计算     │
 │ PluginRegistry (生命周期/仲裁/扫描) │ ═══════► ├─────────────────────────────┤
 │ PluginLiveSurface (声明式 UI 映射)  │  Codable │  · onExpand/onCollapse      │
 │ SettingsStore (偏好持久化/Keychain) │ ◄═══════ │    (展开计数见 AGENTS.md 2.8) │
@@ -35,12 +35,11 @@ CanopyDeck 宿主进程 (Main Process)              插件子进程 (XPC Process
                                                 └─────────────────────────────┘
 ```
 
+通道形态以 `docs/PluginSystemDesign.md` 3.2 为准。本手册不另定一套。
+
 ### 核心铁律
 
-1. **渲染不跨进程（绝对红线）**：
-   - 插件进程仅运行纯业务逻辑与数据计算，绝不接触任何 SwiftUI 视图树或 AppKit 控件；
-   - 跨进程（NSXPC）传输的永远是 **Codable 数据包**（`PluginSnapshot`, `PluginContent`, `PluginCommandResult`）；
-   - 宿主主进程以 120Hz 实时同步直读并映射渲染，确保绝无跨进程卡顿或帧撕裂。
+1. **渲染不跨进程**：以 `AGENTS.md` 2.8 为准，此处不复述。
 2. **零面孔铁律（岛随内容醒来）**：
    - 耳翼是否画出以 `IslandSurface.compactWingVisibility(settings:)` 为准（`AGENTS.md` 3.1）；
    - 插件推送指示内容后，耳翼按该判定长出。
@@ -80,7 +79,7 @@ let package = Package(
 
 ### 2.2 启动主入口 (main.swift)
 
-插件启动后通过 `NSXPCListener` 建立匿名 Endpoint 并与宿主建立双向通信：
+插件启动后把服务接到分帧通道上。宿主拉起进程并占用标准输入输出，插件不要往这两条流上另写日志。
 
 ```swift
 import Foundation
@@ -90,27 +89,9 @@ import CanopyPluginSPI
 struct PluginApp {
     static func main() {
         let service = MyDemoPluginService()
-        let listener = NSXPCListener.anonymous()
-        let delegate = PluginListenerDelegate(service: service)
-        listener.delegate = delegate
-        listener.resume()
-        
-        // 向宿主握手并进入 RunLoop
-        RunLoop.main.run()
-    }
-}
-
-final class PluginListenerDelegate: NSObject, NSXPCListenerDelegate {
-    let service: CanopyPluginService
-    init(service: CanopyPluginService) { self.service = service }
-    
-    func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
-        let bridge = CanopyPluginServiceXPCBridge(target: service)
-        connection.exportedInterface = NSXPCInterface(with: CanopyPluginServiceXPCProtocol.self)
-        connection.exportedObject = bridge
-        connection.remoteObjectInterface = NSXPCInterface(with: CanopyPluginHostXPCProtocol.self)
-        connection.resume()
-        return true
+        let transport = PluginPipeServiceTransport(service: service)
+        service.setHost(transport.hostClient)
+        transport.run()
     }
 }
 ```
@@ -119,17 +100,17 @@ final class PluginListenerDelegate: NSObject, NSXPCListenerDelegate {
 
 ## 3. SPI 契约与服务实现
 
-每个插件必须实现 `CanopyPluginService` 协议：
+每个插件必须实现 `CanopyPluginService` 协议。下面的 `expandedWidth` / `expandedHeight` 是插件自己的具名常量。宿主把 `preferredExpandedSize` 送进 `IslandLayoutEngine` 并钳制到引擎已有上下限（`docs/PluginSystemDesign.md` 里该字段的说明）。
 
 ```swift
 import Foundation
 import CanopyPluginSPI
 
 final class MyDemoPluginService: CanopyPluginService, @unchecked Sendable {
-    private var host: PluginHost?
+    private var host: (any PluginHost)?
     private var isExpanded: Bool = false
-    
-    func setHost(_ host: PluginHost) {
+
+    func setHost(_ host: (any PluginHost)?) {
         self.host = host
     }
     
@@ -139,16 +120,14 @@ final class MyDemoPluginService: CanopyPluginService, @unchecked Sendable {
         guard apiVersion == CanopyPluginXPCConstants.currentAPIVersion else {
             throw CanopyPluginXPCError.versionMismatch
         }
-        
+
         return PluginDescriptor(
             manifest: PluginManifest(
                 id: "com.example.mydemoplugin",
                 name: "示例微甲板",
-                description: "提供极速系统概览与快捷动作",
-                version: "1.0.0",
-                author: "Developer",
+                description: "提供系统概览与快捷动作",
                 iconSystemName: "sparkles",
-                priority: .contextualMedia // 优先级决定冲突仲裁
+                priority: .contextualMedia
             ),
             preferenceSchema: PreferenceSchema(fields: [
                 .toggle(id: "autoRefresh", label: "自动刷新", defaultValue: true)
@@ -158,15 +137,12 @@ final class MyDemoPluginService: CanopyPluginService, @unchecked Sendable {
                     id: "quickClean",
                     name: "一键清理",
                     iconSystemName: "trash",
+                    description: "清理示例缓存",
                     shortcut: "cmd+shift+c"
                 )
             ],
-            indicator: PluginIndicatorSpec(
-                hasLeading: true,
-                hasTrailing: false,
-                defaultIconSystemName: "sparkles"
-            ),
-            preferredExpandedSize: PluginSize(width: 480, height: 160),
+            indicator: PluginIndicatorSpec(defaultIconSystemName: "sparkles"),
+            preferredExpandedSize: PluginSize(width: expandedWidth, height: expandedHeight),
             apiVersion: CanopyPluginXPCConstants.currentAPIVersion
         )
     }
@@ -174,26 +150,20 @@ final class MyDemoPluginService: CanopyPluginService, @unchecked Sendable {
     // MARK: - 2. 命令执行通道
     
     func execute(commandID: PluginCommandID, parameters: [String: String]) async throws -> PluginCommandResult {
-        if commandID == "quickClean" {
-            // 执行业务操作并返回结果
-            return PluginCommandResult(
-                message: "系统缓存已成功清理！"
-            )
+        guard commandID == "quickClean" else {
+            throw CanopyPluginXPCError.invalidResponse
         }
-        return PluginCommandResult(message: "未知命令")
+        // 只有说明、没有快照：宿主压入一页。见设计文档 5.3。
+        return PluginCommandResult(message: "系统缓存已清理")
     }
-    
-    // MARK: - 3. UI 交互动作响应
-    
+
     func perform(action: PluginAction) async throws -> PluginCommandResult {
-        if action.actionID == "refresh_data" {
-            // 用户点击了刷新按钮，重新计算并返回新界面
-            let newContent = PluginContent.card(title: "状态已更新", subtitle: "刚刚", children: [
-                .text("一切运行正常", style: PluginTextStyle(color: "#00FF00", bold: true))
-            ])
-            return PluginCommandResult(snapshot: PluginSnapshot(mainContent: newContent))
+        guard action.actionID == "refresh" else {
+            throw CanopyPluginXPCError.invalidResponse
         }
-        return PluginCommandResult()
+        let page = PluginContent.text("已刷新", style: PluginTextStyle())
+        // 带快照：写回当前页，不新压一层。
+        return PluginCommandResult(snapshot: PluginSnapshot(mainContent: page))
     }
     
     // MARK: - 4. 生命周期通道 (docs 4.2)
@@ -227,47 +197,35 @@ final class MyDemoPluginService: CanopyPluginService, @unchecked Sendable {
 
 ## 4. 声明式 UI 描述树 (PluginContent)
 
-宿主根据插件推送的 `PluginContent` 递归渲染为原生 SwiftUI 组件，统一遵循 `FluidTheme` 视觉度量规范：
+宿主根据插件推送的 `PluginContent` 递归渲染为原生 SwiftUI 组件。间距与字号只声明档位，像素由宿主映射 `FluidTheme`。插件不要内联字号、颜色或间距数值。
 
-### 常用内容节点
+节点是 `stack`、`text`、`badge`、`divider`、`spacer`、`grid`、`form`、`list`、`action`、`wave`。没有 `row`、`card`、`button`、`hstack` 这几种写法。
 
 ```swift
-// 1. 纯文本与样式
-let text = PluginContent.text("CPU 使用率: 12%", style: PluginTextStyle(
-    fontSize: 13,
-    color: "#FFFFFF",
-    opacity: 0.9,
-    bold: true
+let value = PluginContent.text(
+    "42%",
+    style: PluginTextStyle(fontScale: .readout, isBold: true)
+)
+
+let wave = PluginContent.wave(PluginWave(
+    samples: [0.2, 0.45, 0.3],
+    capacity: sampleCapacity,
+    tone: .neutral
 ))
 
-// 2. 指标数据行 (Key-Value)
-let row = PluginContent.row(
-    label: "上传速度",
-    value: "1.2 MB/s",
-    iconSystemName: "arrow.up.circle.fill"
-)
+let refresh = PluginContent.action(PluginActionButton(
+    actionID: "refresh",
+    title: "立即刷新",
+    iconSystemName: "arrow.clockwise"
+))
 
-// 3. 卡片容器 (带圆角与半透明毛玻璃底座)
-let card = PluginContent.card(
-    title: "网络监视器",
-    subtitle: "Wi-Fi 5GHz",
-    children: [row]
-)
-
-// 4. 交互按钮 (点击后触发 perform(action:))
-let button = PluginContent.button(
-    id: "refresh_data",
-    label: "立即刷新",
-    iconSystemName: "arrow.clockwise",
-    isDestructive: false
-)
-
-// 5. 水平 / 垂直排布
-let layout = PluginContent.hstack(spacing: 8, children: [
-    card,
-    button
-])
+let page = PluginContent.stack([
+    PluginContent.grid([[value, wave]]),
+    refresh
+], spacing: .regular)
 ```
+
+`sampleCapacity` 由插件自己的具名常量提供。波形采样归一到 0 到 1，宿主按 `capacity` 右对齐。语气只有 `neutral` 与 `warning`。
 
 ---
 
@@ -281,10 +239,9 @@ let layout = PluginContent.hstack(spacing: 8, children: [
 let snapshot = PluginSnapshot(
     indicatorContent: PluginIndicatorContent(
         text: "85%",
-        iconSystemName: "bolt.fill",
-        tintColor: "#FFCC00"
+        iconSystemName: "bolt.fill"
     ),
-    mainContent: layout
+    mainContent: page
 )
 host?.publish(snapshot: snapshot)
 ```
@@ -314,13 +271,13 @@ PluginCommand(
 
 - **快捷键规范**：由修饰键（`cmd`, `shift`, `option`, `ctrl`）与字符键用 `+` 拼接，字母统一小写；
 - **冲突处理**：若快捷键已被其他插件优先占用，宿主遵循 Fail-Fast 阻断并在设置面板显式警示用户裁决；
-- **吞键与返回**：热键由宿主在系统级注册，命中后前台应用收不到该键（`docs/PluginSystemDesign.md` 5.3）。命令或动作带回的新主槽内容由宿主压入返回栈，返回按钮由宿主画在右耳翼，插件不提供关闭控件。
+- **吞键与返回**：热键由宿主在系统级注册，命中后前台应用收不到该键（`docs/PluginSystemDesign.md` 5.3）。带快照的命令结果写回当前页；只有纯说明才压入返回栈。返回按钮由宿主画在右耳翼，插件不提供关闭控件。设置页只展示快捷键声明，这一轮不能在面板里改键。
 
 ---
 
 ## 7. 配置 Schema 与偏好体系 (Preferences)
 
-无需手写 UI 设置页面，声明 `PreferenceSchema` 即可自动在灵动岛设置面板生成表单：
+无需手写 UI 设置页面。声明 `PreferenceSchema` 后，宿主在插件详情的「偏好」段画出这些字段。列表页只显示插件索引，不展开整张表单。快捷键不来自这份 schema，来自命令声明，由平台画成键帽。
 
 ```swift
 let schema = PreferenceSchema(fields: [

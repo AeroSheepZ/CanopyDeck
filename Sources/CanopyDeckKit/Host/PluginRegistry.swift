@@ -1,7 +1,6 @@
 import Foundation
 import AppKit
 import CoreGraphics
-import Security
 import CanopyPluginSPI
 
 /// 插件注册表与激活仲裁中心：多插件注册、优先级仲裁、生命周期派发与 XPC 进程生命周期的唯一事实来源
@@ -39,46 +38,46 @@ public final class PluginRegistry {
     }
     
     /// 压在实况根页面之上的主槽页面。空栈表示正在显示焦点插件的实时 `mainContent`。
-    public private(set) var pushedMainPages: [PluginContent] = []
-    
-    var isPresentingPushedPage: Bool { !pushedMainPages.isEmpty }
-    
+    private var pageStack = PluginMainPageStack()
+    /// 进程还没起来时，同一插件只允许一次拉起。
+    private var launchTasks: [String: Task<Void, Error>] = [:]
+    /// 0→1 那一次展开所在的屏。当时还没有焦点插件时，等它出现再补发 onExpand。
+    private var pendingExpandDisplayID: UInt32 = 0
+
+    var pushedMainPages: [PluginContent] { pageStack.pages }
+
+    var isPresentingPushedPage: Bool { pageStack.isPresentingPushedPage }
+
     var presentedMainContent: PluginContent? {
-        if let top = pushedMainPages.last { return top }
+        if let top = pageStack.top { return top }
         return activePlugin?.currentSnapshot?.mainContent
     }
-    
-    /// 带快照的结果写回当前页：根页更新实况，已压入的页替换栈顶。只有纯消息才压入新页。
+
+    /// 当前结果页上的动作该发给谁。压入的页发给产出它的插件，根页发给焦点插件。
+    var actionPlugin: PluginProcessInstance? {
+        if pageStack.isPresentingPushedPage, let ownerID = pageStack.ownerID {
+            return plugin(forID: ownerID)
+        }
+        return activePlugin
+    }
+
+    /// 带快照且属主就是当前页时写回。属主不同，或只有说明，压入新页。
     func pushCommandResult(_ result: PluginCommandResult, plugin: PluginProcessInstance? = nil) {
-        if let snapshot = result.snapshot {
-            let page: PluginContent
-            if let message = result.message {
-                page = .stack([
-                    .text(message, style: PluginTextStyle(fontScale: .small, isSecondary: true)),
-                    snapshot.mainContent
-                ], spacing: .regular)
-            } else {
-                page = snapshot.mainContent
-            }
-            if isPresentingPushedPage {
-                pushedMainPages[pushedMainPages.count - 1] = page
-            } else {
-                (plugin ?? activePlugin)?.applySnapshot(snapshot)
-            }
-            return
-        }
-        if let message = result.message {
-            pushedMainPages.append(.text(message, style: PluginTextStyle()))
+        if let snapshot = pageStack.receive(
+            result: result,
+            pluginID: plugin?.id,
+            activePluginID: activePlugin?.id
+        ) {
+            (plugin ?? activePlugin)?.applySnapshot(snapshot)
         }
     }
-    
+
     func popMainPage() {
-        guard !pushedMainPages.isEmpty else { return }
-        pushedMainPages.removeLast()
+        pageStack.pop()
     }
-    
+
     func clearMainPageStack() {
-        pushedMainPages.removeAll()
+        pageStack.clear()
     }
     
     /// 内部可见构造器：生产环境使用 shared 单例，测试通过 @testable 注入独立实例与隔离仓储
@@ -96,6 +95,10 @@ public final class PluginRegistry {
         )
         xpcPlugins.append(instance)
         sortXPCPlugins()
+        instance.onEngagedChanged = { [weak self] _ in
+            self?.deliverExpansionToCurrentFocus()
+        }
+        deliverExpansionToCurrentFocus()
     }
     
     /// 异步加载并握手 XPC 插件（含偏好全量下发、命令面板注册与全局热键注册，docs 6.4 / B4）
@@ -122,41 +125,13 @@ public final class PluginRegistry {
             initialValues[k] = v
         }
         instance.applyPreferences(values: initialValues)
-        
-        // 2. 动态命令面板注册与全局热键注册（docs 5.3 B4）
-        for cmd in descriptor.commands {
-            let surfaceID = IslandSurfaceID.pluginCommand(pluginID: instance.id, commandID: cmd.id)
-            let surface = PluginCommandSurface(pluginID: instance.id, command: cmd, pluginRegistry: self)
-            IslandSurfaceResolver.shared.registerBuiltin(surface, for: surfaceID)
-            
-            if let shortcut = cmd.shortcut, !shortcut.isEmpty {
-                do {
-                    try GlobalHotKeyManager.shared.register(
-                        shortcut: shortcut,
-                        pluginID: instance.id,
-                        commandID: cmd.id
-                    ) { [weak self] in
-                        self?.triggerCommand(pluginID: instance.id, command: cmd)
-                    }
-                } catch let error as GlobalHotKeyError {
-                    hotKeyConflicts.append(error)
-                    onHotKeyConflict?(error)
-                } catch {
-                    // 非预期异常直接记录
-                }
-            }
-        }
-        
-        // 3. 插件界面动作路由（含 C2 专用展开路径）
+        registerCommandChrome(for: instance)
+
         instance.onSurfaceActionRequested = { [weak self] action in
             self?.handlePluginSurfaceAction(action, pluginID: instance.id)
         }
-        
-        // 4. 插件熔断降级清理
         instance.onDegraded = { [weak self] in
-            GlobalHotKeyManager.shared.unregisterCommands(forPluginID: instance.id)
-            IslandSurfaceResolver.shared.unregisterCommands(forPluginID: instance.id)
-            self?.noteIslandExpansionDidChange(isExpanded: false)
+            self?.unregisterCommandChrome(instance.id)
         }
         
         return descriptor
@@ -187,28 +162,58 @@ public final class PluginRegistry {
         case .collapse:
             machine.collapseExplicitly()
         case .switchCommand(let commandID):
-            let surfaceID = IslandSurfaceID.pluginCommand(pluginID: pluginID, commandID: commandID)
-            machine.showSurfaceFromPlugin(surfaceID)
+            guard let command = plugin(forID: pluginID)?.descriptor?.commands.first(where: { $0.id == commandID }) else {
+                return
+            }
+            triggerCommand(pluginID: pluginID, command: command)
         }
     }
     
-    /// 触发命令：展开实况通道，把结果压进主槽返回栈（docs 5.3 / R3）。
+    /// 触发命令：先保证进程在跑，再在实况返回栈上呈现结果。
     public func triggerCommand(pluginID: String, command: PluginCommand) {
         guard let instance = plugin(forID: pluginID) else { return }
-        
-        if let displayID = targetDisplayID,
-           let machine = IslandWindowCoordinator.shared.stateMachine(for: displayID) {
-            machine.showSurfaceFromPlugin(.pluginLive)
-        }
-        
+        showLiveSurface()
         Task {
             do {
+                try await self.ensureRunning(instance)
                 let result = try await instance.service.execute(commandID: command.id, parameters: [:])
                 self.pushCommandResult(result, plugin: instance)
             } catch {
-                self.pushCommandResult(PluginCommandResult(message: "命令执行失败: \(error.localizedDescription)"))
+                self.handleInvocationFailure(error, plugin: instance)
             }
         }
+    }
+
+    /// 结果页上的动作发给产出该页的插件，不发给当时的焦点插件。
+    func performAction(actionID: String) {
+        guard let instance = actionPlugin else { return }
+        Task {
+            do {
+                try await self.ensureRunning(instance)
+                let result = try await instance.service.perform(action: PluginAction(actionID: actionID))
+                self.pushCommandResult(result, plugin: instance)
+            } catch {
+                self.handleInvocationFailure(error, plugin: instance)
+            }
+        }
+    }
+
+    private func showLiveSurface() {
+        guard let displayID = targetDisplayID,
+              let machine = IslandWindowCoordinator.shared.stateMachine(for: displayID) else { return }
+        machine.showSurfaceFromPlugin(.pluginLive)
+    }
+
+    private func handleInvocationFailure(_ error: Error, plugin: PluginProcessInstance) {
+        if let xpcError = error as? CanopyPluginXPCError, xpcError == .timeout {
+            NSLog("CanopyDeck: 插件无响应，降级 %@", plugin.id)
+            plugin.markDegraded()
+            return
+        }
+        pushCommandResult(
+            PluginCommandResult(message: "命令执行失败: \(error.localizedDescription)"),
+            plugin: plugin
+        )
     }
     
     /// 注销并终止插件（清理全局热键、命令面板与底层连接）
@@ -251,14 +256,21 @@ public final class PluginRegistry {
             plugin(forID: pluginID) != nil,
             "PluginRegistry: 尝试切换未注册插件的启用状态 - \(pluginID)"
         )
+        let instance = plugin(forID: pluginID)
         settingsStore.update { settings in
             if isEnabled {
                 settings.disabledPluginIDs.remove(pluginID)
             } else {
                 settings.disabledPluginIDs.insert(pluginID)
-                // 闲置退出机制（docs 3.2）：停用后主动通知插件退出释放资源
-                plugin(forID: pluginID)?.requestShutdown()
             }
+        }
+        guard let instance else { return }
+        if isEnabled {
+            registerCommandChrome(for: instance)
+            launchIfNeeded(instance)
+        } else {
+            unregisterCommandChrome(pluginID)
+            instance.requestShutdown()
         }
     }
     
@@ -293,7 +305,10 @@ public final class PluginRegistry {
                 continue
             }
             for url in contents where url.pathExtension == "canopyplugin" {
-                let origin = PluginBundleOrigin(directory: directory)
+                guard let origin = PluginBundleOrigin(directory: directory) else {
+                    NSLog("CanopyDeck: 拒绝未识别的插件目录 %@", directory.path)
+                    continue
+                }
                 Task {
                     await self.loadBundle(at: url, origin: origin)
                 }
@@ -325,84 +340,9 @@ public final class PluginRegistry {
         }
     }
     
-    /// 校验插件 Bundle 代码签名（docs 8.1）。不通过则拒载。
+    /// 校验插件 Bundle 代码签名。不通过则拒载。
     func verifyCodeSignature(at bundleURL: URL, origin: PluginBundleOrigin, pluginID: String) -> Bool {
-        var staticCode: SecStaticCode?
-        let urlStatus = SecStaticCodeCreateWithPath(bundleURL as CFURL, [], &staticCode)
-        guard urlStatus == errSecSuccess, let code = staticCode else {
-            NSLog("CanopyDeck: 无法读取插件签名 %@", bundleURL.path)
-            return false
-        }
-        let validity = SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSBasicValidateOnly), nil)
-        guard validity == errSecSuccess else {
-            NSLog("CanopyDeck: 插件签名无效 %@", bundleURL.path)
-            return false
-        }
-        
-        var information: CFDictionary?
-        let infoStatus = SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &information)
-        guard infoStatus == errSecSuccess, let info = information as? [String: Any] else {
-            NSLog("CanopyDeck: 无法读取插件签名信息 %@", bundleURL.path)
-            return false
-        }
-        
-        guard let flags = (info[kSecCodeInfoFlags as String] as? NSNumber)?.uint32Value else {
-            NSLog("CanopyDeck: 无法读取插件签名标志 %@", pluginID)
-            return false
-        }
-        let isAdHoc = (flags & SecCodeSignatureFlags.adhoc.rawValue) != 0
-        let signatureIdentifier = info[kSecCodeInfoIdentifier as String] as? String
-        guard signatureIdentifier == pluginID else {
-            NSLog("CanopyDeck: 插件签名标识符与 Info.plist 不一致 %@ / %@", signatureIdentifier ?? "nil", pluginID)
-            return false
-        }
-        
-        switch origin {
-        case .user:
-            guard !isAdHoc else {
-                NSLog("CanopyDeck: 用户插件目录拒绝 ad-hoc 签名 %@", pluginID)
-                return false
-            }
-            return true
-        case .development:
-            return pinDevelopmentCodeHash(info: info, pluginID: pluginID)
-        case .bundled:
-            return true
-        }
-    }
-    
-    private func pinDevelopmentCodeHash(info: [String: Any], pluginID: String) -> Bool {
-        guard let cdhash = info[kSecCodeInfoUnique as String] as? Data else {
-            NSLog("CanopyDeck: 开发插件缺少 cdhash %@", pluginID)
-            return false
-        }
-        let hex = cdhash.map { String(format: "%02x", $0) }.joined()
-        let store = devCodeHashStoreURL()
-        var pins = (try? Data(contentsOf: store)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] } ?? [:]
-        if let pinned = pins[pluginID] {
-            guard pinned == hex else {
-                NSLog("CanopyDeck: 开发插件 cdhash 与首次信任不一致 %@", pluginID)
-                return false
-            }
-            return true
-        }
-        pins[pluginID] = hex
-        guard let data = try? JSONSerialization.data(withJSONObject: pins, options: [.prettyPrinted]) else {
-            return false
-        }
-        do {
-            try data.write(to: store, options: .atomic)
-        } catch {
-            NSLog("CanopyDeck: 无法写入开发插件 cdhash 钉扎 %@", error.localizedDescription)
-            return false
-        }
-        return true
-    }
-    
-    private func devCodeHashStoreURL() -> URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSTemporaryDirectory())
-        return base.appendingPathComponent("CanopyDeck/dev-cdhash-pins.json")
+        PluginBundleGate.verify(at: bundleURL, origin: origin, pluginID: pluginID)
     }
     
     private func declaredPluginID(at bundleURL: URL) -> String? {
@@ -420,101 +360,189 @@ public final class PluginRegistry {
         guard let pluginID = declaredPluginID(at: bundleURL) else { return }
         guard verifyCodeSignature(at: bundleURL, origin: origin, pluginID: pluginID) else { return }
         guard plugin(forID: pluginID) == nil else { return }
-        
+
         let executableDir = bundleURL.appendingPathComponent("Contents/MacOS")
         guard let files = try? FileManager.default.contentsOfDirectory(at: executableDir, includingPropertiesForKeys: nil),
               let executable = files.first else {
             NSLog("CanopyDeck: 插件缺少可执行文件 %@", bundleURL.path)
             return
         }
-        
-        // 匿名 NSXPCListener 的 endpoint 含 Mach port，公开 API 只允许 NSXPCCoder 编码，
-        // 写不进管道。业务帧暂时仍走标准输入输出；身份、签名、退出计数与返回栈不依赖这条通道。
+
+        let instance = PluginProcessInstance(
+            id: pluginID,
+            service: IdlePluginService(),
+            bundleURL: bundleURL,
+            executableURL: executable
+        )
+        instance.rememberOrigin(origin)
+        do {
+            try await ensureRunning(instance)
+            _ = try await loadPlugin(instance: instance)
+            releaseProcessIfNotNeeded(instance)
+        } catch {
+            NSLog("CanopyDeck: 插件握手失败 %@ (%@)", pluginID, error.localizedDescription)
+            instance.acknowledgePlannedExit()
+            instance.terminate()
+            if !instance.isDegraded {
+                instance.markDegraded()
+            }
+        }
+    }
+
+    /// 声明了常驻指示器且已启用的插件保持运行。停用的、以及只有命令的插件握手后退出，热键留下。
+    private func releaseProcessIfNotNeeded(_ instance: PluginProcessInstance) {
+        guard instance.isProcessRunning else { return }
+        if !isEnabled(pluginID: instance.id) {
+            unregisterCommandChrome(instance.id)
+            instance.requestShutdown()
+            return
+        }
+        let declaresIndicator = instance.descriptor?.indicator != nil
+        if !declaresIndicator && expandedScreenCount == 0 && instance.isIdle {
+            instance.requestShutdown()
+        }
+    }
+
+    private func launchIfNeeded(_ instance: PluginProcessInstance) {
+        let declaresIndicator = instance.descriptor?.indicator != nil
+        let wantsProcess = isEnabled(pluginID: instance.id) && (declaresIndicator || expandedScreenCount > 0)
+        guard wantsProcess else { return }
+        Task { try? await self.ensureRunning(instance) }
+    }
+
+    private func ensureRunning(_ instance: PluginProcessInstance) async throws {
+        if instance.isProcessRunning { return }
+        guard instance.executableURL != nil else { return }
+        if let existing = launchTasks[instance.id] {
+            try await existing.value
+            return
+        }
+        let task = Task { @MainActor in
+            try await self.spawnAndHandshake(instance)
+        }
+        launchTasks[instance.id] = task
+        defer { launchTasks[instance.id] = nil }
+        try await task.value
+    }
+
+    private func spawnAndHandshake(_ instance: PluginProcessInstance) async throws {
+        guard let executable = instance.executableURL else { return }
+        instance.prepareForRelaunch()
         let hostToPlugin = Pipe()
         let pluginToHost = Pipe()
         let process = Process()
         process.executableURL = executable
         process.standardInput = hostToPlugin
         process.standardOutput = pluginToHost
-        
         let transport = PluginPipeHostTransport(
             readHandle: pluginToHost.fileHandleForReading,
             writeHandle: hostToPlugin.fileHandleForWriting
         )
-        let instance = PluginProcessInstance(
-            id: pluginID,
-            service: transport,
-            bundleURL: bundleURL,
-            executableURL: executable,
-            process: process
-        )
-        transport.onPublishSnapshot = { [weak instance] snapshot in
-            Task { @MainActor in
-                instance?.applySnapshot(snapshot)
-            }
-        }
-        transport.onUpdateEngaged = { [weak instance] engaged in
-            Task { @MainActor in
-                instance?.applyEngaged(engaged)
-            }
-        }
-        transport.onRequestSurfaceAction = { [weak instance] action in
-            Task { @MainActor in
-                instance?.applySurfaceAction(action)
-            }
-        }
+        bindHostCallbacks(transport: transport, instance: instance)
+        let pluginID = instance.id
+        let bundleURL = instance.bundleURL
+        let origin = instance.bundleOrigin
         let noteExit: @Sendable () -> Void = { [weak self, weak instance] in
             Task { @MainActor in
-                instance?.noteConnectionEnded { bundleURL in
+                instance?.noteConnectionEnded { _ in
+                    guard let bundleURL, let origin else { return }
                     self?.relaunch(bundleURL: bundleURL, origin: origin, pluginID: pluginID)
                 }
             }
         }
         transport.onDisconnect = noteExit
         process.terminationHandler = { _ in noteExit() }
-        
-        do {
-            try process.run()
-        } catch {
-            NSLog("CanopyDeck: 插件进程拉起失败 %@ (%@)", pluginID, error.localizedDescription)
-            return
-        }
+        instance.replaceRuntime(service: transport, process: process)
+        try process.run()
         try? hostToPlugin.fileHandleForReading.close()
         try? pluginToHost.fileHandleForWriting.close()
-        
-        do {
-            _ = try await loadPlugin(instance: instance)
-        } catch {
-            NSLog("CanopyDeck: 插件握手失败 %@ (%@)", pluginID, error.localizedDescription)
-            instance.acknowledgePlannedExit()
-            process.terminate()
-            instance.markDegraded()
+        if instance.descriptor != nil {
+            _ = try await instance.handshake()
         }
     }
-    
+
+    private func bindHostCallbacks(transport: PluginPipeHostTransport, instance: PluginProcessInstance) {
+        let adapter = PluginInstanceHostAdapter()
+        instance.retainHostAdapter(adapter)
+        transport.onPublishSnapshot = { adapter.publish(snapshot: $0) }
+        transport.onUpdateEngaged = { adapter.update(engaged: $0) }
+        transport.onRequestSurfaceAction = { adapter.request(surfaceAction: $0) }
+        transport.onLogEntry = { adapter.log(entry: $0) }
+    }
+
     private func relaunch(bundleURL: URL, origin: PluginBundleOrigin, pluginID: String) {
         detachTerminated(pluginID: pluginID)
         Task {
             await loadBundle(at: bundleURL, origin: origin)
         }
     }
-    
+
     private func detachTerminated(pluginID: String) {
-        GlobalHotKeyManager.shared.unregisterCommands(forPluginID: pluginID)
-        IslandSurfaceResolver.shared.unregisterCommands(forPluginID: pluginID)
+        unregisterCommandChrome(pluginID)
         xpcPlugins.removeAll { $0.id == pluginID }
     }
-    
-    // MARK: - 生命周期引用计数
-    
-    /// 屏幕展开态变化上报（多屏引用计数与 displayID 通道，AGENTS.md 2.8 / docs 4.2）：
+
+    private func registerCommandChrome(for instance: PluginProcessInstance) {
+        guard isEnabled(pluginID: instance.id), let descriptor = instance.descriptor else { return }
+        unregisterCommandChrome(instance.id)
+        for cmd in descriptor.commands {
+            let surfaceID = IslandSurfaceID.pluginCommand(pluginID: instance.id, commandID: cmd.id)
+            let surface = PluginCommandSurface(pluginID: instance.id, command: cmd)
+            IslandSurfaceResolver.shared.registerBuiltin(surface, for: surfaceID)
+            guard let shortcut = cmd.shortcut, !shortcut.isEmpty else { continue }
+            let normalized = GlobalHotKey(shortcut: shortcut)?.rawRepresentation ?? shortcut
+            hotKeyConflicts.removeAll { conflict in
+                switch conflict {
+                case .conflict(let raw, _), .invalidFormat(let raw), .systemRegistrationFailed(let raw):
+                    return raw == shortcut || raw == normalized
+                }
+            }
+            do {
+                try GlobalHotKeyManager.shared.register(
+                    shortcut: shortcut,
+                    pluginID: instance.id,
+                    commandID: cmd.id
+                ) { [weak self] in
+                    self?.triggerCommand(pluginID: instance.id, command: cmd)
+                }
+            } catch let error as GlobalHotKeyError {
+                hotKeyConflicts.append(error)
+                onHotKeyConflict?(error)
+            } catch {
+                NSLog("CanopyDeck: 热键注册失败 %@ (%@)", instance.id, error.localizedDescription)
+            }
+        }
+    }
+
+    private func unregisterCommandChrome(_ pluginID: String) {
+        GlobalHotKeyManager.shared.unregisterCommands(forPluginID: pluginID)
+        IslandSurfaceResolver.shared.unregisterCommands(forPluginID: pluginID)
+    }
+
+    private func deliverExpansionToCurrentFocus() {
+        guard expandedScreenCount > 0 else { return }
+        guard xpcLifecycleOwner == nil, let plugin = activePlugin else { return }
+        xpcLifecycleOwner = plugin
+        let displayID = pendingExpandDisplayID
+        if plugin.isProcessRunning || plugin.executableURL == nil {
+            plugin.onExpand(displayID: displayID)
+            return
+        }
+        Task { @MainActor in
+            try? await self.ensureRunning(plugin)
+            guard self.expandedScreenCount > 0, self.xpcLifecycleOwner === plugin else { return }
+            plugin.onExpand(displayID: displayID)
+        }
+    }
+
+    /// 屏幕展开态变化上报（多屏引用计数与 displayID 通道，AGENTS.md 2.8）：
     /// 全平台展开计数 0→1 派发 onExpand(displayID:)，1→0 向同一插件闭环派发 onCollapse(displayID:)
     public func noteIslandExpansionDidChange(isExpanded: Bool, displayID: UInt32 = 0) {
         if isExpanded {
             expandedScreenCount += 1
             if expandedScreenCount == 1 {
-                xpcLifecycleOwner = activePlugin
-                xpcLifecycleOwner?.onExpand(displayID: displayID)
+                pendingExpandDisplayID = displayID
+                deliverExpansionToCurrentFocus()
             }
         } else {
             guard expandedScreenCount > 0 else { return }
@@ -522,8 +550,6 @@ public final class PluginRegistry {
             if expandedScreenCount == 0 {
                 xpcLifecycleOwner?.onCollapse(displayID: displayID)
                 xpcLifecycleOwner = nil
-                
-                // 闲置资源回收治理（docs 3.2）：全屏收起且插件闲置（无界面承载与实况）时派发退出
                 for plugin in enabledPlugins where plugin.isIdle {
                     plugin.requestShutdown()
                 }
@@ -532,18 +558,19 @@ public final class PluginRegistry {
     }
 }
 
-enum PluginBundleOrigin: Sendable {
-    case bundled
-    case user
-    case development
-    
-    init(directory: URL) {
-        if directory.lastPathComponent == "Plugins-Dev" {
-            self = .development
-        } else if directory.path.contains("Application Support") {
-            self = .user
-        } else {
-            self = .bundled
-        }
+/// 尚未拉起进程时占位。任何调用都是集成错误。
+private final class IdlePluginService: CanopyPluginService, @unchecked Sendable {
+    func descriptor(apiVersion: Int) async throws -> PluginDescriptor {
+        throw CanopyPluginXPCError.remoteError
     }
+    func execute(commandID: PluginCommandID, parameters: [String: String]) async throws -> PluginCommandResult {
+        throw CanopyPluginXPCError.remoteError
+    }
+    func perform(action: PluginAction) async throws -> PluginCommandResult {
+        throw CanopyPluginXPCError.remoteError
+    }
+    func onExpand(displayID: UInt32) {}
+    func onCollapse(displayID: UInt32) {}
+    func shutdownRequest() {}
+    func applyPreferences(values: PluginPreferenceValues) {}
 }

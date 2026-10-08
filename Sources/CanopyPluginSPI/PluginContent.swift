@@ -23,6 +23,8 @@ public enum PluginRelativeSize: String, Codable, Sendable {
     case small
     case medium
     case large
+    /// 仪表读数。字号由宿主映射，介于正文与空态大图标之间。
+    case readout
 }
 
 /// 文本排版样式
@@ -95,6 +97,25 @@ public struct PluginList: Codable, Sendable, Equatable {
     }
 }
 
+/// 波形色调。具体颜色由宿主映射，插件只声明语义。
+public enum PluginWaveTone: String, Codable, Sendable, Equatable {
+    case neutral
+    case warning
+}
+
+/// 波形统计图。`samples` 为从旧到新的 0 到 1 占比，靠右对齐画在 `capacity` 个槽位上。
+public struct PluginWave: Codable, Sendable, Equatable {
+    public let samples: [Double]
+    public let capacity: Int
+    public let tone: PluginWaveTone
+    
+    public init(samples: [Double], capacity: Int, tone: PluginWaveTone = .neutral) {
+        self.samples = samples
+        self.capacity = capacity
+        self.tone = tone
+    }
+}
+
 /// 可点击动作按钮描述
 public struct PluginActionButton: Codable, Sendable, Equatable {
     public let actionID: String
@@ -119,4 +140,5 @@ public indirect enum PluginContent: Codable, Sendable, Equatable {
     case form(PluginForm)
     case list(PluginList)
     case action(PluginActionButton)
+    case wave(PluginWave)
 }

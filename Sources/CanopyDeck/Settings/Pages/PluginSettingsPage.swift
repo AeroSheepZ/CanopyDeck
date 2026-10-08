@@ -2,17 +2,33 @@ import SwiftUI
 import CanopyDeckKit
 import CanopyPluginSPI
 
-/// 插件设置页：已注册插件的启用状态与优先级仲裁视图，以及插件偏好自动生成表单
+/// 插件设置页：列表进入单个插件详情。命令、快捷键与偏好都由平台按描述符统一绘制。
 @MainActor
 struct PluginSettingsPage: View {
     var pluginRegistry = PluginRegistry.shared
     var settingsStore = SettingsStore.shared
+    /// 当前打开的插件。空则停在列表。
+    @State private var openedPluginID: String?
+    
+    private var openedPlugin: PluginProcessInstance? {
+        guard let openedPluginID else { return nil }
+        return pluginRegistry.xpcPlugins.first { $0.id == openedPluginID }
+    }
     
     var body: some View {
+        if let instance = openedPlugin {
+            pluginDetail(instance)
+        } else {
+            pluginList
+        }
+    }
+    
+    // MARK: - 列表
+    
+    private var pluginList: some View {
         VStack(spacing: FluidTheme.Panel.SECTION_GAP) {
             hotKeyConflictsCard
             registeredPluginsCard
-            pluginPreferencesCards
         }
     }
     
@@ -30,31 +46,17 @@ struct PluginSettingsPage: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE))
                             .foregroundColor(.orange)
-                        
+
+                        let copy = conflict.presentedCopy { pluginID in
+                            pluginRegistry.plugin(forID: pluginID)?.manifest?.name ?? pluginID
+                        }
                         VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-                            switch conflict {
-                            case .conflict(let shortcut, let existingPluginID):
-                                Text("快捷键 \(shortcut) 冲突")
-                                    .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
-                                    .foregroundColor(.white)
-                                Text("已被插件 \(existingPluginID) 优先占用，请在对应插件配置中调整")
-                                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                                    .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
-                            case .invalidFormat(let shortcut):
-                                Text("快捷键 \(shortcut) 格式无效")
-                                    .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
-                                    .foregroundColor(.white)
-                                Text("必须包含修饰键与字母键（如 cmd+shift+k）")
-                                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                                    .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
-                            case .systemRegistrationFailed(let shortcut):
-                                Text("快捷键 \(shortcut) 注册失败")
-                                    .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
-                                    .foregroundColor(.white)
-                                Text("系统拒绝了这次热键占用，命令仍可从耳翼触发")
-                                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                                    .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
-                            }
+                            Text(copy.title)
+                                .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
+                                .foregroundColor(.white)
+                            Text(copy.detail)
+                                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                                .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
                         }
                         Spacer()
                     }
@@ -85,29 +87,49 @@ struct PluginSettingsPage: View {
         }
     }
     
-    /// 插件行：图标、名称、优先级与实况状态、启用开关（异常熔断时显式警示）
+    /// 列表行：点开关只改启用，点其余区域进入该插件详情。
     private func pluginRow(for instance: PluginProcessInstance) -> some View {
-        let isEnabled = pluginRegistry.isEnabled(pluginID: instance.id)
-        let manifest = instance.manifest ?? instance.descriptor?.manifest
-        let iconName = manifest?.iconSystemName ?? "puzzlepiece.extension"
-        let name = manifest?.name ?? instance.id
+        let manifest = manifest(of: instance)
+        let shortcuts = declaredShortcuts(of: instance)
         
-        return HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
-            Image(systemName: iconName)
-                .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE))
-                .foregroundColor(instance.isDegraded ? .orange : FluidTheme.Panel.ACCENT_COLOR)
-            
-            VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-                Text(name)
-                    .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
-                    .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
-                
-                Text(instance.statusDescription(isEnabled: isEnabled))
-                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                    .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+        return HStack(alignment: .center, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+            Button {
+                openedPluginID = instance.id
+            } label: {
+                HStack(alignment: .top, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                    pluginIcon(instance, manifest: manifest)
+                    VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                        Text(manifest?.name ?? instance.id)
+                            .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
+                            .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+                            .lineLimit(1)
+                        if let description = manifest?.description, !description.isEmpty {
+                            Text(description)
+                                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                                .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+                                .lineLimit(1)
+                        }
+                        if instance.isDegraded {
+                            Text(instance.statusDescription(isEnabled: pluginRegistry.isEnabled(pluginID: instance.id)))
+                                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                                .foregroundColor(FluidTheme.Panel.STATUS_WARNING_COLOR)
+                                .lineLimit(1)
+                        }
+                        if !shortcuts.isEmpty {
+                            shortcutGroups(shortcuts)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
+                        .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // 纯文字按钮默认只认字形。行内空白会漏给岛体的收起手势。
+                .contentShape(Rectangle())
             }
-            
-            Spacer(minLength: FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, alignment: .leading)
             
             Toggle("", isOn: enabledBinding(forPluginID: instance.id))
                 .toggleStyle(.switch)
@@ -116,27 +138,109 @@ struct PluginSettingsPage: View {
         }
     }
     
-    // MARK: - 插件偏好自动生成表单
+    // MARK: - 详情
     
-    @ViewBuilder
-    private var pluginPreferencesCards: some View {
-        let configurablePlugins = pluginRegistry.xpcPlugins.filter { instance in
-            guard let fields = instance.descriptor?.preferenceSchema.fields else { return false }
-            return !fields.isEmpty
-        }
+    private func pluginDetail(_ instance: PluginProcessInstance) -> some View {
+        let manifest = manifest(of: instance)
+        let commands = instance.descriptor?.commands ?? []
+        let fields = instance.descriptor?.preferenceSchema.fields ?? []
+        let isEnabled = pluginRegistry.isEnabled(pluginID: instance.id)
         
-        ForEach(configurablePlugins) { instance in
-            if let descriptor = instance.descriptor {
+        return VStack(spacing: FluidTheme.Panel.SECTION_GAP) {
+            Button {
+                openedPluginID = nil
+            } label: {
+                HStack(spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                    Image(systemName: "chevron.left")
+                    Text("插件")
+                }
+                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
+                .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            
+            SettingsCard(manifest?.name ?? instance.id) {
+                HStack(alignment: .top, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                    pluginIcon(instance, manifest: manifest)
+                    VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                        if let description = manifest?.description, !description.isEmpty {
+                            Text(description)
+                                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                                .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+                        }
+                        Text(instance.statusDescription(isEnabled: isEnabled))
+                            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                            .foregroundColor(
+                                instance.isDegraded
+                                    ? FluidTheme.Panel.STATUS_WARNING_COLOR
+                                    : .white.opacity(FluidTheme.Panel.TEXT_DISABLED_OPACITY)
+                            )
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Toggle("", isOn: enabledBinding(forPluginID: instance.id))
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .disabled(instance.isDegraded)
+                }
+            }
+            
+            SettingsCard("命令") {
+                if commands.isEmpty {
+                    Text("未声明命令")
+                        .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
+                        .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_DISABLED_OPACITY))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    ForEach(Array(commands.enumerated()), id: \.element.id) { index, command in
+                        if index > 0 {
+                            SettingsRowDivider()
+                        }
+                        commandRow(command, pluginID: instance.id)
+                    }
+                }
+            }
+            
+            if !fields.isEmpty, let descriptor = instance.descriptor {
                 preferenceCard(for: instance, descriptor: descriptor)
             }
         }
     }
     
+    private func commandRow(_ command: PluginCommand, pluginID: String) -> some View {
+        VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+            HStack(alignment: .center, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                Image(systemName: command.iconSystemName)
+                    .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE))
+                    .foregroundColor(FluidTheme.Panel.ACCENT_COLOR)
+                Text(command.name)
+                    .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
+                    .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+                    .lineLimit(1)
+                Spacer(minLength: FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
+                shortcutLabel(command.shortcut)
+            }
+            if !command.description.isEmpty {
+                Text(command.description)
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                    .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+            }
+            if let issue = commandIssue(pluginID: pluginID, command: command) {
+                Text(issue)
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                    .foregroundColor(FluidTheme.Panel.STATUS_WARNING_COLOR)
+            }
+        }
+    }
+    
+    // MARK: - 插件偏好自动生成表单
+    
     private func preferenceCard(for instance: PluginProcessInstance, descriptor: PluginDescriptor) -> some View {
         let isEnabled = pluginRegistry.isEnabled(pluginID: instance.id)
         let fields = descriptor.preferenceSchema.fields
         
-        return SettingsCard("\(descriptor.manifest.name) 偏好") {
+        return SettingsCard("偏好") {
             ForEach(Array(fields.enumerated()), id: \.offset) { index, field in
                 if index > 0 {
                     SettingsRowDivider()
@@ -215,6 +319,64 @@ struct PluginSettingsPage: View {
                 .disabled(!isPluginEnabled)
             }
         }
+    }
+    
+    private func manifest(of instance: PluginProcessInstance) -> PluginManifest? {
+        instance.manifest ?? instance.descriptor?.manifest
+    }
+    
+    private func pluginIcon(_ instance: PluginProcessInstance, manifest: PluginManifest?) -> some View {
+        Image(systemName: manifest?.iconSystemName ?? "puzzlepiece.extension")
+            .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE))
+            .foregroundColor(instance.isDegraded ? FluidTheme.Panel.STATUS_WARNING_COLOR : FluidTheme.Panel.ACCENT_COLOR)
+    }
+    
+    private func declaredShortcuts(of instance: PluginProcessInstance) -> [String] {
+        (instance.descriptor?.commands ?? []).compactMap { command in
+            guard let shortcut = command.shortcut, !shortcut.isEmpty else { return nil }
+            return shortcut
+        }
+    }
+    
+    private func shortcutGroups(_ shortcuts: [String]) -> some View {
+        HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+            ForEach(Array(shortcuts.enumerated()), id: \.offset) { _, shortcut in
+                shortcutLabel(shortcut)
+            }
+        }
+    }
+    
+    @ViewBuilder
+    private func shortcutLabel(_ shortcut: String?) -> some View {
+        if let shortcut, !shortcut.isEmpty, let symbols = GlobalHotKey(shortcut: shortcut)?.keycapSymbols {
+            SettingsShortcutKeys(symbols: symbols)
+        } else if let shortcut, !shortcut.isEmpty {
+            SettingsShortcutKeys(symbols: [shortcut])
+        } else {
+            Text("无")
+                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+        }
+    }
+    
+    /// 这条命令的快捷键没有注册成功时，返回要标在行上的原因。
+    private func commandIssue(pluginID: String, command: PluginCommand) -> String? {
+        guard let shortcut = command.shortcut, !shortcut.isEmpty else { return nil }
+        let normalized = GlobalHotKey(shortcut: shortcut)?.rawRepresentation ?? shortcut
+        for conflict in pluginRegistry.hotKeyConflicts {
+            let matches: Bool
+            switch conflict {
+            case .conflict(let raw, let existingID):
+                matches = (raw == shortcut || raw == normalized) && existingID != pluginID
+            case .invalidFormat(let raw), .systemRegistrationFailed(let raw):
+                matches = raw == shortcut || raw == normalized
+            }
+            guard matches else { continue }
+            return conflict.presentedCopy { id in
+                pluginRegistry.plugin(forID: id)?.manifest?.name ?? id
+            }.detail
+        }
+        return nil
     }
     
     private func preferenceBinding<T>(

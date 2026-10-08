@@ -65,17 +65,7 @@ final class PluginLiveSurface: IslandSurface {
         if let content = pluginRegistry.presentedMainContent {
             return AnyView(
                 PluginContentView(content: content) { [pluginRegistry] actionID in
-                    guard let plugin = pluginRegistry.activePlugin else { return }
-                    Task { @MainActor in
-                        do {
-                            let result = try await plugin.service.perform(action: PluginAction(actionID: actionID))
-                            pluginRegistry.pushCommandResult(result, plugin: plugin)
-                        } catch {
-                            pluginRegistry.pushCommandResult(
-                                PluginCommandResult(message: "动作执行失败: \(error.localizedDescription)")
-                            )
-                        }
-                    }
+                    pluginRegistry.performAction(actionID: actionID)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             )
@@ -227,8 +217,8 @@ private struct DisabledPluginsPlaceholder: View {
                 .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
                 .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
             
-            if let target = switchableSurfaces.first {
-                Button("前往\(target.name)") {
+            if hasInstalledPlugins, let target = switchableSurfaces.first {
+                Button("前往\(target.name)启用") {
                     showSurface(target.id)
                 }
                 .buttonStyle(.plain)
@@ -238,6 +228,11 @@ private struct DisabledPluginsPlaceholder: View {
                 .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
                 .background(Color.white.opacity(FluidTheme.Panel.ACTION_BACKGROUND_OPACITY))
                 .clipShape(Capsule())
+                .contentShape(Capsule())
+            } else if !hasInstalledPlugins {
+                Text("将插件放入用户插件目录")
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                    .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
