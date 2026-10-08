@@ -112,6 +112,11 @@ public final class IslandWindowCoordinator {
                 machinesByDisplay[displayID] = m
                 return m
             }()
+            if machine.onClickExpandSettled == nil {
+                machine.onClickExpandSettled = {
+                    InteractionMonitor.shared.reevaluateHover()
+                }
+            }
             
             if let existingPanel = panelsByDisplay[displayID] {
                 updatePanelFrame(existingPanel, for: geom)

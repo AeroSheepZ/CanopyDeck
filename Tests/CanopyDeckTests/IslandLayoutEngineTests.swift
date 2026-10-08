@@ -42,7 +42,7 @@ struct IslandLayoutEngineTests {
             geometry: makeNotchGeometry(),
             state: .compact,
             expandedSize: expandedSize,
-            showsWingContent: true
+            showsLeadingWingContent: true, showsTrailingWingContent: true
         )
         let expectedWidth = 160 + (FluidTheme.Dimension.EAR_WING_SPAN * 2.0)
         #expect(layout.capsuleWidth == expectedWidth)
@@ -59,7 +59,7 @@ struct IslandLayoutEngineTests {
             state: .compact,
             expandedSize: expandedSize,
             isAwakened: false,
-            showsWingContent: true
+            showsLeadingWingContent: true, showsTrailingWingContent: true
         )
         // 未唤醒时，胶囊宽度刚好等于物理刘海自身宽度 (160)，两翼耳带未伸展
         #expect(layout.capsuleWidth == 160)
@@ -74,9 +74,9 @@ struct IslandLayoutEngineTests {
             geometry: makeNotchGeometry(),
             state: .compact,
             expandedSize: expandedSize,
-            showsWingContent: false
+            showsLeadingWingContent: false, showsTrailingWingContent: false
         )
-        // 收拢目标即物理刘海宽度 (160)，不取耳翼延伸宽 (160 + 44×2)，亦不受 COMPACT_MIN_WIDTH 钳制
+        // 收拢目标即物理刘海宽度 (160)，不取耳翼延伸宽，亦不受 COMPACT_MIN_WIDTH 钳制
         #expect(layout.capsuleWidth == 160)
         #expect(layout.capsuleHeight == 32)
         #expect(layout.isVisible == true)
@@ -95,13 +95,13 @@ struct IslandLayoutEngineTests {
             state: .compact,
             expandedSize: expandedSize,
             isAwakened: false,
-            showsWingContent: true
+            showsLeadingWingContent: true, showsTrailingWingContent: true
         )
         let wingsRetracted = IslandLayoutEngine.layout(
             geometry: makeNotchGeometry(),
             state: .compact,
             expandedSize: expandedSize,
-            showsWingContent: false
+            showsLeadingWingContent: false, showsTrailingWingContent: false
         )
         #expect(unawakened.capsuleWidth == wingsRetracted.capsuleWidth)
         // 渲染与 Hit-Test 双消费方必须同步收敛，否则会出现「看不见的耳翼照样能唤起」
@@ -115,7 +115,7 @@ struct IslandLayoutEngineTests {
             geometry: makeNotchGeometry(),
             state: .extended,
             expandedSize: expandedSize,
-            showsWingContent: false
+            showsLeadingWingContent: false, showsTrailingWingContent: false
         )
         #expect(layout.capsuleWidth == 360)
         #expect(layout.capsuleHeight == 108)
@@ -129,7 +129,7 @@ struct IslandLayoutEngineTests {
             geometry: makeFlatGeometry(),
             state: .compact,
             expandedSize: expandedSize,
-            showsWingContent: false
+            showsLeadingWingContent: false, showsTrailingWingContent: false
         )
         #expect(layout.capsuleWidth == 0)
         #expect(layout.isVisible == false)
@@ -142,7 +142,7 @@ struct IslandLayoutEngineTests {
             for: geometry,
             state: .compact,
             expandedSize: expandedSize,
-            showsWingContent: false
+            showsLeadingWingContent: false, showsTrailingWingContent: false
         )
         #expect(rect.width == geometry.physicalNotchRect.width)
         #expect(rect.height == geometry.statusBarHeight)
@@ -156,7 +156,7 @@ struct IslandLayoutEngineTests {
             geometry: makeNotchGeometry(),
             state: .extended,
             expandedSize: expandedSize,
-            showsWingContent: true
+            showsLeadingWingContent: true, showsTrailingWingContent: true
         )
         #expect(layout.capsuleWidth == 360)
         #expect(layout.capsuleHeight == 108)
@@ -170,7 +170,7 @@ struct IslandLayoutEngineTests {
             geometry: makeFlatGeometry(),
             state: .compact,
             expandedSize: expandedSize,
-            showsWingContent: true
+            showsLeadingWingContent: true, showsTrailingWingContent: true
         )
         #expect(layout.capsuleWidth == 0)
         #expect(layout.isVisible == false)
@@ -188,7 +188,7 @@ struct IslandLayoutEngineTests {
             geometry: makeFlatGeometry(),
             state: .extended,
             expandedSize: expandedSize,
-            showsWingContent: true
+            showsLeadingWingContent: true, showsTrailingWingContent: true
         )
         #expect(layout.isVisible == true)
         
@@ -204,7 +204,7 @@ struct IslandLayoutEngineTests {
             geometry: makeNotchGeometry(),
             state: .compact,
             expandedSize: expandedSize,
-            showsWingContent: true
+            showsLeadingWingContent: true, showsTrailingWingContent: true
         )
         let compactSpatial = compactLayout.spatial
         #expect(compactSpatial.hasPhysicalNotch == true)
@@ -243,7 +243,7 @@ struct IslandLayoutEngineTests {
             geometry: makeNotchGeometry(),
             state: .extended,
             expandedSize: expandedSize,
-            showsWingContent: true
+            showsLeadingWingContent: true, showsTrailingWingContent: true
         )
         let expandedSpatial = expandedLayout.spatial
         #expect(expandedSpatial.hasPhysicalNotch == true)
@@ -294,7 +294,7 @@ struct IslandLayoutEngineTests {
             geometry: makeFlatGeometry(),
             state: .extended,
             expandedSize: expandedSize,
-            showsWingContent: true
+            showsLeadingWingContent: true, showsTrailingWingContent: true
         )
         let spatial = expandedLayout.spatial
         #expect(spatial.hasPhysicalNotch == false)
@@ -325,7 +325,7 @@ struct IslandLayoutEngineTests {
             geometry: makeFlatGeometry(),
             state: .compact,
             expandedSize: expandedSize,
-            showsWingContent: true
+            showsLeadingWingContent: true, showsTrailingWingContent: true
         )
         #expect(compactLayout.spatial.leadingWingBounds == .zero)
         #expect(compactLayout.spatial.trailingWingBounds == .zero)
@@ -370,14 +370,14 @@ struct IslandLayoutEngineTests {
             geometry: geometry,
             state: .compact,
             expandedSize: expandedSize,
-            showsWingContent: true
+            showsLeadingWingContent: true, showsTrailingWingContent: true
         )
         let localRect = localLayout.capsuleRect(inViewportSize: viewportFrame.size)
         let screenRect = IslandLayoutEngine.capsuleScreenRect(
             for: geometry,
             state: .compact,
             expandedSize: expandedSize,
-            showsWingContent: true
+            showsLeadingWingContent: true, showsTrailingWingContent: true
         )
         
         #expect(screenRect == localRect.offsetBy(dx: viewportFrame.minX, dy: viewportFrame.minY))
@@ -392,7 +392,7 @@ struct IslandLayoutEngineTests {
             for: makeFlatGeometry(),
             state: .compact,
             expandedSize: expandedSize,
-            showsWingContent: true
+            showsLeadingWingContent: true, showsTrailingWingContent: true
         )
         #expect(screenRect == .zero)
     }
@@ -404,11 +404,94 @@ struct IslandLayoutEngineTests {
             for: geometry,
             state: .extended,
             expandedSize: expandedSize,
-            showsWingContent: true
+            showsLeadingWingContent: true, showsTrailingWingContent: true
         )
         #expect(screenRect.isEmpty == false)
         #expect(screenRect.maxY == geometry.screenFrame.maxY)
         #expect(screenRect.width == expandedSize.width)
         #expect(screenRect.height == expandedSize.height)
+    }
+    
+    @Test("左右耳翼独立伸缩：仅左侧有内容时单侧延伸，右侧槽位严格归零")
+    func testAsymmetricWingLeadingOnly() {
+        let geometry = makeNotchGeometry()
+        let layout = IslandLayoutEngine.layout(
+            geometry: geometry,
+            state: .compact,
+            expandedSize: expandedSize,
+            showsLeadingWingContent: true,
+            showsTrailingWingContent: false
+        )
+        let earRadius = FluidTheme.CornerRadius.topEarRadius(hasPhysicalNotch: true)
+        let span = FluidTheme.Dimension.EAR_WING_SPAN
+        #expect(layout.capsuleWidth == 160 + span)
+        // 以物理刘海为锚：视口内刘海居中 (1200 - 160)/2 = 520，胶囊向左延伸 span 即起点 520 - span
+        let viewportFrame = IslandLayoutEngine.viewportFrame(for: geometry)
+        let notchXInViewport = (viewportFrame.width - 160) / 2.0
+        #expect(layout.capsuleOriginX == notchXInViewport - span)
+        let rect = layout.interactiveRect(inViewportSize: viewportFrame.size)
+        #expect(rect.minX == notchXInViewport - span)
+        #expect(rect.maxX == notchXInViewport + 160) // 右侧紧贴物理刘海右缘，零突兀黑底座
+        
+        #expect(layout.spatial.hardwareNotchBounds.minX == span)
+        #expect(layout.spatial.leadingWingBounds.width == span
+            - earRadius
+            - FluidTheme.Dimension.WING_CONTENT_PADDING * 2.0)
+        #expect(layout.spatial.trailingWingBounds.width == 0)
+    }
+    
+    @Test("左右耳翼独立伸缩：仅右侧有内容时右侧延伸，左侧槽位严格归零")
+    func testAsymmetricWingTrailingOnly() {
+        let geometry = makeNotchGeometry()
+        let layout = IslandLayoutEngine.layout(
+            geometry: geometry,
+            state: .compact,
+            expandedSize: expandedSize,
+            showsLeadingWingContent: false,
+            showsTrailingWingContent: true
+        )
+        let span = FluidTheme.Dimension.EAR_WING_SPAN
+        #expect(layout.capsuleWidth == 160 + span)
+        // 左侧无延伸，胶囊起点紧贴物理刘海左缘
+        let viewportFrame = IslandLayoutEngine.viewportFrame(for: geometry)
+        let notchXInViewport = (viewportFrame.width - 160) / 2.0
+        #expect(layout.capsuleOriginX == notchXInViewport)
+        let rect = layout.interactiveRect(inViewportSize: viewportFrame.size)
+        #expect(rect.minX == notchXInViewport) // 左侧紧贴物理刘海左缘，零裸露刘海
+        #expect(rect.maxX == notchXInViewport + 160 + span)
+        
+        #expect(layout.spatial.hardwareNotchBounds.minX == 0)
+        #expect(layout.spatial.leadingWingBounds.width == 0)
+        #expect(layout.spatial.trailingWingBounds.width > 0)
+    }
+    
+    @Test("左右耳翼独立伸缩：两侧均无内容时胶囊与物理刘海全等宽（按内容动态收拢）")
+    func testAsymmetricWingBothCollapsed() {
+        let layout = IslandLayoutEngine.layout(
+            geometry: makeNotchGeometry(),
+            state: .compact,
+            expandedSize: expandedSize,
+            showsLeadingWingContent: false,
+            showsTrailingWingContent: false
+        )
+        #expect(layout.capsuleWidth == 160)
+        #expect(layout.spatial.leadingWingBounds.width == 0)
+        #expect(layout.spatial.trailingWingBounds.width == 0)
+        #expect(layout.spatial.hardwareNotchBounds == CGRect(x: 0, y: 0, width: 160, height: 32))
+    }
+    
+    @Test("冷启动未唤醒时左右耳翼整体收拢：即使某侧有内容也不延伸（与偏好收拢收敛同一几何目标）")
+    func testUnawakenedCollapsesBothWingsRegardlessOfContent() {
+        let layout = IslandLayoutEngine.layout(
+            geometry: makeNotchGeometry(),
+            state: .compact,
+            expandedSize: expandedSize,
+            isAwakened: false,
+            showsLeadingWingContent: true,
+            showsTrailingWingContent: false
+        )
+        #expect(layout.capsuleWidth == 160)
+        #expect(layout.spatial.leadingWingBounds.width == 0)
+        #expect(layout.spatial.trailingWingBounds.width == 0)
     }
 }

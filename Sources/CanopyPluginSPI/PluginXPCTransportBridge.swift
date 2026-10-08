@@ -305,3 +305,39 @@ public final class CanopyPluginServiceXPCClient: CanopyPluginService, @unchecked
         remote.applyPreferencesData(data) { _ in }
     }
 }
+
+/// 插件进程侧匿名 listener：把 endpoint 交出去之后，只接受宿主连入的那一条 NSXPC。
+public final class PluginAnonymousServiceListener: NSObject, NSXPCListenerDelegate, @unchecked Sendable {
+    private let bridge: CanopyPluginServiceXPCBridge
+    private let listener = NSXPCListener.anonymous()
+    private let onHostConnected: @Sendable (any PluginHost) -> Void
+    private var acceptedConnection: NSXPCConnection?
+    
+    public init(service: CanopyPluginService, onHostConnected: @escaping @Sendable (any PluginHost) -> Void) {
+        self.bridge = CanopyPluginServiceXPCBridge(target: service)
+        self.onHostConnected = onHostConnected
+        super.init()
+        listener.delegate = self
+    }
+    
+    /// 开始监听，并把归档后的 endpoint 写入给定句柄。调用方此后不得再往该句柄写业务数据。
+    public func resumeAndSendEndpoint(to handle: FileHandle) throws {
+        listener.resume()
+        try PluginEndpointHandoff.write(endpoint: listener.endpoint, to: handle)
+    }
+    
+    public func listener(_ listener: NSXPCListener, shouldAcceptNewConnection newConnection: NSXPCConnection) -> Bool {
+        guard acceptedConnection == nil else { return false }
+        newConnection.exportedInterface = NSXPCInterface(with: CanopyPluginServiceXPCProtocol.self)
+        newConnection.exportedObject = bridge
+        newConnection.remoteObjectInterface = NSXPCInterface(with: CanopyPluginHostXPCProtocol.self)
+        newConnection.resume()
+        guard let remote = newConnection.remoteObjectProxy as? CanopyPluginHostXPCProtocol else {
+            newConnection.invalidate()
+            return false
+        }
+        acceptedConnection = newConnection
+        onHostConnected(PluginHostXPCClient(remote: remote))
+        return true
+    }
+}

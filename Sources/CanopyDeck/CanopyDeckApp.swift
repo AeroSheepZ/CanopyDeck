@@ -49,6 +49,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         InteractionMonitor.shared.start()
     }
     
+    func applicationWillTerminate(_ notification: Notification) {
+        // 应用退出时集中终止已托管的插件子进程，杜绝孤儿进程残留
+        PluginRegistry.shared.xpcPlugins.forEach { $0.terminate() }
+    }
+    
     private func setupStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {

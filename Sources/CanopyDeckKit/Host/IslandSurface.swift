@@ -60,6 +60,18 @@ public protocol IslandSurface: AnyObject {
     
     /// 紧凑态右耳翼槽内容（nil 表示紧凑态该槽留空）
     func compactTrailingView() -> AnyView?
+    
+    /// 紧凑态左耳翼是否存在可展示内容（布局引擎「按内容动态伸缩」的输入之一）
+    ///
+    /// 默认实现为 `compactLeadingView() != nil`；高频消费方（悬停/Hit-Test）可覆盖为轻量判定，
+    /// 避免在热路径上构建 AnyView。**只回答「有没有内容」，不消费任何展示偏好**（展示判定见 `compactWingVisibility(settings:)`）。
+    var hasCompactLeadingContent: Bool { get }
+    
+    /// 紧凑态右耳翼是否存在可展示内容（布局引擎「按内容动态伸缩」的输入之一）
+    ///
+    /// 默认实现为 `compactTrailingView() != nil`；高频消费方（悬停/Hit-Test）可覆盖为轻量判定。
+    /// **只回答「有没有内容」，不消费任何展示偏好**（展示判定见 `compactWingVisibility(settings:)`）。
+    var hasCompactTrailingContent: Bool { get }
 }
 
 public extension IslandSurface {
@@ -67,6 +79,20 @@ public extension IslandSurface {
     func expandedTrailingView(context: IslandSurfaceContext) -> AnyView? { nil }
     func compactLeadingView() -> AnyView? { nil }
     func compactTrailingView() -> AnyView? { nil }
+    var hasCompactLeadingContent: Bool { compactLeadingView() != nil }
+    var hasCompactTrailingContent: Bool { compactTrailingView() != nil }
+    
+    /// 紧凑态左右耳翼的**最终展示判定**（渲染层、Hit-Test 层与悬停感知层共同的单一出处）
+    ///
+    /// 每侧展示 = 总开关 `showWingContent` && 该侧子开关 && 该侧存在紧凑内容。
+    /// 渲染层与 `InteractionMonitor` 必须以同一判定调用同一布局引擎，任一处不同源，
+    /// 都会让某个消费方按错误的耳翼形态计算，表现为「看不见的耳翼照样能唤起」或反之。
+    func compactWingVisibility(settings: UserSettings) -> (leading: Bool, trailing: Bool) {
+        (
+            leading: settings.showWingContent && settings.showLeadingWingContent && hasCompactLeadingContent,
+            trailing: settings.showWingContent && settings.showTrailingWingContent && hasCompactTrailingContent
+        )
+    }
 }
 
 /// 可被用户主动唤出的面板

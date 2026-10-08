@@ -52,8 +52,14 @@ public final class PluginProcessInstance: Identifiable {
     
     /// 底层连接引用（可选，用于真实 XPC 连接）
     private var connection: NSXPCConnection?
-    /// 底层子进程引用（可选，用于 NSTask 运行管控）
+    /// 宿主回调适配器。XPC 桥只弱引用它，必须由实例自己留住。
+    private var hostAdapter: PluginInstanceHostAdapter?
+    /// 底层子进程引用（可选，用于 Process 运行管控）
     private var process: Process?
+    /// 已经发出 shutdownRequest，或宿主主动结束。此后的退出不计崩溃。
+    private var shutdownRequested = false
+    /// 同一次退出只记一笔（连接失效与进程结束会各来一次）
+    private var didRecordExit = false
     
     public init(
         id: String,
@@ -172,9 +178,10 @@ public final class PluginProcessInstance: Identifiable {
         self.crashHistory.removeAll()
     }
     
-    /// 插件当前是否处于闲置状态（无实况、无指示器且非降级，用于收起态闲置资源回收 docs 3.2）
+    /// 插件当前是否处于闲置状态（无紧凑指示内容且非降级）。
+    /// `isEngaged` 只参与展开焦点仲裁，不单独把进程留住（AGENTS.md 2.8）。
     public var isIdle: Bool {
-        !isEngaged && currentSnapshot?.indicatorContent == nil && !isDegraded
+        currentSnapshot?.indicatorContent == nil && !isDegraded
     }
     
     /// 插件运行状态描述文案（内聚封装，消除外部 Feature Envy）
@@ -205,9 +212,35 @@ public final class PluginProcessInstance: Identifiable {
         service.onCollapse(displayID: displayID)
     }
     
-    /// 请求插件闲置退出（docs 3.2 闲置退出机制）
+    /// 请求插件闲置退出。发出之后的进程结束是正常退出，不计崩溃。
     public func requestShutdown() {
+        shutdownRequested = true
         service.shutdownRequest()
+    }
+    
+    /// 宿主主动结束进程（握手失败、签名之后的拒载）。同样不计崩溃。
+    public func acknowledgePlannedExit() {
+        shutdownRequested = true
+    }
+    
+    /// 接上已经建立的 NSXPC 连接，并留住宿主侧导出对象。
+    func attach(
+        connection: NSXPCConnection,
+        adapter: PluginInstanceHostAdapter
+    ) {
+        self.connection = connection
+        self.hostAdapter = adapter
+        adapter.instance = self
+    }
+    
+    /// 连接失效或进程结束。同一次退出只处理一次；正常退出不计崩溃。
+    func noteConnectionEnded(relaunch: (@MainActor (URL) -> Void)? = nil) {
+        guard !didRecordExit else { return }
+        didRecordExit = true
+        guard !shutdownRequested else { return }
+        let shouldRetry = recordCrash()
+        guard shouldRetry, let bundleURL else { return }
+        relaunch?(bundleURL)
     }
     
     /// 下发配置偏好值
@@ -220,12 +253,44 @@ public final class PluginProcessInstance: Identifiable {
     public func terminate() {
         engagedDebounceTask?.cancel()
         engagedDebounceTask = nil
-        requestShutdown()
+        shutdownRequested = true
+        service.shutdownRequest()
         connection?.invalidate()
         connection = nil
+        hostAdapter = nil
         if let process, process.isRunning {
             process.terminate()
         }
         self.process = nil
+    }
+}
+
+/// 把插件进程的宿主回调收口到主线程上的 `PluginProcessInstance`。
+final class PluginInstanceHostAdapter: PluginHost, @unchecked Sendable {
+    weak var instance: PluginProcessInstance?
+    
+    func publish(snapshot: PluginSnapshot) {
+        let snapshot = snapshot
+        Task { @MainActor in
+            self.instance?.applySnapshot(snapshot)
+        }
+    }
+    
+    func request(surfaceAction: PluginSurfaceAction) {
+        let action = surfaceAction
+        Task { @MainActor in
+            self.instance?.applySurfaceAction(action)
+        }
+    }
+    
+    func update(engaged: Bool) {
+        let engaged = engaged
+        Task { @MainActor in
+            self.instance?.applyEngaged(engaged)
+        }
+    }
+    
+    func log(entry: PluginLogEntry) {
+        NSLog("CanopyDeck plugin [%@]: %@", String(describing: entry.level), entry.message)
     }
 }

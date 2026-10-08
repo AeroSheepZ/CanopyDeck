@@ -45,6 +45,9 @@ final class PluginLiveSurface: IslandSurface {
     }
     
     func expandedTrailingView(context: IslandSurfaceContext) -> AnyView? {
+        if pluginRegistry.isPresentingPushedPage {
+            return AnyView(mainPageBackButton)
+        }
         // 聚合所有已启用插件的命令清单（B4 决策：全量命令注入 + 溢出折叠）
         let allCommands = pluginRegistry.enabledPlugins.flatMap { plugin in
             (plugin.descriptor?.commands ?? []).map { (plugin, $0) }
@@ -59,11 +62,19 @@ final class PluginLiveSurface: IslandSurface {
     }
     
     func expandedMainView(context: IslandSurfaceContext) -> AnyView {
-        if let plugin = pluginRegistry.activePlugin, let snapshot = plugin.currentSnapshot {
+        if let content = pluginRegistry.presentedMainContent {
             return AnyView(
-                PluginContentView(content: snapshot.mainContent) { actionID in
-                    Task {
-                        _ = try? await plugin.service.perform(action: PluginAction(actionID: actionID))
+                PluginContentView(content: content) { [pluginRegistry] actionID in
+                    guard let plugin = pluginRegistry.activePlugin else { return }
+                    Task { @MainActor in
+                        do {
+                            let result = try await plugin.service.perform(action: PluginAction(actionID: actionID))
+                            pluginRegistry.pushCommandResult(result, plugin: plugin)
+                        } catch {
+                            pluginRegistry.pushCommandResult(
+                                PluginCommandResult(message: "动作执行失败: \(error.localizedDescription)")
+                            )
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -80,22 +91,16 @@ final class PluginLiveSurface: IslandSurface {
         )
     }
     
-    /// 紧凑态左耳翼内容（展示最高优先级插件指示器，B2 决策）
+    /// 紧凑态左耳翼内容（最高优先级指示器，docs 5.1）
     func compactLeadingView() -> AnyView? {
-        let indicators = pluginRegistry.enabledPlugins.compactMap { plugin -> PluginIndicatorContent? in
-            plugin.currentSnapshot?.indicatorContent
-        }
-        
+        let indicators = pluginRegistry.indicatorsByPriority
         guard let first = indicators.first else { return nil }
         return AnyView(PluginIndicatorView(content: first))
     }
     
-    /// 紧凑态右耳翼内容（支持多插件指示器动态堆叠与基于常量的溢出截断，B2 / docs 5.1）
+    /// 紧凑态右耳翼内容（其余指示器按优先级堆叠，放不下的截断）
     func compactTrailingView() -> AnyView? {
-        let indicators = pluginRegistry.enabledPlugins.compactMap { plugin -> PluginIndicatorContent? in
-            plugin.currentSnapshot?.indicatorContent
-        }
-        
+        let indicators = pluginRegistry.indicatorsByPriority
         guard indicators.count > 1 else { return nil }
         let maxVisible = FluidTheme.Chrome.INDICATOR_MAX_VISIBLE_COUNT
         let trailingIndicators = Array(indicators.dropFirst().prefix(maxVisible))
@@ -106,6 +111,32 @@ final class PluginLiveSurface: IslandSurface {
                 }
             }
         )
+    }
+    
+    /// 轻量内容存在性判定：悬停/Hit-Test 热路径直接读注册表，不构建 AnyView
+    /// （与 `compactLeadingView()` 同源：首个指示器存在即左侧有内容）
+    var hasCompactLeadingContent: Bool {
+        pluginRegistry.hasActiveIndicators
+    }
+    
+    /// 轻量内容存在性判定：右侧需至少两个指示器才构成堆叠内容（与 `compactTrailingView()` 同源）
+    var hasCompactTrailingContent: Bool {
+        pluginRegistry.indicatorsByPriority.count > 1
+    }
+    
+    private var mainPageBackButton: some View {
+        Button {
+            self.pluginRegistry.popMainPage()
+        } label: {
+            Image(systemName: "chevron.backward.circle.fill")
+                .font(.system(size: FluidTheme.Chrome.SWITCH_ICON_FONT_SIZE, weight: .semibold))
+                .foregroundColor(.white.opacity(FluidTheme.Chrome.SWITCH_ICON_OPACITY))
+                .padding(FluidTheme.Chrome.SWITCH_ICON_PADDING)
+                .background(Color.white.opacity(FluidTheme.Chrome.SWITCH_ICON_BACKGROUND_OPACITY))
+                .clipShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("返回")
     }
 }
 

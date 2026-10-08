@@ -47,6 +47,13 @@ struct PluginSettingsPage: View {
                                 Text("必须包含修饰键与字母键（如 cmd+shift+k）")
                                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
                                     .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+                            case .systemRegistrationFailed(let shortcut):
+                                Text("快捷键 \(shortcut) 注册失败")
+                                    .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
+                                    .foregroundColor(.white)
+                                Text("系统拒绝了这次热键占用，命令仍可从耳翼触发")
+                                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                                    .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
                             }
                         }
                         Spacer()

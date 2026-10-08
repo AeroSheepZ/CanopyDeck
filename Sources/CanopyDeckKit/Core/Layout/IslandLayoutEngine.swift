@@ -25,6 +25,8 @@ struct IslandLayout: Equatable, Sendable {
     let capsuleWidth: CGFloat
     /// 胶囊有效高度
     let capsuleHeight: CGFloat
+    /// 胶囊在视口坐标系中的水平起始 X 坐标（刘海屏紧凑态以硬件刘海为锚，左右非对称时精准对齐）
+    let capsuleOriginX: CGFloat
     /// 底部圆角半径
     let bottomCornerRadius: CGFloat
     /// 胶囊是否可见并参与交互（平直外接屏未展开常态严格隐藏）
@@ -37,11 +39,10 @@ struct IslandLayout: Equatable, Sendable {
         isVisible ? 1.0 : FluidTheme.Scale.HIDDEN_OPACITY_FLOOR
     }
     
-    /// 胶囊在 AppKit 窗口坐标系（原点在左下角，y 向上增长）中的交互矩形：水平居中、吸顶贴合 (originY = viewportSize.height - capsuleHeight)
+    /// 胶囊在 AppKit 窗口坐标系（原点在左下角，y 向上增长）中的交互矩形：以物理刘海为锚、吸顶贴合 (originY = viewportSize.height - capsuleHeight)
     func capsuleRect(inViewportSize viewportSize: CGSize) -> CGRect {
-        let originX = (viewportSize.width - capsuleWidth) / 2.0
         let originY = viewportSize.height - capsuleHeight
-        return CGRect(x: originX, y: originY, width: capsuleWidth, height: capsuleHeight)
+        return CGRect(x: capsuleOriginX, y: originY, width: capsuleWidth, height: capsuleHeight)
     }
     
     /// Hit-Test 有效交互区：不可见时严格归零，透明区域 100% 物理穿透底层应用
@@ -71,14 +72,16 @@ enum IslandLayoutEngine {
         state: IslandState,
         expandedSize: CGSize,
         isAwakened: Bool = true,
-        showsWingContent: Bool
+        showsLeadingWingContent: Bool,
+        showsTrailingWingContent: Bool
     ) -> CGRect {
         let layout = layout(
             geometry: geometry,
             state: state,
             expandedSize: expandedSize,
             isAwakened: isAwakened,
-            showsWingContent: showsWingContent
+            showsLeadingWingContent: showsLeadingWingContent,
+            showsTrailingWingContent: showsTrailingWingContent
         )
         let viewportFrame = viewportFrame(for: geometry)
         let localRect = layout.interactiveRect(inViewportSize: viewportFrame.size)
@@ -88,11 +91,12 @@ enum IslandLayoutEngine {
     
     /// 计算当前灵动岛布局
     /// - Parameters:
-    ///   - geometry: 本屏硬件几何测绘（耳翼延伸态紧凑宽唯一来源为 `NotchGeometry.compactIslandWidth`，耳翼收拢态为 `physicalNotchRect.width`）
+    ///   - geometry: 本屏硬件几何测绘（紧凑宽 = 物理刘海宽 + 左右各自独立的耳翼跨度，见下方计算）
     ///   - state: 本屏交互状态机当前状态
     ///   - expandedSize: 当前激活插件声明的展开态期望尺寸
     ///   - isAwakened: 是否已完成冷启动流体唤醒（未唤醒时物理刘海屏胶囊隐匿于刘海硬件死区之内）
-    ///   - showsWingContent: 紧凑态是否延伸耳翼承载插件内容（唯一来源：`UserSettings.showWingContent`）。
+    ///   - showsLeadingWingContent: 紧凑态左耳翼是否展示内容（单一来源：`IslandSurface.compactWingVisibility(settings:)`）。
+    ///   - showsTrailingWingContent: 紧凑态右耳翼是否展示内容（单一来源：同上）。
     ///     故意**不给默认值**：这是偏好驱动几何的入参，任何调用点都必须显式表态，
     ///     否则「偏好忘记下达、耳翼静默常驻」这类缺陷会重新出现
     static func layout(
@@ -100,21 +104,32 @@ enum IslandLayoutEngine {
         state: IslandState,
         expandedSize: CGSize,
         isAwakened: Bool = true,
-        showsWingContent: Bool
+        showsLeadingWingContent: Bool,
+        showsTrailingWingContent: Bool
     ) -> IslandLayout {
         let isExpanded = state.isExpanded
         
+        let leadingSpan: CGFloat
+        let trailingSpan: CGFloat
         let compactWidth: CGFloat
         let compactHeight: CGFloat
         if geometry.hasPhysicalNotch {
-            // 耳翼是紧凑态插件内容的**唯一**落点：无内容可承载时耳翼没有任何存在理由，
-            // 胶囊必须收拢至物理刘海宽度——与冷启动隐匿态（AGENTS.md 2.11）收敛到同一几何目标。
-            // 因此两种情形共用一条判定，严禁拆成两处各自书写。
-            compactWidth = (isAwakened && showsWingContent)
-                ? geometry.compactIslandWidth
-                : geometry.physicalNotchRect.width
+            // 左右耳翼各自独立伸缩：该侧「唤醒完成 && 展示判定为真」才延伸一个 EAR_WING_SPAN，
+            // 否则该侧跨度归零。胶囊宽度 = 物理刘海宽 + 左跨度 + 右跨度，两侧全收拢时与物理刘海全等宽
+            // （与冷启动隐匿态 AGENTS.md 2.11 收敛到同一几何目标）。
+            // 耳翼是紧凑态插件内容的**唯一**落点：无内容可承载的一侧没有任何存在理由。
+            // 判定唯一定夺于布局引擎的入参，严禁在渲染层或交互层另立同义判定。
+            leadingSpan = (isAwakened && showsLeadingWingContent)
+                ? FluidTheme.Dimension.EAR_WING_SPAN
+                : 0
+            trailingSpan = (isAwakened && showsTrailingWingContent)
+                ? FluidTheme.Dimension.EAR_WING_SPAN
+                : 0
+            compactWidth = geometry.physicalNotchRect.width + leadingSpan + trailingSpan
             compactHeight = geometry.statusBarHeight
         } else {
+            leadingSpan = 0
+            trailingSpan = 0
             compactWidth = geometry.compactIslandWidth
             compactHeight = geometry.statusBarHeight
         }
@@ -125,17 +140,31 @@ enum IslandLayoutEngine {
             ? FluidTheme.CornerRadius.EXTENDED_BOTTOM
             : FluidTheme.CornerRadius.COMPACT_BOTTOM
         let isVisible = geometry.hasPhysicalNotch || isExpanded
+        let viewportWidth = min(geometry.screenFrame.width, FluidTheme.Dimension.MAX_VIEWPORT_WIDTH)
+        let capsuleOriginX: CGFloat
+        if geometry.hasPhysicalNotch && !isExpanded {
+            // 紧凑态以物理刘海为锚：视口内硬件刘海绝对水平居中，胶囊左缘自刘海左缘向左延伸 leadingSpan
+            let notchWidth = geometry.physicalNotchRect.width
+            let notchXInViewport = (viewportWidth - notchWidth) / 2.0
+            capsuleOriginX = notchXInViewport - leadingSpan
+        } else {
+            // 展开态或平直屏：胶囊在视口内整体居中
+            capsuleOriginX = (viewportWidth - capsuleWidth) / 2.0
+        }
         
         let spatial = calculateSpatialLayout(
             capsuleWidth: capsuleWidth,
             capsuleHeight: capsuleHeight,
             geometry: geometry,
-            isExpanded: isExpanded
+            isExpanded: isExpanded,
+            leadingWingSpan: leadingSpan,
+            trailingWingSpan: trailingSpan
         )
         
         return IslandLayout(
             capsuleWidth: capsuleWidth,
             capsuleHeight: capsuleHeight,
+            capsuleOriginX: capsuleOriginX,
             bottomCornerRadius: cornerRadius,
             isVisible: isVisible,
             spatial: spatial
@@ -143,11 +172,17 @@ enum IslandLayoutEngine {
     }
     
     /// 计算非对称多区拓扑安全空间
+    /// - Parameters:
+    ///   - leadingWingSpan / trailingWingSpan: 紧凑态左右耳翼各自的实际延伸跨度（0 或 `EAR_WING_SPAN`）。
+    ///     紧凑态以**物理刘海为锚**（刘海左缘即左跨度起点，左右可不对称）；展开态不消费这两个参数，
+    ///     展开画幅大、两翼对称分配，保持胶囊居中。
     static func calculateSpatialLayout(
         capsuleWidth: CGFloat,
         capsuleHeight: CGFloat,
         geometry: NotchGeometry,
-        isExpanded: Bool
+        isExpanded: Bool,
+        leadingWingSpan: CGFloat = 0,
+        trailingWingSpan: CGFloat = 0
     ) -> IslandSpatialLayout {
         let capsuleSize = CGSize(width: capsuleWidth, height: capsuleHeight)
         
@@ -166,7 +201,9 @@ enum IslandLayoutEngine {
         if geometry.hasPhysicalNotch {
             let notchWidth = geometry.physicalNotchRect.width
             let notchHeight = geometry.statusBarHeight
-            let notchX = (capsuleWidth - notchWidth) / 2.0
+            // 紧凑态以物理刘海为锚：刘海左缘位于左跨度起点（左右可不对称，见 layout 的跨度计算）；
+            // 展开态保持胶囊居中、两翼对称分配（isExpanded 时不消费 span 参数）。
+            let notchX = isExpanded ? (capsuleWidth - notchWidth) / 2.0 : leadingWingSpan
             let hardwareNotchBounds = CGRect(x: notchX, y: 0, width: notchWidth, height: notchHeight)
             
             // 耳翼内容留白：到可见外边缘与到物理刘海边缘等宽，且紧凑/展开两态同值，视觉才统一。

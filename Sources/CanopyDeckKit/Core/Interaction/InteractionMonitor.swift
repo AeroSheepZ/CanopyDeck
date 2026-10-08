@@ -19,6 +19,9 @@ public final class InteractionMonitor {
     
     private var globalMonitor: Any?
     private var localMonitor: Any?
+    /// 应用不在前台时，全局监视器收不到落在本面板上的 mouseMoved。只听不改的事件钩补这一段。
+    private var eventTap: CFMachPort?
+    private var eventTapSource: CFRunLoopSource?
     private var isRunning = false
     
     private var lastCheckTime: TimeInterval = 0
@@ -53,6 +56,10 @@ public final class InteractionMonitor {
             NSLog("CanopyDeck: 辅助功能权限未授予，全局碰顶感知挂起中，请在系统设置 > 隐私与安全性 > 辅助功能中授权")
         }
         
+        if PermissionManager.checkAccessibility() {
+            installBackgroundMoveTap()
+        }
+        
         // 本地事件监听（不依赖辅助功能权限，应用前台时即可工作）
         if localMonitor == nil {
             localMonitor = NSEvent.addLocalMonitorForEvents(
@@ -81,6 +88,20 @@ public final class InteractionMonitor {
             NSEvent.removeMonitor(l)
             localMonitor = nil
         }
+        if let source = eventTapSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+            eventTapSource = nil
+        }
+        if let tap = eventTap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+            eventTap = nil
+        }
+    }
+    
+    /// 点击展开稳定期结束：按当前光标重判悬停，不依赖下一次移动事件。
+    func reevaluateHover() {
+        samplePointerMovement(throttled: false)
     }
     
     /// 光标当前所在屏（落在任何屏幕之外时返回 nil，不猜测、不回退，见 AGENTS.md 2.4）
@@ -101,20 +122,20 @@ public final class InteractionMonitor {
             break
         }
         
+        // 后台移动已由事件钩采样。监视器再处理一次会把同一次移动算两遍。
+        if event.type == .mouseMoved && !NSApp.isActive && eventTap != nil {
+            return
+        }
+        if event.type == .mouseMoved {
+            samplePointerMovement(throttled: true)
+            return
+        }
+        
         let mouseLocation = NSEvent.mouseLocation
         let displayID = NSScreen.screens.first(where: { NSPointInRect(mouseLocation, $0.frame) })?.displayID
         
-        // 跨屏离开必须补发（I5），且必须先于移动节流：节流只熔断「距离判定」，
-        // 不熔断「离开某屏」这一事件本身——否则 50Hz 级跨屏移动时，原屏的离开补发会被吞掉一拍，
-        // 源屏岛体多延半拍才转入收起宽限。该补发为幂等操作，对紧凑态与驻留态均安全。
+        // 跨屏离开必须补发（I5），且必须先于点击处理。该补发为幂等操作，对紧凑态与驻留态均安全。
         dispatchCrossScreenLeave(to: displayID)
-        
-        // 移动采样节流（点击与键盘不受节流约束，见 I6）
-        if event.type == .mouseMoved {
-            let now = ProcessInfo.processInfo.systemUptime
-            guard now - lastCheckTime >= FluidTheme.Timing.MOUSE_THROTTLE_INTERVAL else { return }
-            lastCheckTime = now
-        }
         
         guard let displayID,
               let machine = IslandWindowCoordinator.shared.stateMachine(for: displayID),
@@ -133,13 +154,29 @@ public final class InteractionMonitor {
                 geometry: geom,
                 preferences: preferences
             )
+        }
+    }
+    
+    /// 移动采样。节流只熔断距离判定，跨屏离开补发仍先于节流执行。
+    private func samplePointerMovement(throttled: Bool) {
+        let mouseLocation = NSEvent.mouseLocation
+        let displayID = NSScreen.screens.first(where: { NSPointInRect(mouseLocation, $0.frame) })?.displayID
+        dispatchCrossScreenLeave(to: displayID)
+        
+        if throttled {
+            let now = ProcessInfo.processInfo.systemUptime
+            guard now - lastCheckTime >= FluidTheme.Timing.MOUSE_THROTTLE_INTERVAL else { return }
+            lastCheckTime = now
+        }
+        
+        guard let displayID,
+              let machine = IslandWindowCoordinator.shared.stateMachine(for: displayID),
+              let geom = ScreenManager.shared.geometry(for: displayID) else {
             return
         }
         
-        // 屏幕下半部快速熔断（节约 CPU）：岛体恒属吸顶常驻视口，光标落在视口底沿之下时，
-        // 本屏岛体任何形态（含全高展开面板）都不可能覆盖光标，故可安全短路为离开。
-        // 严禁改用屏幕高度比例取阈值：展开面板高度可远超该比例带，会把面板下半部误判为离开，
-        // 表现为光标在面板内下移即触发收起、下半屏控件无法操作。
+        // 屏幕下半部熔断：岛体恒属吸顶常驻视口，光标落在视口底沿之下可安全视为离开。
+        // 阈值必须取自几何，严禁改用屏幕高度比例，否则展开面板下半部会被误判为离开。
         let viewportFrame = IslandLayoutEngine.viewportFrame(for: geom)
         guard mouseLocation.y >= viewportFrame.minY else {
             machine.handleMouseLeave()
@@ -150,8 +187,55 @@ public final class InteractionMonitor {
             at: mouseLocation,
             machine: machine,
             geometry: geom,
-            preferences: preferences
+            preferences: settingsStore.settings
         )
+    }
+    
+    /// 只听 mouseMoved。应用在前台时不采样，避免和本地/全局监视器重复。
+    private func installBackgroundMoveTap() {
+        guard eventTap == nil else { return }
+        let mask = CGEventMask(1 << CGEventType.mouseMoved.rawValue)
+        let userInfo = Unmanaged.passUnretained(self).toOpaque()
+        guard let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .listenOnly,
+            eventsOfInterest: mask,
+            callback: { _, type, event, userInfo in
+                guard let userInfo else { return Unmanaged.passUnretained(event) }
+                let monitor = Unmanaged<InteractionMonitor>.fromOpaque(userInfo).takeUnretainedValue()
+                if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated {
+                            monitor.reenableEventTap()
+                        }
+                    }
+                    return Unmanaged.passUnretained(event)
+                }
+                guard type == .mouseMoved else { return Unmanaged.passUnretained(event) }
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard !NSApp.isActive else { return }
+                        monitor.samplePointerMovement(throttled: true)
+                    }
+                }
+                return Unmanaged.passUnretained(event)
+            },
+            userInfo: userInfo
+        ) else {
+            NSLog("CanopyDeck: 后台鼠标移动采样未能建立，未聚焦时悬停唤出不可用")
+            return
+        }
+        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+        eventTap = tap
+        eventTapSource = source
+    }
+    
+    private func reenableEventTap() {
+        guard let eventTap else { return }
+        CGEvent.tapEnable(tap: eventTap, enable: true)
     }
     
     /// 光标落屏变化时向原屏补发一次离开（I5）
@@ -173,7 +257,7 @@ public final class InteractionMonitor {
             location,
             geometry: geometry,
             machine: machine,
-            showsWingContent: preferences.showWingContent
+            preferences: preferences
         )
         let isInSummonZone = geometry.isPointInTopHotZone(
             location,
@@ -206,7 +290,7 @@ public final class InteractionMonitor {
             location,
             geometry: geometry,
             machine: machine,
-            showsWingContent: preferences.showWingContent
+            preferences: preferences
         ) else {
             return
         }
@@ -214,13 +298,8 @@ public final class InteractionMonitor {
         machine.collapseExplicitly()
     }
     
-    /// 键盘语义：全局快捷键匹配与 Esc 收起展开态（D4）
+    /// 键盘语义：Esc 收起展开态。命令热键由系统级注册吞掉，不走这条观察型监视。
     private func handleKeyDown(_ event: NSEvent) {
-        // 优先匹配全局热键命令（B4 决策）
-        if GlobalHotKeyManager.shared.handleKeyEvent(event) {
-            return
-        }
-        
         guard event.keyCode == Self.ESCAPE_KEY_CODE else { return }
         guard settingsStore.settings.enableEscapeToCollapse else { return }
         // Esc 属离散全局操作，锚定「光标当前所在屏」，与点击岛外收起同锚点；
@@ -235,23 +314,25 @@ public final class InteractionMonitor {
     
     /// 光标是否落在本屏灵动岛胶囊的有效交互矩形内（全局 Cocoa 坐标，与 Hit-Test 同源同算）
     ///
-    /// 耳翼收拢偏好必须与 Hit-Test 层取同一来源：任一处不同源，悬浮判定会落在
-    /// 早已不存在的区域上，表现为「肉眼看不见岛体却仍能被唤起」或反之。
+    /// 耳翼收拢判定必须与渲染层取同一来源（`IslandSurface.compactWingVisibility(settings:)` 单一出处）：
+    /// 任一处不同源，悬浮判定会落在早已不存在的区域上，表现为「肉眼看不见岛体却仍能被唤起」或反之。
     private func isCursorInsideIsland(
         _ mouseLocation: CGPoint,
         geometry: NotchGeometry,
         machine: IslandStateMachine,
-        showsWingContent: Bool
+        preferences: UserSettings
     ) -> Bool {
         guard let surface = IslandSurfaceResolver.shared.surface(for: machine.activeSurfaceID) else {
             return false
         }
+        let wingVisibility = surface.compactWingVisibility(settings: preferences)
         let islandRect = IslandLayoutEngine.capsuleScreenRect(
             for: geometry,
             state: machine.currentState,
             expandedSize: surface.preferredExpandedSize,
             isAwakened: machine.isAwakened,
-            showsWingContent: showsWingContent
+            showsLeadingWingContent: wingVisibility.leading,
+            showsTrailingWingContent: wingVisibility.trailing
         )
         guard !islandRect.isEmpty else { return false }
         return islandRect.contains(mouseLocation)

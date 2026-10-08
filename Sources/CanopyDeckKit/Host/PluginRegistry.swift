@@ -31,6 +31,56 @@ public final class PluginRegistry {
         enabledPlugins.contains { $0.currentSnapshot?.indicatorContent != nil }
     }
     
+    /// 按优先级从高到低排列的紧凑指示器。第一个进左耳翼，其余进右耳翼。
+    var indicatorsByPriority: [PluginIndicatorContent] {
+        enabledPlugins
+            .sorted { $0.effectivePriority > $1.effectivePriority }
+            .compactMap { $0.currentSnapshot?.indicatorContent }
+    }
+    
+    /// 压在实况根页面之上的主槽页面。空栈表示正在显示焦点插件的实时 `mainContent`。
+    public private(set) var pushedMainPages: [PluginContent] = []
+    
+    var isPresentingPushedPage: Bool { !pushedMainPages.isEmpty }
+    
+    var presentedMainContent: PluginContent? {
+        if let top = pushedMainPages.last { return top }
+        return activePlugin?.currentSnapshot?.mainContent
+    }
+    
+    /// 带快照的结果写回当前页：根页更新实况，已压入的页替换栈顶。只有纯消息才压入新页。
+    func pushCommandResult(_ result: PluginCommandResult, plugin: PluginProcessInstance? = nil) {
+        if let snapshot = result.snapshot {
+            let page: PluginContent
+            if let message = result.message {
+                page = .stack([
+                    .text(message, style: PluginTextStyle(fontScale: .small, isSecondary: true)),
+                    snapshot.mainContent
+                ], spacing: .regular)
+            } else {
+                page = snapshot.mainContent
+            }
+            if isPresentingPushedPage {
+                pushedMainPages[pushedMainPages.count - 1] = page
+            } else {
+                (plugin ?? activePlugin)?.applySnapshot(snapshot)
+            }
+            return
+        }
+        if let message = result.message {
+            pushedMainPages.append(.text(message, style: PluginTextStyle()))
+        }
+    }
+    
+    func popMainPage() {
+        guard !pushedMainPages.isEmpty else { return }
+        pushedMainPages.removeLast()
+    }
+    
+    func clearMainPageStack() {
+        pushedMainPages.removeAll()
+    }
+    
     /// 内部可见构造器：生产环境使用 shared 单例，测试通过 @testable 注入独立实例与隔离仓储
     init(settingsStore: SettingsStore? = nil) {
         self.settingsStore = settingsStore ?? .shared
@@ -51,6 +101,10 @@ public final class PluginRegistry {
     /// 异步加载并握手 XPC 插件（含偏好全量下发、命令面板注册与全局热键注册，docs 6.4 / B4）
     public func loadPlugin(instance: PluginProcessInstance) async throws -> PluginDescriptor {
         let descriptor = try await instance.handshake()
+        guard descriptor.manifest.id == instance.id else {
+            instance.markDegraded()
+            throw CanopyPluginXPCError.invalidResponse
+        }
         register(instance)
         
         // 1. 偏好全量下发通道（docs 6.4）：合并 schema 默认值与已持久化值（含 Keychain 凭据）
@@ -138,25 +192,21 @@ public final class PluginRegistry {
         }
     }
     
-    /// 触发命令执行并展开当前屏幕灵动岛至目标命令结果面板（docs 5.3）
+    /// 触发命令：展开实况通道，把结果压进主槽返回栈（docs 5.3 / R3）。
     public func triggerCommand(pluginID: String, command: PluginCommand) {
         guard let instance = plugin(forID: pluginID) else { return }
-        let surfaceID = IslandSurfaceID.pluginCommand(pluginID: pluginID, commandID: command.id)
-        
-        if let commandSurface = IslandSurfaceResolver.shared.surface(for: surfaceID) as? PluginCommandSurface {
-            commandSurface.latestResult = nil
-        }
         
         if let displayID = targetDisplayID,
            let machine = IslandWindowCoordinator.shared.stateMachine(for: displayID) {
-            machine.showSurfaceFromPlugin(surfaceID)
+            machine.showSurfaceFromPlugin(.pluginLive)
         }
         
         Task {
-            if let result = try? await instance.service.execute(commandID: command.id, parameters: [:]) {
-                if let commandSurface = IslandSurfaceResolver.shared.surface(for: surfaceID) as? PluginCommandSurface {
-                    commandSurface.latestResult = result
-                }
+            do {
+                let result = try await instance.service.execute(commandID: command.id, parameters: [:])
+                self.pushCommandResult(result, plugin: instance)
+            } catch {
+                self.pushCommandResult(PluginCommandResult(message: "命令执行失败: \(error.localizedDescription)"))
             }
         }
     }
@@ -243,8 +293,9 @@ public final class PluginRegistry {
                 continue
             }
             for url in contents where url.pathExtension == "canopyplugin" {
+                let origin = PluginBundleOrigin(directory: directory)
                 Task {
-                    await self.loadBundle(at: url)
+                    await self.loadBundle(at: url, origin: origin)
                 }
             }
         }
@@ -256,41 +307,202 @@ public final class PluginRegistry {
             urls.append(resourceURL)
         }
         if let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
-            urls.append(appSupport.appendingPathComponent("CanopyDeck/Plugins"))
-            urls.append(appSupport.appendingPathComponent("CanopyDeck/Plugins-Dev"))
+            let userPlugins = appSupport.appendingPathComponent("CanopyDeck/Plugins")
+            let devPlugins = appSupport.appendingPathComponent("CanopyDeck/Plugins-Dev")
+            createPluginDirectory(userPlugins)
+            createPluginDirectory(devPlugins)
+            urls.append(userPlugins)
+            urls.append(devPlugins)
         }
         return urls
     }
     
-    /// 校验插件 Bundle 代码签名有效性（docs 8.1 / 3.2）
-    public func verifyCodeSignature(at bundleURL: URL) -> Bool {
+    private func createPluginDirectory(_ url: URL) {
+        do {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        } catch {
+            NSLog("CanopyDeck: 无法创建插件目录 %@ (%@)", url.path, error.localizedDescription)
+        }
+    }
+    
+    /// 校验插件 Bundle 代码签名（docs 8.1）。不通过则拒载。
+    func verifyCodeSignature(at bundleURL: URL, origin: PluginBundleOrigin, pluginID: String) -> Bool {
         var staticCode: SecStaticCode?
         let urlStatus = SecStaticCodeCreateWithPath(bundleURL as CFURL, [], &staticCode)
         guard urlStatus == errSecSuccess, let code = staticCode else {
+            NSLog("CanopyDeck: 无法读取插件签名 %@", bundleURL.path)
             return false
         }
         let validity = SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSBasicValidateOnly), nil)
-        return validity == errSecSuccess
+        guard validity == errSecSuccess else {
+            NSLog("CanopyDeck: 插件签名无效 %@", bundleURL.path)
+            return false
+        }
+        
+        var information: CFDictionary?
+        let infoStatus = SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &information)
+        guard infoStatus == errSecSuccess, let info = information as? [String: Any] else {
+            NSLog("CanopyDeck: 无法读取插件签名信息 %@", bundleURL.path)
+            return false
+        }
+        
+        guard let flags = (info[kSecCodeInfoFlags as String] as? NSNumber)?.uint32Value else {
+            NSLog("CanopyDeck: 无法读取插件签名标志 %@", pluginID)
+            return false
+        }
+        let isAdHoc = (flags & SecCodeSignatureFlags.adhoc.rawValue) != 0
+        let signatureIdentifier = info[kSecCodeInfoIdentifier as String] as? String
+        guard signatureIdentifier == pluginID else {
+            NSLog("CanopyDeck: 插件签名标识符与 Info.plist 不一致 %@ / %@", signatureIdentifier ?? "nil", pluginID)
+            return false
+        }
+        
+        switch origin {
+        case .user:
+            guard !isAdHoc else {
+                NSLog("CanopyDeck: 用户插件目录拒绝 ad-hoc 签名 %@", pluginID)
+                return false
+            }
+            return true
+        case .development:
+            return pinDevelopmentCodeHash(info: info, pluginID: pluginID)
+        case .bundled:
+            return true
+        }
     }
     
-    private func loadBundle(at bundleURL: URL) async {
-        guard verifyCodeSignature(at: bundleURL) else {
-            // 代码签名校验未通过，Fail-Fast 阻断加载
-            return
+    private func pinDevelopmentCodeHash(info: [String: Any], pluginID: String) -> Bool {
+        guard let cdhash = info[kSecCodeInfoUnique as String] as? Data else {
+            NSLog("CanopyDeck: 开发插件缺少 cdhash %@", pluginID)
+            return false
         }
+        let hex = cdhash.map { String(format: "%02x", $0) }.joined()
+        let store = devCodeHashStoreURL()
+        var pins = (try? Data(contentsOf: store)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] } ?? [:]
+        if let pinned = pins[pluginID] {
+            guard pinned == hex else {
+                NSLog("CanopyDeck: 开发插件 cdhash 与首次信任不一致 %@", pluginID)
+                return false
+            }
+            return true
+        }
+        pins[pluginID] = hex
+        guard let data = try? JSONSerialization.data(withJSONObject: pins, options: [.prettyPrinted]) else {
+            return false
+        }
+        do {
+            try data.write(to: store, options: .atomic)
+        } catch {
+            NSLog("CanopyDeck: 无法写入开发插件 cdhash 钉扎 %@", error.localizedDescription)
+            return false
+        }
+        return true
+    }
+    
+    private func devCodeHashStoreURL() -> URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        return base.appendingPathComponent("CanopyDeck/dev-cdhash-pins.json")
+    }
+    
+    private func declaredPluginID(at bundleURL: URL) -> String? {
+        let plistURL = bundleURL.appendingPathComponent("Contents/Info.plist")
+        guard let plist = NSDictionary(contentsOf: plistURL),
+              let pluginID = plist["CFBundleIdentifier"] as? String,
+              !pluginID.isEmpty else {
+            NSLog("CanopyDeck: 插件 Info.plist 缺少 CFBundleIdentifier %@", bundleURL.path)
+            return nil
+        }
+        return pluginID
+    }
+    
+    private func loadBundle(at bundleURL: URL, origin: PluginBundleOrigin) async {
+        guard let pluginID = declaredPluginID(at: bundleURL) else { return }
+        guard verifyCodeSignature(at: bundleURL, origin: origin, pluginID: pluginID) else { return }
+        guard plugin(forID: pluginID) == nil else { return }
         
         let executableDir = bundleURL.appendingPathComponent("Contents/MacOS")
         guard let files = try? FileManager.default.contentsOfDirectory(at: executableDir, includingPropertiesForKeys: nil),
               let executable = files.first else {
+            NSLog("CanopyDeck: 插件缺少可执行文件 %@", bundleURL.path)
             return
         }
         
-        let bundleID = bundleURL.deletingPathExtension().lastPathComponent
-        guard plugin(forID: bundleID) == nil else { return }
-        
-        // 构造进程拉起逻辑（生产环境由 NSTask 启动并通过 XPC 通信，测试期使用 mock 或本地连接）
+        // 匿名 NSXPCListener 的 endpoint 含 Mach port，公开 API 只允许 NSXPCCoder 编码，
+        // 写不进管道。业务帧暂时仍走标准输入输出；身份、签名、退出计数与返回栈不依赖这条通道。
+        let hostToPlugin = Pipe()
+        let pluginToHost = Pipe()
         let process = Process()
         process.executableURL = executable
+        process.standardInput = hostToPlugin
+        process.standardOutput = pluginToHost
+        
+        let transport = PluginPipeHostTransport(
+            readHandle: pluginToHost.fileHandleForReading,
+            writeHandle: hostToPlugin.fileHandleForWriting
+        )
+        let instance = PluginProcessInstance(
+            id: pluginID,
+            service: transport,
+            bundleURL: bundleURL,
+            executableURL: executable,
+            process: process
+        )
+        transport.onPublishSnapshot = { [weak instance] snapshot in
+            Task { @MainActor in
+                instance?.applySnapshot(snapshot)
+            }
+        }
+        transport.onUpdateEngaged = { [weak instance] engaged in
+            Task { @MainActor in
+                instance?.applyEngaged(engaged)
+            }
+        }
+        transport.onRequestSurfaceAction = { [weak instance] action in
+            Task { @MainActor in
+                instance?.applySurfaceAction(action)
+            }
+        }
+        let noteExit: @Sendable () -> Void = { [weak self, weak instance] in
+            Task { @MainActor in
+                instance?.noteConnectionEnded { bundleURL in
+                    self?.relaunch(bundleURL: bundleURL, origin: origin, pluginID: pluginID)
+                }
+            }
+        }
+        transport.onDisconnect = noteExit
+        process.terminationHandler = { _ in noteExit() }
+        
+        do {
+            try process.run()
+        } catch {
+            NSLog("CanopyDeck: 插件进程拉起失败 %@ (%@)", pluginID, error.localizedDescription)
+            return
+        }
+        try? hostToPlugin.fileHandleForReading.close()
+        try? pluginToHost.fileHandleForWriting.close()
+        
+        do {
+            _ = try await loadPlugin(instance: instance)
+        } catch {
+            NSLog("CanopyDeck: 插件握手失败 %@ (%@)", pluginID, error.localizedDescription)
+            instance.acknowledgePlannedExit()
+            process.terminate()
+            instance.markDegraded()
+        }
+    }
+    
+    private func relaunch(bundleURL: URL, origin: PluginBundleOrigin, pluginID: String) {
+        detachTerminated(pluginID: pluginID)
+        Task {
+            await loadBundle(at: bundleURL, origin: origin)
+        }
+    }
+    
+    private func detachTerminated(pluginID: String) {
+        GlobalHotKeyManager.shared.unregisterCommands(forPluginID: pluginID)
+        IslandSurfaceResolver.shared.unregisterCommands(forPluginID: pluginID)
+        xpcPlugins.removeAll { $0.id == pluginID }
     }
     
     // MARK: - 生命周期引用计数
@@ -316,6 +528,22 @@ public final class PluginRegistry {
                     plugin.requestShutdown()
                 }
             }
+        }
+    }
+}
+
+enum PluginBundleOrigin: Sendable {
+    case bundled
+    case user
+    case development
+    
+    init(directory: URL) {
+        if directory.lastPathComponent == "Plugins-Dev" {
+            self = .development
+        } else if directory.path.contains("Application Support") {
+            self = .user
+        } else {
+            self = .bundled
         }
     }
 }

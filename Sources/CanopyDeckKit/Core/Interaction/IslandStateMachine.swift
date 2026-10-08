@@ -42,9 +42,18 @@ public final class IslandStateMachine {
     /// 悬停规则会在数十毫秒后把面板重新展开，观感就是「点了没反应 / 点不动」。
     /// 抑制只生效一个「在场周期」：光标离开交互区域一次即解除（见 AGENTS.md 3.2 I3）。
     public private(set) var isHoverSuppressed: Bool = false
+    /// 本次收起是显式收起。悬停收起不置位。视图层消费后清空返回栈。
+    public private(set) var explicitCollapsePending = false
+    /// 点击展开的稳定期结束。悬停所有者用它按当前光标重判，状态机自己不读鼠标。
+    var onClickExpandSettled: (() -> Void)?
     
     private var expandWorkItem: DispatchWorkItem?
     private var collapseWorkItem: DispatchWorkItem?
+    private var settleWorkItem: DispatchWorkItem?
+    /// 点击展开后的短窗口。这段时间里，若还没确认光标在岛内，悬停离开不排收起。
+    private var isClickExpandSettling = false
+    /// 本轮在场里已经收到过进入。有了它，离开就是真的移出，不再被稳定期挡住。
+    private var hoverInsideConfirmed = false
     
     public let displayID: CGDirectDisplayID
     
@@ -59,6 +68,7 @@ public final class IslandStateMachine {
     
     /// 光标进入本屏交互区（岛内或顶部唤出区）：启动防抖定时器
     public func handleMouseEnter() {
+        hoverInsideConfirmed = true
         // 光标已抵达岛内：解除程序化驻留，交还给常规悬停语义（此后移出才会收起）
         isPinned = false
         cancelPendingCollapse()
@@ -102,6 +112,12 @@ public final class IslandStateMachine {
     /// 不会残留上一次浏览的面板。本方法亦是「跨屏离开补发」（AGENTS.md 3.2 I5）的落点，
     /// 故抑制态的解除统一在此收口。
     public func handleMouseLeave() {
+        // 点击刚把岛展开、光标尚未被确认在岛内：这一拍多半是激活后补发的离开，先不收起。
+        // 已经确认在岛内的离开不受影响，点击展开后移开仍会收起。
+        if isClickExpandSettling && !hoverInsideConfirmed {
+            return
+        }
+        hoverInsideConfirmed = false
         // 抑制只生效一个「在场周期」：光标离开交互区一次即解除，此后悬停恢复常规唤出
         isHoverSuppressed = false
         
@@ -139,14 +155,26 @@ public final class IslandStateMachine {
         activeSurfaceID = .pluginLive
         currentState = .extended
         isPinned = false
+        beginClickExpandSettle()
     }
     
     /// 显式收起（点击展开态空白区 / 点击岛外 / Esc）
     ///
     /// 收起后进入抑制态：光标此刻必然仍在交互区内，不抑制则悬停规则会立刻把面板重新展开。
     public func collapseExplicitly() {
+        let wasExpanded = currentState.isExpanded
         collapseNow()
         isHoverSuppressed = true
+        if wasExpanded {
+            explicitCollapsePending = true
+        }
+    }
+    
+    /// 取走「这次收起是显式收起」标记。悬停收起返回 false，返回栈因此保留。
+    public func consumeExplicitCollapse() -> Bool {
+        let pending = explicitCollapsePending
+        explicitCollapsePending = false
+        return pending
     }
     
     /// 程序化切换（托盘菜单项与全局快捷键）
@@ -194,8 +222,28 @@ public final class IslandStateMachine {
         expandWorkItem = nil
         collapseWorkItem?.cancel()
         collapseWorkItem = nil
+        settleWorkItem?.cancel()
+        settleWorkItem = nil
+        isClickExpandSettling = false
         currentState = .compact
         activeSurfaceID = .pluginLive
         isPinned = false
+    }
+    
+    /// 点击展开后的短窗口。还没确认光标在岛内时，悬停离开不排收起；结束时交给悬停所有者重判。
+    private func beginClickExpandSettle() {
+        isClickExpandSettling = true
+        settleWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.isClickExpandSettling = false
+            self.settleWorkItem = nil
+            self.onClickExpandSettled?()
+        }
+        settleWorkItem = work
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + FluidTheme.Timing.CLICK_EXPAND_SETTLE,
+            execute: work
+        )
     }
 }

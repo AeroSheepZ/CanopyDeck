@@ -66,7 +66,8 @@ if [[ -z "${PLUGIN_NAME}" ]]; then
 fi
 
 if [[ -z "${BUNDLE_ID}" ]]; then
-    BUNDLE_ID="com.canopydeck.plugin.${PLUGIN_NAME,,}"
+    LOWER_NAME="$(echo "${PLUGIN_NAME}" | tr '[:upper:]' '[:lower:]')"
+    BUNDLE_ID="com.canopydeck.plugin.${LOWER_NAME}"
 fi
 
 echo "==> 1. 准备插件二进制: ${PLUGIN_NAME}..."

@@ -23,6 +23,8 @@ struct PreferencesSettingsPage: View {
     
     /// 外接屏专属偏好的适用范围说明
     private static let EXTERNAL_ONLY_HINT = "仅对外接平直屏生效"
+    /// 刘海屏专属偏好的适用范围说明
+    private static let NOTCH_ONLY_HINT = "仅对内建刘海屏生效"
     
     /// 本屏是否为无物理刘海的平直屏（外接屏专属偏好的适用前提）
     ///
@@ -30,6 +32,15 @@ struct PreferencesSettingsPage: View {
     /// 严禁把缺失几何猜测为平直屏（AGENTS.md 2.4）。
     private var isFlatExternalScreen: Bool {
         screenManager.geometry(for: displayID)?.hasPhysicalNotch == false
+    }
+    
+    /// 本屏是否有物理刘海。几何缺失按不适用处理，耳翼开关真实禁用。
+    private var isNotchedScreen: Bool {
+        screenManager.geometry(for: displayID)?.hasPhysicalNotch == true
+    }
+    
+    private var isWingContentEditable: Bool {
+        isNotchedScreen && settingsStore.settings.showWingContent
     }
     
     // MARK: - 交互时序
@@ -124,9 +135,29 @@ struct PreferencesSettingsPage: View {
     private var appearanceCard: some View {
         SettingsCard("外观") {
             SettingsToggleRow(
-                label: "紧凑态展示插件内容",
-                hint: "关闭后耳翼收拢，胶囊与物理刘海等宽",
+                label: "紧凑态耳翼槽位",
+                hint: "开启后按内容自动伸缩，无内容一侧收拢至刘海宽。" + Self.NOTCH_ONLY_HINT,
+                isEnabled: isNotchedScreen,
                 isOn: settingsStore.binding(\.showWingContent)
+            )
+            
+            SettingsRowDivider()
+            
+            // 左右子开关：总开关关闭或本屏无刘海时一并失效（见 AGENTS.md 3.3）
+            SettingsToggleRow(
+                label: "左耳翼",
+                hint: Self.NOTCH_ONLY_HINT,
+                isEnabled: isWingContentEditable,
+                isOn: settingsStore.binding(\.showLeadingWingContent)
+            )
+            
+            SettingsRowDivider()
+            
+            SettingsToggleRow(
+                label: "右耳翼",
+                hint: Self.NOTCH_ONLY_HINT,
+                isEnabled: isWingContentEditable,
+                isOn: settingsStore.binding(\.showTrailingWingContent)
             )
         }
     }

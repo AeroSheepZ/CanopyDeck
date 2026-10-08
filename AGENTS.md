@@ -49,7 +49,7 @@ CanopyDeck 是一款专为 macOS 打造的原生模块化灵动岛宿主平台�
 | **依赖管理**  | SPM 单 Package + 内部清晰目录分层                          | 零第三方重型依赖库（Zero External Dependencies），保持极速编译、高可维护性与最小供应链攻击面。                                                      |
 | **数据持久化** | 强类型 Codable JSON / UserDefaults (`SettingsStore`) | 统一收敛为单入口强类型仓储，严禁在视图层散落 `@AppStorage`；拒绝 SwiftData/Core Data 避免拉起 SQLite 引擎引发常驻内存膨胀。                               |
 | **网络请求**  | 原生 URLSession + async/await                       | 纯标准库实现轻量网络通讯，严禁引入 Alamofire 等冗余第三方网络包。                                                                            |
-| **扩展系统**  | 声明式 Codable 契约 + XPC 逻辑进程隔离（设计基线，详见 `docs/PluginSystemDesign.md`） | 插件逻辑运行于独立 XPC 进程（崩溃隔离、权限最小化、超时 Fail-Fast 降级），与宿主只传输可序列化数据；**UI 渲染恒在主进程主线程直读，120Hz 渲染树严禁跨进程触碰**；收起后插件进程与高频资源一并释放，坚守空闲态 0 CPU 占用。         |
+| **扩展系统**  | 声明式 Codable 契约 + XPC 逻辑进程隔离（设计基线，详见 `docs/PluginSystemDesign.md`） | 插件逻辑运行于独立 XPC 进程（崩溃隔离、调用超时 Fail-Fast 降级），与宿主只传输可序列化数据；**UI 渲染恒在主进程主线程直读，120Hz 渲染树严禁跨进程触碰**。收起后的高频挂起与进程去留见 2.8。         |
 | **权限管理**  | Accessibility + ScreenCapture 双权限探针               | 统一由 `PermissionManager` 集中检测与引导，遵循 Fail-Fast 原则，未授权时显式降级并在日志暴露，杜绝隐性失效。                                            |
 | **测试与质量** | Swift Testing + XCTest                            | 基于 Apple 官方全新 Swift Testing 框架，全量覆盖几何测绘、状态机、持久化仓储、权限探针与插件 SPI。                                                    |
 
@@ -192,13 +192,15 @@ CanopyDeck/
 
 - **UI 线程安全隔离**：插件声明式 UI 方法（`compactLeadingView`, `compactTrailingView`, `expandedView`）必须显式约束为 `@MainActor`；
 
-- **生命周期能耗闭环**：宿主在展开与收起时必须准确派发 `onExpand()` 与 `onCollapse()` 通知；插件在收起后必须主动释放或挂起后台高频计时器与密集计算，坚守空闲态 0 CPU 铁律；
+- **生命周期能耗闭环**：收起通知到达后，插件必须挂起为展开页准备的高频计时器与密集计算。宿主空闲态保持 0 CPU。通知的派发次数见下方引用计数条目；
+
+- **进程去留**：退出仅当同时满足两条：该插件没有紧凑指示内容，且全平台展开计数为 0。此时宿主派发 `shutdownRequest`，插件主动退出。展开计数大于 0，或该插件仍有紧凑指示内容时，进程保持运行。有指示内容而岛已收起时，只保留该指示所需的慢更新，节奏由插件自己保持。`isEngaged` 只参与展开焦点仲裁，不单独保留进程。用户关掉耳翼展示只影响绘制（3.1 `compactWingVisibility(settings:)`），不因此退出进程；
 
 - **激活仲裁唯一事实**：多插件激活由 `PluginRegistry` 统一仲裁——持有实况内容（`isEngaged`）的插件中优先级最高者胜出，全部无实况时严格返回 nil（坚守零面孔铁律 docs §5.2，自然回落空态占位）；重复插件 ID 注册一律 Fail-Fast 阻断；
 
-- **多屏生命周期引用计数与 displayID 通道**：全平台展开计数 0→1 派发 `onExpand(displayID:)`，1→0 向同一插件闭环派发 `onCollapse(displayID:)`，拔屏补报点闭环触发收起通知，支持插件感知屏幕通道（docs 决策 C2）；
+- **多屏生命周期引用计数**：全平台一个展开计数。0→1 派发一次 `onExpand(displayID:)`，1→0 派发一次 `onCollapse(displayID:)`。`displayID` 只标识把计数推过该边界的那块屏，不表示当前展开中的屏集合。拔屏且该屏处于展开态时，由 `IslandWindowCoordinator.reconcilePanels` 补发收起，避免计数泄漏。v1 快照不按屏区分内容；
 
-- **插件逻辑进程隔离与渲染铁律（设计基线，详见 `docs/PluginSystemDesign.md`）**：插件逻辑演进为独立 XPC 进程承载（崩溃隔离、权限最小化、调用超时 Fail-Fast 降级）；插件与宿主之间只传输可序列化数据（Codable），**UI 渲染恒在主进程主线程直读**——120Hz 实时渲染树严禁跨进程触碰，这是绝对红线：严禁任何跨进程形式操控渲染树，杜绝通信延迟引发的渲染撕裂与帧断层；未来若引入外部脚本，必须限制为「纯后台异步数据源」。
+- **插件逻辑进程隔离与渲染铁律（设计基线，详见 `docs/PluginSystemDesign.md`）**：插件逻辑运行于独立 XPC 进程（崩溃隔离、调用超时 Fail-Fast 降级）；插件与宿主之间只传输可序列化数据（Codable），**UI 渲染恒在主进程主线程直读**——120Hz 实时渲染树严禁跨进程触碰，这是绝对红线：严禁任何跨进程形式操控渲染树，杜绝通信延迟引发的渲染撕裂与帧断层；未来若引入外部脚本，必须限制为「纯后台异步数据源」。
 
 ### 2.9 依赖与网络边界不变量
 
@@ -260,11 +262,11 @@ CanopyDeck/
 
   - 顶部保留硬件级平滑耳翼（半径常量见 `FluidTheme.CornerRadius.TOP_EAR`，上限常量见 `FluidTheme.CornerRadius.TOP_EAR_MAX`）；
 
-  - 紧凑态有效宽度唯一由 `IslandLayoutEngine.layout` 定夺，分两种形态：**耳翼延伸态**取 `NotchGeometry.compactIslandWidth`（= 物理刘海宽 + 两侧常量 `FluidTheme.Dimension.EAR_WING_SPAN`）；**耳翼收拢态**取 `physicalNotchRect.width`（与物理刘海全等宽，屏上不可见）。收拢条件为「未完成冷启动唤醒」**或**「用户关闭紧凑态耳翼内容（`UserSettings.showWingContent == false`）」——耳翼是紧凑态插件内容的**唯一**落点，无内容可承载时耳翼没有任何存在理由，两种情形收敛到同一几何目标，故共用一条判定，**严禁拆成两处各自书写**；
+  - 紧凑态有效宽度唯一由 `IslandLayoutEngine.layout` 定夺，**左右耳翼各自独立伸缩**：每侧跨度 0 或 `FluidTheme.Dimension.EAR_WING_SPAN`，胶囊宽度 = 物理刘海宽 + 左跨度 + 右跨度；两侧全收拢时与物理刘海全等宽（屏上不可见）。该侧收拢判定 = 未完成冷启动唤醒（整体收拢）**或**该侧展示判定为假——展示判定唯一出处为 `IslandSurface.compactWingVisibility(settings:)`（= 总开关 `UserSettings.showWingContent` && 该侧子开关 `showLeadingWingContent` / `showTrailingWingContent` && 该侧存在紧凑内容）。耳翼是紧凑态插件内容的**唯一**落点，无内容可承载的一侧耳翼没有任何存在理由，冷启动隐匿与无内容收拢收敛到同一几何目标，判定唯一定夺于布局引擎入参，**严禁在渲染层或交互层另立同义判定**；
 
-  - **耳翼收拢必须贯通三处同源消费方**：渲染层（`IslandHostView`）、Hit-Test 层（`IslandHostingView.currentIslandBounds`）与悬停感知层（`InteractionMonitor.isCursorInsideIsland`）必须以同一偏好取值调用同一布局引擎。任一处漏传，都会让某个消费方仍按耳翼延伸态计算，表现为「看不见的耳翼照样能唤起」或反之；因此 `showsWingContent` 是**必填入参、不设默认值**，由编译器强制每个调用点显式表态；
+  - **耳翼收拢必须贯通三处同源消费方**：渲染层（`IslandHostView`）、Hit-Test 层（`IslandHostingView.currentIslandBounds`）与悬停感知层（`InteractionMonitor.isCursorInsideIsland`）必须以同一复合判定（`IslandSurface.compactWingVisibility(settings:)`，单一出处）调用同一布局引擎。任一处漏传，都会让某个消费方仍按耳翼延伸态计算，表现为「看不见的耳翼照样能唤起」或反之；因此 `showsLeadingWingContent` / `showsTrailingWingContent` 是**必填入参、不设默认值**，由编译器强制每个调用点显式表态；
 
-  - **耳翼内容的呈现判定只有一处**：`PluginLiveSurface` 的紧凑态耳翼视图**不得**再读一次 `showWingContent`。收拢时耳翼槽位宽度归零、槽位根本不构建，内容自然不出现；适配器里再加一道同义 guard 即构成同一事实的第二处出处（违反第 0 章）；
+  - **耳翼内容的呈现判定只有一处**：`PluginLiveSurface` 的紧凑态耳翼视图**不得**再读一次 `showWingContent` 或左右子开关。收拢时耳翼槽位宽度归零、槽位根本不构建，内容自然不出现；适配器里再加一道同义 guard 即构成同一事实的第二处出处（违反第 0 章）。内容存在性判定（`hasCompactLeadingContent` / `hasCompactTrailingContent`）与展示判定（`compactWingVisibility(settings:)`）职责分离：前者只回答「有没有内容」，后者才消费偏好开关；
 
   - **耳翼收拢态不构成唤出通路缺口**：收拢时胶囊与物理刘海完全重合（屏上不可见），此刻唯一唤出通路是顶边唤出区（整条顶边、浅阈值）。这**不违反** 3.2 I1——刘海屏的可见目标就是**物理刘海本身**（用户天然知道那个缺口里有东西），与平直屏「屏上无任何可见目标」有本质区别；
 
@@ -460,4 +462,18 @@ open build/CanopyDeck.app
 ***
 
 > **致 Agent 协作备忘**：重要改动先给方案（说明涉及文件、改动内容与理由），进入等待状态，获用户明确确认指令后再执行；方案设计坚守 Fail-Fast 原则与单一真实来源，切忌自行揣测假设。
+
+## Agent skills
+
+### Issue tracker
+
+Issue 与规格以 GitHub Issues 为唯一出处（`AeroSheepZ/CanopyDeck`，经 `gh` 读写）。见 `docs/agents/issue-tracker.md`。
+
+### Triage labels
+
+五个分诊角色的标签字符串与角色名相同：`needs-triage`、`needs-info`、`ready-for-agent`、`ready-for-human`、`wontfix`。见 `docs/agents/triage-labels.md`。
+
+### Domain docs
+
+单上下文：根目录一份 `CONTEXT.md`，架构决策记录放在 `docs/adr/`。见 `docs/agents/domain.md`。
 

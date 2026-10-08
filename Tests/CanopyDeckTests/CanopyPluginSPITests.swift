@@ -268,4 +268,107 @@ struct CanopyPluginSPITests {
             _ = try await client.descriptor(apiVersion: 1)
         }
     }
+    
+    @Test("验证管道帧编解码往返无损")
+    func testPipeFramingRoundtrip() throws {
+        let pipe = Pipe()
+        let writeHandle = pipe.fileHandleForWriting
+        let readHandle = pipe.fileHandleForReading
+        
+        let manifest = PluginManifest(id: "pipe_test", name: "Pipe Test")
+        let desc = PluginDescriptor(manifest: manifest, preferredExpandedSize: PluginSize(width: 120, height: 40), apiVersion: 1)
+        let message = PluginPipeMessage.responseSuccess(requestId: "req_1", response: .descriptor(desc))
+        
+        try PluginPipeFraming.write(message: message, to: writeHandle)
+        let decoded = try PluginPipeFraming.readMessage(from: readHandle)
+        
+        guard case .responseSuccess(let reqId, let resp) = decoded else {
+            Issue.record("未能正确解码管道消息")
+            return
+        }
+        #expect(reqId == "req_1")
+        guard case .descriptor(let decodedDesc) = resp else {
+            Issue.record("载荷类型错误")
+            return
+        }
+        #expect(decodedDesc == desc)
+    }
+    
+    @Test("验证管道传输层宿主与服务端端到端 RPC 与单向通知")
+    func testPipeHostAndServiceCommunication() async throws {
+        let hostToPlugin = Pipe()
+        let pluginToHost = Pipe()
+        
+        let manifest = PluginManifest(id: "pipe_service", name: "Pipe Service")
+        let desc = PluginDescriptor(manifest: manifest, preferredExpandedSize: PluginSize(width: 200, height: 50), apiVersion: 1)
+        let mockService = MockService(descriptor: desc)
+        
+        let serviceTransport = PluginPipeServiceTransport(
+            service: mockService,
+            readHandle: hostToPlugin.fileHandleForReading,
+            writeHandle: pluginToHost.fileHandleForWriting
+        )
+        let serviceRunTask = Task.detached {
+            serviceTransport.run()
+        }
+        
+        let hostTransport = PluginPipeHostTransport(
+            readHandle: pluginToHost.fileHandleForReading,
+            writeHandle: hostToPlugin.fileHandleForWriting,
+            timeoutInterval: 2.0
+        )
+        
+        // 1. 测试双向 RPC: descriptor
+        let fetchedDesc = try await hostTransport.descriptor(apiVersion: 1)
+        #expect(fetchedDesc == desc)
+        
+        // 2. 测试双向 RPC: executeCommand
+        let cmdResult = try await hostTransport.execute(commandID: "ping", parameters: ["foo": "bar"])
+        #expect(cmdResult.message == "Executed ping")
+        #expect(mockService.lastCommand?.0 == "ping")
+        #expect(mockService.lastCommand?.1["foo"] == "bar")
+        
+        // 3. 测试单向通知: 插件 -> 宿主 publishSnapshot
+        let snapshotReceived = MutexBox<PluginSnapshot?>(nil)
+        hostTransport.onPublishSnapshot = { snapshot in
+            snapshotReceived.setValue(snapshot)
+        }
+        let testSnapshot = PluginSnapshot(
+            indicatorContent: PluginIndicatorContent(text: "OK", iconSystemName: "bolt"),
+            mainContent: .text("Hello", style: PluginTextStyle())
+        )
+        serviceTransport.hostClient.publish(snapshot: testSnapshot)
+        
+        // 短暂等待异步派发
+        for _ in 0..<10 {
+            if snapshotReceived.value != nil { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        #expect(snapshotReceived.value == testSnapshot)
+        
+        // 4. 清理并中止管道任务
+        try? hostToPlugin.fileHandleForWriting.close()
+        serviceRunTask.cancel()
+    }
+}
+
+private final class MutexBox<T>: @unchecked Sendable {
+    private var _value: T
+    private let lock = NSLock()
+    
+    init(_ value: T) {
+        self._value = value
+    }
+    
+    var value: T {
+        lock.lock()
+        defer { lock.unlock() }
+        return _value
+    }
+    
+    func setValue(_ newValue: T) {
+        lock.lock()
+        _value = newValue
+        lock.unlock()
+    }
 }

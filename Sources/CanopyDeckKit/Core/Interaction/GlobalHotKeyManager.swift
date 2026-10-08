@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Foundation
 
 /// 强类型全局快捷键定义（消除 Primitive Obsession，规范化存储修饰键与按键字符）
@@ -72,24 +73,34 @@ public struct GlobalHotKey: Hashable, Sendable, CustomStringConvertible {
 public enum GlobalHotKeyError: Error, Equatable, Sendable {
     case conflict(shortcut: String, existingPluginID: String)
     case invalidFormat(shortcut: String)
+    case systemRegistrationFailed(shortcut: String)
 }
 
 /// 全局快捷键管理器（B4 决策：命令入口全局热键注册、注销与冲突检测）
 @MainActor
 public final class GlobalHotKeyManager {
-    public static let shared = GlobalHotKeyManager()
+    public static let shared = GlobalHotKeyManager(installsSystemHotKeys: true)
     
     private struct BindingEntry {
         let pluginID: String
         let commandID: String
         let hotKey: GlobalHotKey
         let action: () -> Void
+        var carbonID: UInt32?
     }
     
     /// 注册表：以强类型 GlobalHotKey 为键
     private var bindings: [GlobalHotKey: BindingEntry] = [:]
+    private var carbonRefs: [UInt32: EventHotKeyRef] = [:]
+    private var nextCarbonID: UInt32 = 1
+    private var handlerInstalled = false
+    private let installsSystemHotKeys: Bool
+    private let carbonSignature: OSType = 0x43444B48
     
-    init() {}
+    /// 测试构造不向系统注册，避免单元测试占用真实热键。生产单例会注册并吞键。
+    init(installsSystemHotKeys: Bool = false) {
+        self.installsSystemHotKeys = installsSystemHotKeys
+    }
     
     /// 注册全局热键（强类型版本，Fail-Fast：检测到快捷键冲突时立即抛出错误，严禁后注册静默覆盖）
     public func register(
@@ -108,6 +119,9 @@ public final class GlobalHotKeyManager {
             hotKey: hotKey,
             action: action
         )
+        if installsSystemHotKeys {
+            try installSystemHotKey(hotKey)
+        }
     }
     
     /// 注册全局热键（字符串便利版本）
@@ -125,6 +139,9 @@ public final class GlobalHotKeyManager {
     
     /// 注销单个热键（强类型版本）
     public func unregister(hotKey: GlobalHotKey) {
+        if let carbonID = bindings[hotKey]?.carbonID, let ref = carbonRefs.removeValue(forKey: carbonID) {
+            UnregisterEventHotKey(ref)
+        }
         bindings.removeValue(forKey: hotKey)
     }
     
@@ -136,10 +153,98 @@ public final class GlobalHotKeyManager {
     
     /// 按插件 ID 批量注销其所有热键（用于插件退出/崩溃/停用时的清理）
     public func unregisterCommands(forPluginID pluginID: String) {
-        bindings = bindings.filter { $0.value.pluginID != pluginID }
+        let removed = bindings.filter { $0.value.pluginID == pluginID }.map(\.key)
+        for hotKey in removed {
+            unregister(hotKey: hotKey)
+        }
     }
     
-    /// 处理键盘按键事件（供 InteractionMonitor 在全局与本地 .keyDown 监听中调用）
+    private func installSystemHotKey(_ hotKey: GlobalHotKey) throws {
+        installCarbonHandlerIfNeeded()
+        guard let keyCode = Self.virtualKeyCode(for: hotKey.keyChar) else {
+            bindings.removeValue(forKey: hotKey)
+            throw GlobalHotKeyError.invalidFormat(shortcut: hotKey.rawRepresentation)
+        }
+        var carbonFlags: UInt32 = 0
+        if hotKey.modifiers.contains(.command) { carbonFlags |= UInt32(cmdKey) }
+        if hotKey.modifiers.contains(.shift) { carbonFlags |= UInt32(shiftKey) }
+        if hotKey.modifiers.contains(.option) { carbonFlags |= UInt32(optionKey) }
+        if hotKey.modifiers.contains(.control) { carbonFlags |= UInt32(controlKey) }
+        
+        let carbonID = nextCarbonID
+        nextCarbonID += 1
+        var hotKeyRef: EventHotKeyRef?
+        let status = RegisterEventHotKey(
+            keyCode,
+            carbonFlags,
+            EventHotKeyID(signature: carbonSignature, id: carbonID),
+            GetApplicationEventTarget(),
+            0,
+            &hotKeyRef
+        )
+        guard status == noErr, let hotKeyRef else {
+            bindings.removeValue(forKey: hotKey)
+            throw GlobalHotKeyError.systemRegistrationFailed(shortcut: hotKey.rawRepresentation)
+        }
+        carbonRefs[carbonID] = hotKeyRef
+        bindings[hotKey]?.carbonID = carbonID
+    }
+    
+    private func installCarbonHandlerIfNeeded() {
+        guard !handlerInstalled else { return }
+        handlerInstalled = true
+        var spec = EventTypeSpec(
+            eventClass: OSType(kEventClassKeyboard),
+            eventKind: UInt32(kEventHotKeyPressed)
+        )
+        let selfPointer = Unmanaged.passUnretained(self).toOpaque()
+        InstallEventHandler(
+            GetApplicationEventTarget(),
+            { _, event, userData -> OSStatus in
+                guard let event, let userData else { return OSStatus(eventNotHandledErr) }
+                var hotKeyID = EventHotKeyID()
+                let status = GetEventParameter(
+                    event,
+                    EventParamName(kEventParamDirectObject),
+                    EventParamType(typeEventHotKeyID),
+                    nil,
+                    MemoryLayout<EventHotKeyID>.size,
+                    nil,
+                    &hotKeyID
+                )
+                guard status == noErr else { return status }
+                let manager = Unmanaged<GlobalHotKeyManager>.fromOpaque(userData).takeUnretainedValue()
+                let firedID = hotKeyID.id
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        manager.fireCarbonHotKey(id: firedID)
+                    }
+                }
+                return noErr
+            },
+            1,
+            &spec,
+            selfPointer,
+            nil
+        )
+    }
+    
+    private func fireCarbonHotKey(id: UInt32) {
+        bindings.values.first { $0.carbonID == id }?.action()
+    }
+    
+    /// ANSI 虚拟键码。热键注册按当前常见 US 键盘布局映射，无法映射的字符直接拒载。
+    private static func virtualKeyCode(for key: String) -> UInt32? {
+        let map: [String: UInt32] = [
+            "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9,
+            "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17,
+            "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "9": 25, "7": 26, "8": 28, "0": 29,
+            "o": 31, "u": 32, "i": 34, "p": 35, "l": 37, "j": 38, "k": 40, "n": 45, "m": 46
+        ]
+        return map[key]
+    }
+    
+    /// 处理键盘按键事件（供测试验证匹配。生产热键不走观察型 `.keyDown`）
     /// - Returns: true 表示事件命中热键并已处理；false 表示未命中，可继续交给后续逻辑（如 Esc 收起）
     public func handleKeyEvent(_ event: NSEvent) -> Bool {
         guard let chars = event.charactersIgnoringModifiers?.lowercased(), !chars.isEmpty else {

@@ -33,6 +33,8 @@ struct IslandHostView: View {
     var surfaceResolver = IslandSurfaceResolver.shared
     var pluginRegistry = PluginRegistry.shared
     var settingsStore = SettingsStore.shared
+    /// 最近一次点击展开的时刻。同一次点击里不得接着收起。
+    @State private var lastTapExpandUptime: TimeInterval = 0
     
     init(displayID: CGDirectDisplayID, stateMachine: IslandStateMachine) {
         self.displayID = displayID
@@ -86,96 +88,106 @@ struct IslandHostView: View {
         let isExpanded = stateMachine.currentState.isExpanded
         let context = makeContext()
         
-        // 布局唯一事实源：渲染与 Hit-Test 由同一引擎驱动，杜绝双份算法漂移
+        // 布局唯一事实源：渲染与 Hit-Test 由同一引擎驱动，杜绝双份算法漂移。
+        // 每侧展示判定收敛于 `compactWingVisibility(settings:)` 单一出处（总开关 && 子开关 && 有内容）。
+        let wingVisibility = surface.compactWingVisibility(settings: settingsStore.settings)
         let layout = IslandLayoutEngine.layout(
             geometry: geometry,
             state: stateMachine.currentState,
             expandedSize: surface.preferredExpandedSize,
             isAwakened: stateMachine.isAwakened,
-            showsWingContent: settingsStore.settings.showWingContent
+            showsLeadingWingContent: wingVisibility.leading,
+            showsTrailingWingContent: wingVisibility.trailing
         )
         let spatial = layout.spatial
         let wingVisible = stateMachine.isAwakened || isExpanded
         let switchers = isExpanded ? context.switchableSurfaces : []
         
-        VStack(spacing: 0) {
-            ZStack(alignment: .top) {
-                // 1. 硬件纯黑吸光底座 (流体弹簧平滑形变)
-                IslandBaseShape(
-                    cornerRadius: layout.bottomCornerRadius,
-                    hasPhysicalNotch: geometry.hasPhysicalNotch
-                )
-                .frame(width: layout.capsuleWidth, height: layout.capsuleHeight)
-                .animation(shapeAnimation, value: layout.capsuleWidth)
-                .animation(shapeAnimation, value: layout.capsuleHeight)
-                .animation(shapeAnimation, value: layout.bottomCornerRadius)
-                
-                // 2. 三个插槽的内容层：整体按胶囊轮廓裁剪
-                //
-                // 主槽位内容按终态几何静态布局，其可见性完全交由随形变生长的轮廓决定。
-                // 缺少此裁剪时，内容会直接绘制到尚未长出的胶囊之外，造成「内容先于岛体出现」。
-                // 仅裁剪内容层而不裁剪底座：底座描边居中压在轮廓上，一并裁剪会把外半线宽削掉。
+        ZStack(alignment: .topLeading) {
+            VStack(spacing: 0) {
                 ZStack(alignment: .top) {
-                    // 2a. 左耳翼插槽 (Leading Slot)：精准布局于硬件刘海左侧安全区
-                    if spatial.leadingWingBounds.width > 0 {
-                        WingSlotContainer(bounds: spatial.leadingWingBounds, isVisible: wingVisible) {
-                            leadingWingContent(surface: surface, context: context, isExpanded: isExpanded)
+                    // 1. 硬件纯黑吸光底座 (流体弹簧平滑形变)
+                    IslandBaseShape(
+                        cornerRadius: layout.bottomCornerRadius,
+                        hasPhysicalNotch: geometry.hasPhysicalNotch
+                    )
+                    .frame(width: layout.capsuleWidth, height: layout.capsuleHeight)
+                    .animation(shapeAnimation, value: layout.capsuleWidth)
+                    .animation(shapeAnimation, value: layout.capsuleHeight)
+                    .animation(shapeAnimation, value: layout.bottomCornerRadius)
+                    
+                    // 2. 三个插槽的内容层：整体按胶囊轮廓裁剪
+                    //
+                    // 主槽位内容按终态几何静态布局，其可见性完全交由随形变生长的轮廓决定。
+                    // 缺少此裁剪时，内容会直接绘制到尚未长出的胶囊之外，造成「内容先于岛体出现」。
+                    // 仅裁剪内容层而不裁剪底座：底座描边居中压在轮廓上，一并裁剪会把外半线宽削掉。
+                    ZStack(alignment: .top) {
+                        // 2a. 左耳翼插槽 (Leading Slot)：精准布局于硬件刘海左侧安全区
+                        if spatial.leadingWingBounds.width > 0 {
+                            WingSlotContainer(bounds: spatial.leadingWingBounds, isVisible: wingVisible) {
+                                leadingWingContent(surface: surface, context: context, isExpanded: isExpanded)
+                            }
+                        }
+                        
+                        // 2b. 右耳翼插槽 (Trailing Slot)：精准布局于硬件刘海右侧安全区
+                        if spatial.trailingWingBounds.width > 0 {
+                            WingSlotContainer(bounds: spatial.trailingWingBounds, isVisible: wingVisible) {
+                                trailingWingContent(surface: surface,
+                                                    context: context,
+                                                    isExpanded: isExpanded,
+                                                    switchers: switchers)
+                            }
+                        }
+                        
+                        // 2c. 刘海下方全宽安全内容插槽 (Sub-Notch Content Slot)
+                        if isExpanded && spatial.subNotchContentBounds.height > 0 {
+                            surface.expandedMainView(context: context)
+                                .frame(width: spatial.subNotchContentBounds.width, height: spatial.subNotchContentBounds.height)
+                                .position(
+                                    x: spatial.subNotchContentBounds.midX,
+                                    y: spatial.subNotchContentBounds.midY
+                                )
+                                .transition(.asymmetric(
+                                    insertion: .opacity.combined(with: .scale(scale: FluidTheme.Scale.EXPANDED_CONTENT_ENTRY, anchor: .top)),
+                                    removal: .opacity
+                                ))
                         }
                     }
-                    
-                    // 2b. 右耳翼插槽 (Trailing Slot)：精准布局于硬件刘海右侧安全区
-                    if spatial.trailingWingBounds.width > 0 {
-                        WingSlotContainer(bounds: spatial.trailingWingBounds, isVisible: wingVisible) {
-                            trailingWingContent(surface: surface,
-                                                context: context,
-                                                isExpanded: isExpanded,
-                                                switchers: switchers)
-                        }
-                    }
-                    
-                    // 2c. 刘海下方全宽安全内容插槽 (Sub-Notch Content Slot)
-                    if isExpanded && spatial.subNotchContentBounds.height > 0 {
-                        surface.expandedMainView(context: context)
-                            .frame(width: spatial.subNotchContentBounds.width, height: spatial.subNotchContentBounds.height)
-                            .position(
-                                x: spatial.subNotchContentBounds.midX,
-                                y: spatial.subNotchContentBounds.midY
-                            )
-                            .transition(.asymmetric(
-                                insertion: .opacity.combined(with: .scale(scale: FluidTheme.Scale.EXPANDED_CONTENT_ENTRY, anchor: .top)),
-                                removal: .opacity
-                            ))
-                    }
+                    .frame(width: layout.capsuleWidth, height: layout.capsuleHeight)
+                    .clipShape(NotchShape(
+                        cornerRadius: layout.bottomCornerRadius,
+                        hasPhysicalNotch: geometry.hasPhysicalNotch
+                    ))
+                    .animation(shapeAnimation, value: layout.capsuleWidth)
+                    .animation(shapeAnimation, value: layout.capsuleHeight)
+                    .animation(shapeAnimation, value: layout.bottomCornerRadius)
+                    .animation(contentRevealAnimation, value: isExpanded)
                 }
                 .frame(width: layout.capsuleWidth, height: layout.capsuleHeight)
-                .clipShape(NotchShape(
-                    cornerRadius: layout.bottomCornerRadius,
-                    hasPhysicalNotch: geometry.hasPhysicalNotch
-                ))
-                .animation(shapeAnimation, value: layout.capsuleWidth)
-                .animation(shapeAnimation, value: layout.capsuleHeight)
-                .animation(shapeAnimation, value: layout.bottomCornerRadius)
-                .animation(contentRevealAnimation, value: isExpanded)
-            }
-            .frame(width: layout.capsuleWidth, height: layout.capsuleHeight)
-            // 透明度按展开/收起方向驱动（见 opacityAnimation）：外接平直屏的可见性完全由 opacity 承载
-            //（紧凑态 0 / 展开态 1），收起侧延迟淡出让弹簧收缩过程清晰可见，而非整块瞬没。
-            // 内建屏 opacity 恒为 1，值不变故不受任何影响。
-            .opacity(layout.opacity)
-            .animation(opacityAnimation(isExpanded: isExpanded), value: layout.opacity)
-            .contentShape(Rectangle())
-            // 点击是与悬停对称的完整通路（AGENTS.md 3.2 I2）：紧凑态点击=立即展开，展开态点击岛体=
-            // 显式收起（面板内控件自身的点击先于本手势被其消费，故只有空白区会走到这里）。
-            // 点击**不设驻留**、**不干预悬停定时器**——两个判定源互相撤销对方的未决定时器是 3.2 明文禁止的坑。
-            .onTapGesture {
-                if isExpanded {
-                    stateMachine.collapseExplicitly()
-                } else {
-                    stateMachine.expandByTap()
+                // 透明度按展开/收起方向驱动（见 opacityAnimation）：外接平直屏的可见性完全由 opacity 承载
+                //（紧凑态 0 / 展开态 1），收起侧延迟淡出让弹簧收缩过程清晰可见，而非整块瞬没。
+                // 内建屏 opacity 恒为 1，值不变故不受任何影响。
+                .opacity(layout.opacity)
+                .animation(opacityAnimation(isExpanded: isExpanded), value: layout.opacity)
+                .contentShape(Rectangle())
+                // 点击是与悬停对称的完整通路（AGENTS.md 3.2 I2）：紧凑态点击=立即展开，展开态点击岛体=
+                // 显式收起（面板内控件自身的点击先于本手势被其消费，故只有空白区会走到这里）。
+                // 点击**不设驻留**、**不干预悬停定时器**——两个判定源互相撤销对方的未决定时器是 3.2 明文禁止的坑。
+                .onTapGesture {
+                    let now = ProcessInfo.processInfo.systemUptime
+                    if isExpanded {
+                        guard now - lastTapExpandUptime >= FluidTheme.Timing.CLICK_TOGGLE_COALESCE else { return }
+                        stateMachine.collapseExplicitly()
+                    } else {
+                        lastTapExpandUptime = now
+                        stateMachine.expandByTap()
+                    }
                 }
             }
+            .offset(x: layout.capsuleOriginX, y: 0)
+            .animation(shapeAnimation, value: layout.capsuleOriginX)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear {
             if !stateMachine.isAwakened {
                 DispatchQueue.main.asyncAfter(deadline: .now() + FluidTheme.Timing.WAKEUP_ANIMATION_DELAY) {
@@ -186,6 +198,9 @@ struct IslandHostView: View {
             }
         }
         .onChange(of: stateMachine.currentState) { _, newState in
+            if !newState.isExpanded && stateMachine.consumeExplicitCollapse() {
+                pluginRegistry.clearMainPageStack()
+            }
             // 展开态变化上报注册表：引用计数驱动激活插件的 onExpand/onCollapse 能耗闭环（携带 displayID）
             pluginRegistry.noteIslandExpansionDidChange(isExpanded: newState.isExpanded, displayID: displayID)
         }
@@ -224,10 +239,8 @@ struct IslandHostView: View {
         if isExpanded {
             HStack(spacing: FluidTheme.Chrome.TRAILING_WING_SPACING) {
                 if let content = surface.expandedTrailingView(context: context) {
-                    // 吸收剩余空间把宿主切换按钮顶到最外端：排布唯一由支持层施加，
-                    // 撑满贴外沿的职责在此，而非由各面板各自内联书写（否则新增面板漏写即退回居中）。
+                    // 只提供固有尺寸内容：贴外沿排布由组合容器统一施加（见下方 HStack frame）
                     content
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 }
                 
                 // 宿主统一注入的面板切换 chrome：按钮集合完全由已登记的可切换面板决定
@@ -246,8 +259,10 @@ struct IslandHostView: View {
                     .accessibilityLabel(target.name)
                 }
             }
-            // 展开态排布由上方 `expandedTrailingView` 内容的吸收 frame 承担，
-            // 不再在此对整个组合再施加一次同义撑满（避免同一事实的两处出处）。
+            // 贴外沿排布收敛到组合容器这一处：插件内容为 nil 时切换按钮组也恒贴右缘，
+            // 不会因缺少吸收视图而退化为槽内居中（留白始终集中在靠刘海一侧，见 AGENTS.md 3.1）。
+            // 此 frame 是展开态右耳翼「贴可见右边缘」的唯一出处，禁止在各面板内自行内联同义排布。
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
         } else if let content = surface.compactTrailingView() {
             // 同展开态：撑满槽位并贴岛体可见右边缘
             content

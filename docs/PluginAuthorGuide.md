@@ -30,7 +30,7 @@ CanopyDeck 宿主进程 (Main Process)              插件子进程 (XPC Process
 ├────────────────────────────────────┤  NSXPC   │  · 状态快照与指示器计算     │
 │ PluginRegistry (生命周期/仲裁/扫描) │ ═══════► ├─────────────────────────────┤
 │ PluginLiveSurface (声明式 UI 映射)  │  Codable │  · onExpand/onCollapse      │
-│ SettingsStore (偏好持久化/Keychain) │ ◄═══════ │    (含 displayID 通道)      │
+│ SettingsStore (偏好持久化/Keychain) │ ◄═══════ │    (展开计数见 AGENTS.md 2.8) │
 └────────────────────────────────────┘  数据包   │  · shutdownRequest (闲置退出)│
                                                 └─────────────────────────────┘
 ```
@@ -42,11 +42,11 @@ CanopyDeck 宿主进程 (Main Process)              插件子进程 (XPC Process
    - 跨进程（NSXPC）传输的永远是 **Codable 数据包**（`PluginSnapshot`, `PluginContent`, `PluginCommandResult`）；
    - 宿主主进程以 120Hz 实时同步直读并映射渲染，确保绝无跨进程卡顿或帧撕裂。
 2. **零面孔铁律（岛随内容醒来）**：
-   - 宿主平台层纯净无面孔；若全部插件均未产生有效指示器（或处于冷启动空窗），耳翼自动收拢至硬件物理刘海宽，屏幕常态完全隐退；
-   - 插件推送首个快照后，耳翼随内容流畅展开。
-3. **空闲态 0 CPU 铁律**：
-   - 灵动岛收起后，插件必须主动挂起高频计时器与密集计算；
-   - 处于闲置或被用户停用时，插件响应 `shutdownRequest()` 主动退出释放常驻进程资源。
+   - 耳翼是否画出以 `IslandSurface.compactWingVisibility(settings:)` 为准（`AGENTS.md` 3.1）；
+   - 插件推送指示内容后，耳翼按该判定长出。
+3. **收起与退出**（何时收到通知以 `AGENTS.md` 2.8 为准，此处不另定条件）：
+   - 收到 `onCollapse` 后挂起为展开页准备的高频计时器；耳翼指示还在时只保留慢更新；
+   - 收到 `shutdownRequest()` 后主动退出进程。
 
 ---
 
@@ -205,7 +205,7 @@ final class MyDemoPluginService: CanopyPluginService, @unchecked Sendable {
     
     func onCollapse(displayID: UInt32) {
         self.isExpanded = false
-        // 坚守 0 CPU：挂起定时器
+        // 挂起为展开页准备的高频计时器；耳翼指示还在时只保留慢更新（AGENTS.md 2.8）
     }
     
     func shutdownRequest() {
@@ -313,7 +313,8 @@ PluginCommand(
 ```
 
 - **快捷键规范**：由修饰键（`cmd`, `shift`, `option`, `ctrl`）与字符键用 `+` 拼接，字母统一小写；
-- **冲突处理**：若快捷键已被其他插件优先占用，宿主遵循 Fail-Fast 阻断并在设置面板显式警示用户裁决。
+- **冲突处理**：若快捷键已被其他插件优先占用，宿主遵循 Fail-Fast 阻断并在设置面板显式警示用户裁决；
+- **吞键与返回**：热键由宿主在系统级注册，命中后前台应用收不到该键（`docs/PluginSystemDesign.md` 5.3）。命令或动作带回的新主槽内容由宿主压入返回栈，返回按钮由宿主画在右耳翼，插件不提供关闭控件。
 
 ---
 
@@ -342,14 +343,11 @@ let schema = PreferenceSchema(fields: [
 
 ### 8.1 多屏引用计数
 
-宿主采用全局屏幕展开引用计数：
-- **0 → 1**：任一屏幕首次展开时调用 `onExpand(displayID:)`；
-- **1 → 0**：全平台所有屏幕全部收起时闭环调用 `onCollapse(displayID:)`；
-- 拔出处于展开态的显示器时，宿主会自动补发收起通知，确保插件绝不发生引用计数泄漏。
+计数规则、`displayID` 只标识推动边界的那块屏、以及何时派发 `shutdownRequest`，一律以 `AGENTS.md` 2.8 为准。拔出处于展开态的显示器时，宿主补发收起，避免计数泄漏。
 
 ### 8.2 闲置资源回收 (shutdownRequest)
 
-当插件被用户在设置面板停用，或系统处于极端能耗压力下时，宿主会下发 `shutdownRequest()`。插件收到后应保存必要草稿状态并主动退出进程（`exit(0)`）。
+宿主在 `AGENTS.md` 2.8 规定的时机，以及用户停用该插件时，下发 `shutdownRequest()`。插件收到后主动退出进程。已经收到该消息之后的退出是正常退出。
 
 ---
 

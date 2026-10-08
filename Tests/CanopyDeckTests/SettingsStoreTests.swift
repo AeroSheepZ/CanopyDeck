@@ -51,6 +51,9 @@ struct SettingsStoreTests {
         #expect(defaults.enableClickOutsideToCollapse == true)
         #expect(defaults.enableEscapeToCollapse == true)
         #expect(defaults.showWingContent == true)
+        // 左右耳翼子开关默认开启（跟随总开关语义）
+        #expect(defaults.showLeadingWingContent == true)
+        #expect(defaults.showTrailingWingContent == true)
         #expect(defaults.disabledPluginIDs.isEmpty)
     }
     
@@ -74,6 +77,9 @@ struct SettingsStoreTests {
         // 历史载荷缺失热区高度字段时回落至默认值（对标估算物理刘海高）
         #expect(decoded.externalHotZoneDepth == defaults.externalHotZoneDepth)
         #expect(decoded.showWingContent == defaults.showWingContent)
+        // 历史载荷缺失左右子开关字段时各自回落至默认开启
+        #expect(decoded.showLeadingWingContent == defaults.showLeadingWingContent)
+        #expect(decoded.showTrailingWingContent == defaults.showTrailingWingContent)
         #expect(decoded.disabledPluginIDs == defaults.disabledPluginIDs)
     }
     
@@ -162,15 +168,21 @@ struct SettingsStoreTests {
         
         store.set(\.externalHotZoneSpan, to: 420)
         store.set(\.externalHotZoneDepth, to: 36)
+        store.set(\.showLeadingWingContent, to: false)
+        store.set(\.showTrailingWingContent, to: false)
         store.set(\.disabledPluginIDs, to: ["com.canopydeck.core"])
         
         #expect(store.settings.externalHotZoneSpan == 420)
         #expect(store.settings.externalHotZoneDepth == 36)
+        #expect(store.settings.showLeadingWingContent == false)
+        #expect(store.settings.showTrailingWingContent == false)
         #expect(store.settings.disabledPluginIDs == ["com.canopydeck.core"])
         
         let reloadedStore = SettingsStore(userDefaults: defaults)
         #expect(reloadedStore.settings.externalHotZoneSpan == 420)
         #expect(reloadedStore.settings.externalHotZoneDepth == 36)
+        #expect(reloadedStore.settings.showLeadingWingContent == false)
+        #expect(reloadedStore.settings.showTrailingWingContent == false)
         #expect(reloadedStore.settings.disabledPluginIDs == ["com.canopydeck.core"])
     }
     
@@ -207,6 +219,8 @@ struct SettingsStoreTests {
             settings.externalHotZoneSpan = 560
             settings.externalHotZoneDepth = 40
             settings.showWingContent = false
+            settings.showLeadingWingContent = false
+            settings.showTrailingWingContent = false
             settings.disabledPluginIDs = ["com.canopydeck.core"]
         }
         

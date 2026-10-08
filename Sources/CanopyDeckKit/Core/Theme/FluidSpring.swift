@@ -17,22 +17,23 @@ public enum FluidTheme {
         /// 展开态设置面板高度
         /// 取值依据：偏好页滚动区起点(topInset + Picker + NAVIGATION_SPACING) + 三张分组卡片总高 + 底部内边距，
         /// 使最长页面（偏好页）一屏放全、无需滚动。卡片总高随「交互时序 / 唤出与收起 / 外观」三卡的设置行
-        /// 增减而变（当前共 8 行，其中 4 行带副说明——副说明在行内额外占高，复核总高时必须计入），
+        /// 增减而变（当前共 10 行，其中 5 行带副说明——副说明在行内额外占高，复核总高时必须计入；
+        /// 外观卡 3 行 = 总开关「紧凑态耳翼槽位」+ 左右耳翼子开关，三行都带适用范围副说明），
         /// 故此处须与偏好页行数同步复核。
         ///
         /// **上限硬约束：本值不得大于 `VIEWPORT_HEIGHT`（560.0）**。视口底沿同时是 `InteractionMonitor`
         /// 的 CPU 熔断阈值，而熔断阈值必须覆盖岛内最高展开面板（即本面板），否则光标在面板内下移会被
         /// 误判为「移出」而收起、下半屏控件全部失效。该约束有用例钉死
         /// （`IslandLayoutEngineTests.testFuseThresholdCoversTallestExpandedSurface`）。
-        public static let SETTINGS_EXPANDED_HEIGHT: CGFloat = 520.0
+        public static let SETTINGS_EXPANDED_HEIGHT: CGFloat = 548.0
         /// 物理刘海硬件下方的呼吸间距（内容安全避让）
         public static let NOTCH_CONTENT_SPACING: CGFloat = 8.0
         /// 外接平直屏吸顶展开卡片顶部安全边距
         public static let FLAT_CONTENT_TOP_PADDING: CGFloat = 10.0
         /// 紧凑态在物理刘海两翼延伸的单侧耳翼跨度
-        /// 取值依据：容纳最宽的单侧紧凑内容（右耳翼状态点 + 等宽文本）加两侧统一留白后留少量余量，
-        /// 避免跨度显著大于内容导致胶囊两端出现大片空黑。
-        public static let EAR_WING_SPAN: CGFloat = 44.0
+        /// 取值依据：最宽单侧紧凑内容（图标 + 三位百分比）+ 喇叭弧退让 + 两侧统一留白 + 少量余量。
+        /// 槽内放得下这段内容才不会出现省略号。更长的文本仍靠容器级等比缩放降级。
+        public static let EAR_WING_SPAN: CGFloat = 56.0
         /// 耳翼内容与「岛体可见外边缘」及「物理刘海边缘」的统一留白
         /// 取值依据：内容两侧留白必须等宽（到边 == 到刘海）且跨紧凑/展开两态恒定，视觉才统一。
         /// 度量基准是**可见体边缘**而非标称胶囊框——底座轮廓的主竖边位于
@@ -219,9 +220,11 @@ public enum FluidTheme {
 
     /// 原生 Apple 级物理弹簧阻尼曲线
     public enum Animation {
+        /// 主面板弹簧响应时长。点击展开后的悬停稳定期与它同值。
+        public static let FLUID_SPRING_RESPONSE: TimeInterval = 0.32
         /// 极速响应流体变形弹簧 (用于主面板宽高拉伸)
         public static let FLUID_SPRING = SwiftUI.Animation.spring(
-            response: 0.32,
+            response: FLUID_SPRING_RESPONSE,
             dampingFraction: 0.82,
             blendDuration: 0.1
         )
@@ -236,6 +239,10 @@ public enum FluidTheme {
     public enum Timing {
         /// 鼠标移入碰顶热区后的意图识别防抖延迟 (秒)
         public static let HOVER_EXPAND_DELAY: TimeInterval = 0.12
+        /// 点击展开后，尚未确认光标在岛内时忽略悬停离开的时长。与主面板弹簧响应同值。
+        public static let CLICK_EXPAND_SETTLE: TimeInterval = Animation.FLUID_SPRING_RESPONSE
+        /// 同一次点击里展开与收起不得连着发生，只挡住手势被投递两次。
+        public static let CLICK_TOGGLE_COALESCE: TimeInterval = 0.05
         /// 鼠标移出灵动岛后的离开缓冲宽限 (秒)
         public static let COLLAPSE_DELAY: TimeInterval = 0.35
         /// 鼠标事件节流间隔（20ms 对应 50Hz，远足以灵敏捕捉顶边缘）

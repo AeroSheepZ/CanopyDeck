@@ -34,6 +34,11 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
         super.setFrameSize(newSize)
     }
     
+    /// 应用不在前台时，第一次点击也要交给岛体。否则这一下只被用来尝试激活，展开手势接不到。
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+    
     override func hitTest(_ point: NSPoint) -> NSView? {
         let islandBounds = currentIslandBounds
         guard !islandBounds.isEmpty else {
@@ -63,12 +68,14 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
             return .zero
         }
         
+        let wingVisibility = surface.compactWingVisibility(settings: SettingsStore.shared.settings)
         let layout = IslandLayoutEngine.layout(
             geometry: geom,
             state: machine.currentState,
             expandedSize: surface.preferredExpandedSize,
             isAwakened: machine.isAwakened,
-            showsWingContent: SettingsStore.shared.settings.showWingContent
+            showsLeadingWingContent: wingVisibility.leading,
+            showsTrailingWingContent: wingVisibility.trailing
         )
         // 平直外接屏未展开常态严格归零，100% 物理穿透
         let bounds = layout.interactiveRect(inViewportSize: self.bounds.size)
@@ -104,12 +111,17 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
               let surface = IslandSurfaceResolver.shared.surface(for: machine.activeSurfaceID) else {
             return
         }
-        // 几何 / 状态 / 偏好 / 激活插件全部可观察依赖（属性读取即注册追踪，结果本身无需使用）
+        // 几何 / 状态 / 偏好 / 内容存在性 / 激活插件全部可观察依赖（属性读取即注册追踪，结果本身无需使用）
         _ = geom.hasPhysicalNotch
         _ = machine.currentState
         _ = machine.isAwakened
         _ = machine.activeSurfaceID
         _ = surface.preferredExpandedSize
-        _ = SettingsStore.shared.settings.showWingContent
+        let settings = SettingsStore.shared.settings
+        _ = settings.showWingContent
+        _ = settings.showLeadingWingContent
+        _ = settings.showTrailingWingContent
+        _ = surface.hasCompactLeadingContent
+        _ = surface.hasCompactTrailingContent
     }
 }

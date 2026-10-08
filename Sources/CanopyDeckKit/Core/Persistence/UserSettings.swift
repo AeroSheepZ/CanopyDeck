@@ -29,12 +29,21 @@ public struct UserSettings: Codable, Sendable, Equatable {
     /// `NotchGeometry.ESTIMATED_PHYSICAL_NOTCH_HEIGHT`，单一来源不断链），
     /// 而非菜单栏默认高度——热区高度须与紧凑态胶囊的「刘海高」语义一致。
     public var externalHotZoneDepth: CGFloat
-    /// 紧凑态是否在左右耳翼展示插件内容
+    /// 紧凑态是否在左右耳翼展示插件内容（总开关）
     ///
-    /// 耳翼是紧凑态插件内容的**唯一**落点：关闭后耳翼没有任何存在理由，紧凑胶囊须整体收拢至物理刘海宽度
+    /// 耳翼是紧凑态插件内容的**唯一**落点：总开关关闭后耳翼没有任何存在理由，紧凑胶囊须整体收拢至物理刘海宽度
     /// （与「未完成冷启动唤醒」共用同一几何目标，由 `IslandLayoutEngine.layout` 唯一定夺，见 AGENTS.md 3.1）。
     /// 关闭后不影响展开态在耳翼展示面孔/chrome，也不影响灵动岛悬停展开等常规交互。
+    /// 每侧耳翼的最终展示判定 = 总开关 && 该侧子开关 && 该侧存在紧凑内容（见 `IslandSurface.compactWingVisibility(settings:)`）。
     public var showWingContent: Bool
+    /// 紧凑态左侧耳翼是否允许展示内容（子开关）
+    ///
+    /// 总开关关闭时一并失效；开启时仅当左侧存在紧凑内容才延伸耳翼，无内容自动收拢。
+    public var showLeadingWingContent: Bool
+    /// 紧凑态右侧耳翼是否允许展示内容（子开关）
+    ///
+    /// 总开关关闭时一并失效；开启时仅当右侧存在紧凑内容才延伸耳翼，无内容自动收拢。
+    public var showTrailingWingContent: Bool
     /// 已被用户停用的插件 ID 集合（参与插件激活仲裁过滤）
     public var disabledPluginIDs: Set<String>
     /// 插件私有偏好设置（以插件 ID 为一级键的二级命名空间，对齐 docs 6.2）
@@ -50,6 +59,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
         externalHotZoneSpan: CGFloat = NotchGeometry.EXTERNAL_CENTER_HOT_ZONE_SPAN,
         externalHotZoneDepth: CGFloat = NotchGeometry.ESTIMATED_PHYSICAL_NOTCH_HEIGHT,
         showWingContent: Bool = true,
+        showLeadingWingContent: Bool = true,
+        showTrailingWingContent: Bool = true,
         disabledPluginIDs: Set<String> = [],
         pluginPreferences: [String: PluginPreferenceValues] = [:]
     ) {
@@ -62,6 +73,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.externalHotZoneSpan = externalHotZoneSpan
         self.externalHotZoneDepth = externalHotZoneDepth
         self.showWingContent = showWingContent
+        self.showLeadingWingContent = showLeadingWingContent
+        self.showTrailingWingContent = showTrailingWingContent
         self.disabledPluginIDs = disabledPluginIDs
         self.pluginPreferences = pluginPreferences
     }
@@ -76,6 +89,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
         case externalHotZoneSpan
         case externalHotZoneDepth
         case showWingContent
+        case showLeadingWingContent
+        case showTrailingWingContent
         case disabledPluginIDs
         case pluginPreferences
     }
@@ -110,6 +125,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.externalHotZoneSpan = try container.decodeIfPresent(CGFloat.self, forKey: .externalHotZoneSpan) ?? defaults.externalHotZoneSpan
         self.externalHotZoneDepth = try container.decodeIfPresent(CGFloat.self, forKey: .externalHotZoneDepth) ?? defaults.externalHotZoneDepth
         self.showWingContent = try container.decodeIfPresent(Bool.self, forKey: .showWingContent) ?? defaults.showWingContent
+        self.showLeadingWingContent = try container.decodeIfPresent(Bool.self, forKey: .showLeadingWingContent) ?? defaults.showLeadingWingContent
+        self.showTrailingWingContent = try container.decodeIfPresent(Bool.self, forKey: .showTrailingWingContent) ?? defaults.showTrailingWingContent
         self.disabledPluginIDs = try container.decodeIfPresent(Set<String>.self, forKey: .disabledPluginIDs) ?? defaults.disabledPluginIDs
         self.pluginPreferences = try container.decodeIfPresent([String: PluginPreferenceValues].self, forKey: .pluginPreferences) ?? defaults.pluginPreferences
         

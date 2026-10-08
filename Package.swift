@@ -31,7 +31,10 @@ let package = Package(
             name: "CanopyDeckKit",
             dependencies: ["CanopyPluginSPI"],
             path: "Sources/CanopyDeckKit",
-            resources: [.process("Resources")]
+            resources: [.process("Resources")],
+            linkerSettings: [
+                .linkedFramework("Carbon")
+            ]
         ),
         .executableTarget(
             name: "CanopyDeck",

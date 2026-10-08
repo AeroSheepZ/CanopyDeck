@@ -79,12 +79,12 @@ public struct NotchGeometry: Equatable, Sendable, Identifiable {
         return screenFrame.midX
     }
     
-    /// 紧凑态胶囊有效宽度（全仓库唯一来源：渲染与 Hit-Test 均以此为唯一事实）
-    /// 刘海屏：物理刘海宽度 + 左右两侧耳翼延伸；平直外接屏：折叠常态严格归零
+    /// 两侧耳翼都伸出时的参考宽度。
+    /// 渲染、Hit-Test 与悬停的实际宽度由 `IslandLayoutEngine` 按左右是否展示分别计算。
+    /// 刘海屏：物理刘海宽度 + 左右各一个耳翼跨度；平直外接屏：折叠常态严格归零。
     public var compactIslandWidth: CGFloat {
         guard hasPhysicalNotch else { return 0.0 }
-        let totalSpan = physicalNotchRect.width + (FluidTheme.Dimension.EAR_WING_SPAN * 2.0)
-        return max(totalSpan, FluidTheme.Dimension.COMPACT_MIN_WIDTH)
+        return physicalNotchRect.width + (FluidTheme.Dimension.EAR_WING_SPAN * 2.0)
     }
     
     /// 展开态内容呈现的顶部安全内边距（确保文字、按钮与交互内容 100% 位于物理刘海下方安全区域）
