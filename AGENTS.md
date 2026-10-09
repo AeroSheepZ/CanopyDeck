@@ -476,17 +476,3 @@ open build/CanopyDeck.app
 
 > **致 Agent 协作备忘**：重要改动先给方案（说明涉及文件、改动内容与理由），进入等待状态，获用户明确确认指令后再执行；方案设计坚守 Fail-Fast 原则与单一真实来源，切忌自行揣测假设。
 
-## Agent skills
-
-### Issue tracker
-
-Issue 与规格以 GitHub Issues 为唯一出处（`AeroSheepZ/CanopyDeck`，经 `gh` 读写）。见 `docs/agents/issue-tracker.md`。
-
-### Triage labels
-
-五个分诊角色的标签字符串与角色名相同：`needs-triage`、`needs-info`、`ready-for-agent`、`ready-for-human`、`wontfix`。见 `docs/agents/triage-labels.md`。
-
-### Domain docs
-
-单上下文：根目录一份 `CONTEXT.md`，架构决策记录放在 `docs/adr/`。见 `docs/agents/domain.md`。
-
