@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import CanopyPluginSPI
 
 /// XPC 插件进程生命周期治理代理实体（运行于宿主主线程状态域）
@@ -114,6 +115,10 @@ public final class PluginProcessInstance: Identifiable {
     public static let MAX_CRASH_COUNT = 3
     /// 熔断窗口时长
     public static let CRASH_WINDOW_SECONDS: TimeInterval = 30
+    /// 替换或卸载前等待进程结束的轮询次数
+    static let DIRECTORY_CHANGE_EXIT_POLLS = 50
+    /// 每一轮等待的纳秒数
+    static let DIRECTORY_CHANGE_EXIT_POLL_NANOSECONDS: UInt64 = 20_000_000
 
     /// 接收快照。窗口内后来的快照合并成窗口结束时的一次提交。
     public func applySnapshot(_ snapshot: PluginSnapshot) {
@@ -253,6 +258,35 @@ public final class PluginProcessInstance: Identifiable {
     public func requestShutdown() {
         shutdownRequested = true
         service.shutdownRequest()
+    }
+
+    /// 替换或卸载改目录前：先发出 shutdownRequest，进程仍在则终止，并等到它结束。这次退出不计崩溃。
+    /// 进程还在时返回 false，调用方不得改目录。
+    func endBeforeDirectoryChange() async -> Bool {
+        let running = process
+        requestShutdown()
+        guard let running else { return true }
+        if running.isRunning {
+            running.terminate()
+        }
+        if await waitUntilExited(running) { return true }
+        if Task.isCancelled { return false }
+        kill(running.processIdentifier, SIGKILL)
+        return await waitUntilExited(running)
+    }
+
+    private func waitUntilExited(_ running: Process) async -> Bool {
+        var remaining = Self.DIRECTORY_CHANGE_EXIT_POLLS
+        while running.isRunning && remaining > 0 {
+            if Task.isCancelled { return false }
+            remaining -= 1
+            do {
+                try await Task.sleep(nanoseconds: Self.DIRECTORY_CHANGE_EXIT_POLL_NANOSECONDS)
+            } catch {
+                return false
+            }
+        }
+        return !running.isRunning
     }
     
     /// 宿主主动结束进程（握手失败、签名之后的拒载）。同样不计崩溃。

@@ -316,17 +316,51 @@ public final class PluginRegistry {
         }
     }
     
+    static func userPluginsDirectory() -> URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("CanopyDeck/Plugins")
+    }
+
+    static func developmentPluginsDirectory() -> URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("CanopyDeck/Plugins-Dev")
+    }
+
+    /// 插件页安装会话看到的已装载包。来源沿用装载时记住的目录种类。
+    public func packagesForInstallSession() -> [PluginPageInstallSession.LoadedPackage] {
+        xpcPlugins.map { instance in
+            let manifest = instance.manifest ?? instance.descriptor?.manifest
+            return PluginPageInstallSession.LoadedPackage(
+                id: instance.id,
+                name: manifest?.name ?? instance.id,
+                description: manifest?.description ?? "",
+                origin: instance.bundleOrigin,
+                bundleURL: instance.bundleURL
+            )
+        }
+    }
+
+    /// 替换或卸载改目录前结束该插件。发出 shutdownRequest，进程仍在则终止，并等它结束。这次退出不计崩溃。
+    /// 进程没有结束时返回 false，目录保持原样。
+    func endProcessBeforeDirectoryChange(pluginID: String) async -> Bool {
+        guard let instance = plugin(forID: pluginID) else { return true }
+        let ended = await instance.endBeforeDirectoryChange()
+        guard ended else { return false }
+        unregister(pluginID: pluginID)
+        return true
+    }
+
     private func defaultPluginDirectories() -> [URL] {
         var urls: [URL] = []
         if let resourceURL = Bundle.main.resourceURL?.appendingPathComponent("Plugins") {
             urls.append(resourceURL)
         }
-        if let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
-            let userPlugins = appSupport.appendingPathComponent("CanopyDeck/Plugins")
-            let devPlugins = appSupport.appendingPathComponent("CanopyDeck/Plugins-Dev")
+        if let userPlugins = Self.userPluginsDirectory() {
             createPluginDirectory(userPlugins)
-            createPluginDirectory(devPlugins)
             urls.append(userPlugins)
+        }
+        if let devPlugins = Self.developmentPluginsDirectory() {
+            createPluginDirectory(devPlugins)
             urls.append(devPlugins)
         }
         return urls

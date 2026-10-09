@@ -1,14 +1,27 @@
 import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
 import CanopyDeckKit
 import CanopyPluginSPI
 
-/// 插件设置页：列表进入单个插件详情。命令、快捷键与偏好都由平台按描述符统一绘制。
+/// 插件设置页：已装载、插件索引、侧载。命令、快捷键与偏好都由平台按描述符统一绘制。
 @MainActor
 struct PluginSettingsPage: View {
-    var pluginRegistry = PluginRegistry.shared
-    var settingsStore = SettingsStore.shared
+    var pluginRegistry: PluginRegistry
+    var settingsStore: SettingsStore
     /// 当前打开的插件。空则停在列表。
     @State private var openedPluginID: String?
+    @State private var installSession: PluginPageInstallSession
+
+    init(pluginRegistry: PluginRegistry = .shared, settingsStore: SettingsStore = .shared) {
+        self.pluginRegistry = pluginRegistry
+        self.settingsStore = settingsStore
+        _openedPluginID = State(initialValue: nil)
+        _installSession = State(initialValue: PluginPageInstallSession.live(
+            registry: pluginRegistry,
+            settingsStore: settingsStore
+        ))
+    }
     
     private var openedPlugin: PluginProcessInstance? {
         guard let openedPluginID else { return nil }
@@ -16,11 +29,24 @@ struct PluginSettingsPage: View {
     }
     
     var body: some View {
-        if let instance = openedPlugin {
-            pluginDetail(instance)
-        } else {
-            pluginList
+        Group {
+            if let instance = openedPlugin {
+                pluginDetail(instance)
+            } else {
+                pluginList
+            }
         }
+        .task {
+            installSession.noteLoaded(pluginRegistry.packagesForInstallSession())
+            await installSession.reloadIndex()
+        }
+        .onChange(of: loadedIdentityKey) { _, _ in
+            installSession.noteLoaded(pluginRegistry.packagesForInstallSession())
+        }
+    }
+
+    private var loadedIdentityKey: String {
+        pluginRegistry.xpcPlugins.map(\.id).joined(separator: "\n")
     }
     
     // MARK: - 列表
@@ -28,7 +54,16 @@ struct PluginSettingsPage: View {
     private var pluginList: some View {
         VStack(spacing: FluidTheme.Panel.SECTION_GAP) {
             hotKeyConflictsCard
-            registeredPluginsCard
+            ForEach(installSession.blockOrder, id: \.self) { block in
+                switch block {
+                case .loaded:
+                    registeredPluginsCard
+                case .index:
+                    indexCard
+                case .sideload:
+                    sideloadCard
+                }
+            }
         }
     }
     
@@ -65,10 +100,10 @@ struct PluginSettingsPage: View {
         }
     }
     
-    // MARK: - 已注册插件卡片
+    // MARK: - 已装载
     
     private var registeredPluginsCard: some View {
-        SettingsCard("已注册插件") {
+        SettingsCard("已装载") {
             let plugins = pluginRegistry.xpcPlugins
             
             if plugins.isEmpty {
@@ -137,6 +172,170 @@ struct PluginSettingsPage: View {
                 .disabled(instance.isDegraded)
         }
     }
+
+    // MARK: - 插件索引
+
+    @ViewBuilder
+    private var indexCard: some View {
+        SettingsCard("插件索引") {
+            switch installSession.indexBlock {
+            case .unread, .loading:
+                EmptyView()
+            case .failed:
+                Text("索引没有读到")
+                    .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
+                    .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            case .records(let rows):
+                if !rows.isEmpty {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        if index > 0 {
+                            SettingsRowDivider()
+                        }
+                        indexRow(row)
+                    }
+                }
+            }
+            if installSession.indexBlock != .unread {
+                SettingsActionButton(installSession.indexBlock == .failed ? "重试" : "重读") {
+                    Task { await installSession.reloadIndex() }
+                }
+                .disabled(installSession.indexBlock == .loading)
+            }
+        }
+    }
+
+    private func indexRow(_ row: PluginPageInstallSession.IndexRow) -> some View {
+        VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+            HStack(alignment: .center, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                    Text(row.name)
+                        .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
+                        .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+                        .lineLimit(1)
+                    if !row.description.isEmpty {
+                        Text(row.description)
+                            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                            .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+                            .lineLimit(1)
+                    }
+                    Text(row.version)
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                        .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let title = indexActionTitle(row.action) {
+                    SettingsActionButton(title) {
+                        Task { await installSession.install(recordID: row.id) }
+                    }
+                    .disabled(row.operation == .inProgress)
+                }
+            }
+            if row.operation == .inProgress {
+                Text("正在下载")
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                    .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+            }
+            if row.operation == .failedDirectoryUnchanged {
+                directoryUnchangedNotice()
+            }
+        }
+    }
+
+    private func indexActionTitle(_ action: PluginPageInstallSession.RowAction) -> String? {
+        switch action {
+        case .install:
+            return "安装"
+        case .replace:
+            return "替换"
+        case .none:
+            return nil
+        }
+    }
+
+    // MARK: - 侧载
+
+    private var sideloadCard: some View {
+        SettingsCard("侧载") {
+            VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
+                SettingsActionButton("选择插件包") {
+                    chooseSideloadPackage()
+                }
+                .disabled(!installSession.sideloadAcceptsInput)
+
+                TextField("https://", text: sideloadAddressBinding)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
+                    .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+                    .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
+                    .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
+                    .background(Color.white.opacity(FluidTheme.Panel.ACTION_BACKGROUND_OPACITY))
+                    .cornerRadius(FluidTheme.Panel.INPUT_CORNER_RADIUS)
+                    .disabled(!installSession.sideloadAcceptsInput)
+
+                SettingsActionButton("安装") {
+                    Task { await installSession.sideloadAddress() }
+                }
+                .disabled(!installSession.sideloadAcceptsInput)
+
+                if installSession.sideloadOperation == .inProgress {
+                    Text("正在处理")
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                        .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+                }
+                if installSession.sideloadOperation == .failedDirectoryUnchanged {
+                    directoryUnchangedNotice()
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var sideloadAddressBinding: Binding<String> {
+        Binding(
+            get: { installSession.sideloadAddress },
+            set: { installSession.sideloadAddress = $0 }
+        )
+    }
+
+    private func chooseSideloadPackage() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.treatsFilePackagesAsDirectories = false
+        if let pluginType = UTType(filenameExtension: "canopyplugin") {
+            panel.allowedContentTypes = [pluginType]
+        }
+        NSApp.activate()
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { await installSession.sideloadFile(at: url) }
+    }
+
+    private func uninstallRow(pluginID: String, operation: PluginPageInstallSession.Operation) -> some View {
+        VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+            SettingsActionButton("卸载") {
+                Task {
+                    await installSession.uninstall(pluginID: pluginID)
+                    if installSession.detail(for: pluginID) == nil {
+                        openedPluginID = nil
+                    }
+                }
+            }
+            .disabled(operation == .inProgress)
+            if operation == .failedDirectoryUnchanged {
+                directoryUnchangedNotice()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func directoryUnchangedNotice() -> some View {
+        Text("用户插件目录没有改动")
+            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+            .foregroundColor(FluidTheme.Panel.STATUS_WARNING_COLOR)
+    }
     
     // MARK: - 详情
     
@@ -183,6 +382,10 @@ struct PluginSettingsPage: View {
                         .toggleStyle(.switch)
                         .labelsHidden()
                         .disabled(instance.isDegraded)
+                }
+                if let detail = installSession.detail(for: instance.id), detail.offersUninstall {
+                    SettingsRowDivider()
+                    uninstallRow(pluginID: instance.id, operation: detail.operation)
                 }
             }
             
