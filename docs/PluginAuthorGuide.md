@@ -258,20 +258,24 @@ host?.publish(snapshot: snapshot)
 
 ## 6. 命令层与全局快捷键 (Commands & HotKeys)
 
-插件可声明多个离散命令，宿主自动将其注入右耳翼面板切换区并注册全局热键：
+插件可声明多个离散命令。宿主把启用插件的命令注入右耳翼，并注册全局热键。命令不是面板。
 
 ```swift
 PluginCommand(
     id: "searchSnippet",
     name: "搜索代码片段",
     iconSystemName: "magnifyingglass",
-    shortcut: "cmd+shift+f" // 规范快捷键字符串
+    shortcut: "cmd+shift+f",
+    presentation: .page,
+    contexts: []
 )
 ```
 
-- **快捷键规范**：由修饰键（`cmd`, `shift`, `option`, `ctrl`）与字符键用 `+` 拼接，字母统一小写；
-- **冲突处理**：若快捷键已被其他插件优先占用，宿主遵循 Fail-Fast 阻断并在设置面板显式警示用户裁决；
-- **吞键与返回**：热键由宿主在系统级注册，命中后前台应用收不到该键（`docs/PluginSystemDesign.md` 5.3）。带快照的命令结果写回当前页；只有纯说明才压入返回栈。返回按钮由宿主画在右耳翼，插件不提供关闭控件。设置页只展示快捷键声明，这一轮不能在面板里改键。
+- **呈现**：`presentation` 取 `.page`、`.toast` 或 `.silent`。缺字段按 `.page`。三种的差别、定时驻留和返回栈见 `docs/PluginSystemDesign.md` 5.3，这里不复述。
+- **上下文**：`contexts` 列出执行前要宿主代取的数据。`finderTargets` 的路径语义只写在设计文档 5.3。插件不得自己向访达发 Apple Event。
+- **快捷键规范**：由修饰键（`cmd`, `shift`, `option`, `ctrl`）与字符键用 `+` 拼接，字母统一小写。快捷键写在命令声明里，设置页只展示，不能在面板里改键。
+- **冲突处理**：若快捷键已被其他插件优先占用，宿主阻断并在设置面板标出，供用户裁决。
+- **吞键**：热键由宿主在系统级注册，命中后前台应用收不到该键。返回按钮由宿主画在右耳翼，插件不提供关闭控件。
 
 ---
 
@@ -335,13 +339,13 @@ MyPlugin.canopyplugin/
     <string>MyPlugin</string>
     <key>CFBundlePackageType</key>
     <string>BNDL</string>
-    <key>PluginAPIVersion</key>
-    <integer>1</integer>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
 </dict>
 </plist>
 ```
+
+`PluginAPIVersion` 由 `scripts/build_plugin.sh` 写入。未传 `--api-version` 时，脚本读取 `CanopyPluginXPCConstants.currentAPIVersion`。
 
 ### 9.2 自动化打包脚本
 
@@ -360,3 +364,4 @@ bash scripts/build_plugin.sh --path /path/to/PluginProject --name MyPlugin
 - **正式发布部署**：
   - 放置于用户插件目录：`~/Library/Application Support/CanopyDeck/Plugins`；
   - 宿主强制校验有效身份签名（Developer ID 或 本地持有证书），签名主体必须与 `CFBundleIdentifier` 匹配。
+- **仓库内插件**：`Plugins/` 下的插件由 `scripts/build_app.sh` 打进宿主的 `Resources/Plugins`，随应用一起签名。同一插件 ID 的取舍见 `AGENTS.md` 2.8。

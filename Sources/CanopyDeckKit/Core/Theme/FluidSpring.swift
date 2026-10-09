@@ -46,6 +46,10 @@ public enum FluidTheme {
         public static let EXPANDED_BOTTOM_PADDING: CGFloat = 12.0
         /// 平直外接屏展开态顶部控制栏高度
         public static let FLAT_HEADER_HEIGHT: CGFloat = 30.0
+        /// 轻提示展开宽度。按一行路径能读完来取，且低于视口上限
+        public static let TOAST_EXPANDED_WIDTH: CGFloat = 480.0
+        /// 轻提示展开高度。要盖住状态栏带、刘海下方呼吸间距、一行正文和展开态底部内边距
+        public static let TOAST_EXPANDED_HEIGHT: CGFloat = 112.0
         /// 常驻吸顶视口最大宽度（充裕容纳展开态卡片与设置面板）
         public static let MAX_VIEWPORT_WIDTH: CGFloat = 640.0
         /// 常驻吸顶视口固定高度（充裕容纳展开态卡片与设置面板，并为弹簧形变预留过冲余量）
@@ -262,6 +266,8 @@ public enum FluidTheme {
         public static let SNAPSHOT_MERGE_INTERVAL: TimeInterval = 1.0 / 60.0
         /// 插件 engaged 实况状态变更去抖窗口（秒，防止焦点瞬间切换横跳）
         public static let ENGAGED_DEBOUNCE_INTERVAL: TimeInterval = 0.05
+        /// 轻提示停留时长。按能读完一行路径来取
+        public static let TOAST_DISPLAY_DURATION: TimeInterval = 2.0
     }
     
     /// 岛内面板通用视觉度量

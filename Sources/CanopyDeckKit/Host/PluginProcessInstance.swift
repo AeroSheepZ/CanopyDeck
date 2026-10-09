@@ -254,7 +254,9 @@ public final class PluginProcessInstance: Identifiable {
     }
     
     /// 请求插件闲置退出。发出之后的进程结束是正常退出，不计崩溃。
+    /// 进程已经不在时不再往旧管道写，避免对端关闭后的写入打断宿主。
     public func requestShutdown() {
+        guard isProcessRunning else { return }
         shutdownRequested = true
         service.shutdownRequest()
     }
@@ -342,6 +344,16 @@ public final class PluginProcessInstance: Identifiable {
     /// 下发配置偏好值
     public func applyPreferences(values: PluginPreferenceValues) {
         guard !isDegraded else { return }
+        service.applyPreferences(values: values)
+    }
+
+    /// 写完偏好帧再返回。命令进程重新拉起后，必须先于 `execute` 完成。
+    func deliverPreferences(_ values: PluginPreferenceValues) async {
+        guard !isDegraded else { return }
+        if let pipe = service as? PluginPipeHostTransport {
+            await pipe.sendPreferences(values)
+            return
+        }
         service.applyPreferences(values: values)
     }
     

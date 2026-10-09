@@ -33,6 +33,8 @@
 
 - 若某事实无处安放、或与既有文档冲突，**先向用户澄清再落笔**，不要新增第二处出处。
 
+- 本文件与 `docs/PluginSystemDesign.md` 和代码不一致时，**改代码**。只有用户改了规则，才改文档去迁就代码。设计文档不得再写「文档优先于代码」。
+
 ***
 
 ## 1. 系统架构全景与模块职责
@@ -50,7 +52,7 @@ CanopyDeck 是一款专为 macOS 打造的原生模块化灵动岛宿主平台�
 | **数据持久化** | 强类型 Codable JSON / UserDefaults (`SettingsStore`) | 统一收敛为单入口强类型仓储，严禁在视图层散落 `@AppStorage`；拒绝 SwiftData/Core Data 避免拉起 SQLite 引擎引发常驻内存膨胀。                               |
 | **网络请求**  | 原生 URLSession + async/await                       | 纯标准库实现轻量网络通讯，严禁引入 Alamofire 等冗余第三方网络包。                                                                            |
 | **扩展系统**  | 声明式 Codable 契约 + 独立子进程隔离（通道形态见 `docs/PluginSystemDesign.md` 3.2） | 插件逻辑运行于独立子进程（崩溃隔离、调用超时 Fail-Fast 降级），与宿主只传输可序列化数据；**UI 渲染恒在主进程主线程直读，120Hz 渲染树严禁跨进程触碰**。收起后的高频挂起与进程去留见 2.8。         |
-| **权限管理**  | Accessibility + ScreenCapture 双权限探针               | 统一由 `PermissionManager` 集中检测与引导，遵循 Fail-Fast 原则，未授权时显式降级并在日志暴露，杜绝隐性失效。                                            |
+| **权限管理**  | Accessibility、ScreenCapture、Finder 自动化三探针        | 统一由 `PermissionManager` 集中检测与引导。辅助功能与访达自动化为当前消费项；屏幕录制仍只是探针。未授权时显式降级并在日志暴露，杜绝隐性失效。插件不自行弹 TCC。 |
 | **测试与质量** | Swift Testing + XCTest                            | 基于 Apple 官方全新 Swift Testing 框架，全量覆盖几何测绘、状态机、持久化仓储、权限探针与插件 SPI。                                                    |
 
 ### 1.2 核心模块分层
@@ -77,7 +79,7 @@ CanopyDeck/
 │   │   ├── Layout/                   # 灵动岛布局、视口 Frame 与屏幕坐标系交互矩形的唯一事实源，渲染 / Hit-Test / 悬停感知共同消费 (IslandLayoutEngine, IslandSpatialLayout)
 │   │   ├── Permissions/              # 系统权限检测与授权引导 (PermissionManager, PermissionType)
 │   │   └── Persistence/              # 用户偏好单一真实来源、持久化与取值边界 (SettingsStore, UserSettings, SettingsLimits)
-│   └── Host/                         # 灵动岛宿主视图、插槽通用支持层、插件进程治理与仲裁 (IslandHostView, IslandSurface, IslandSurfaceResolver, PluginLiveSurface, PluginProcessInstance, PluginRegistry, PluginBundleGate, PluginMainPageStack, PluginCommandSurface, PluginContentView)
+│   └── Host/                         # 灵动岛宿主视图、插槽通用支持层、插件进程治理与仲裁 (IslandHostView, IslandSurface, IslandSurfaceResolver, PluginLiveSurface, PluginProcessInstance, PluginRegistry, PluginBundleGate, PluginMainPageStack, PluginCommandSurface, PluginToastSurface, FinderTargetResolver, PluginContentView)
 ├── Sources/CanopyPluginSPI/          # 独立共享插件 SPI 协议库（类型安全层与传输层）
 │   ├── CanopyPluginService.swift     # 插件类型安全服务协议（含 displayID 生命周期与 shutdownRequest）
 │   ├── CanopyPluginXPCTransport.swift# 底层 @objc 传输层协议
@@ -92,6 +94,7 @@ CanopyDeck/
 │   ├── PreferenceSchema.swift        # 插件偏好声明与字段类型
 │   └── PluginHost.swift              # 宿主服务协议
 ├── Plugins/SysPulse/                 # 样例插件（系统状态读数与波形），经 scripts/build_plugin.sh 打包为 .canopyplugin
+├── Plugins/OpenInTerminal/           # 在终端或编辑器打开当前访达目标，或复制路径。随宿主打进 Resources/Plugins
 └── Tests/CanopyDeckTests/            # Swift Testing 自动化单元测试套件
     ├── NotchGeometryTests.swift      # 物理刘海居中计算、外接屏 0 宽隐退、热区跨度参数化与几何相等性测试
     ├── IslandStateMachineTests.swift # 紧凑态初始值、手动切换、插槽填充者流转复位与防抖撤销测试
@@ -185,7 +188,7 @@ CanopyDeck/
 
 - **前置依赖强校验**：全局光标与碰顶监听必须经由 `PermissionManager.checkAccessibility()` 校验。未授权时显式降级并在系统控制台/日志中明确输出警告，严禁假装正常注册监听造成隐性失效；
 
-- **双权限探针支持**：统一维护 Accessibility 与 ScreenCapture 双权限状态探针，系统设置跳转必须使用标准 URL 路由（`x-apple.systempreferences:com.apple.preference.security?Privacy_*`）；
+- **三探针**：辅助功能、屏幕录制、访达自动化。系统设置跳转必须使用标准 URL 路由（`x-apple.systempreferences:com.apple.preference.security?Privacy_*`）。访达自动化由宿主代问：命令路径上未决定才弹框，已经拒绝则只失败，不打开系统设置；设置页里点这一行，拒绝过则打开自动化隐私页。启动时不弹这个框。插件不得自己向访达发 Apple Event，也不得自己弹 TCC；
 
 - **权限说明严禁预支**：`PermissionType.explanation` 必须严格如实描述当前版本的实际用途，严禁为尚未落地的能力编造说辞（例如声称「无感截取菜单栏状态项并 GPU 渲染」而仓库内并无任何屏幕捕获调用）；
 
@@ -193,13 +196,13 @@ CanopyDeck/
 
 ### 2.8 插件 SPI 契约与能耗自律不变量
 
-- **UI 线程安全隔离**：插件声明式 UI 方法（`compactLeadingView`, `compactTrailingView`, `expandedView`）必须显式约束为 `@MainActor`；
+- **UI 在宿主主线程绘制**：插件只提交可序列化的声明式内容树。宿主在主进程主线程把它画进槽位。插件侧没有视图方法。120Hz 渲染树严禁跨进程触碰；
 
 - **生命周期能耗闭环**：收起通知到达后，插件必须挂起为展开页准备的高频计时器与密集计算。宿主空闲态保持 0 CPU。通知的派发次数见下方引用计数条目；
 
 - **进程去留**：退出仅当同时满足两条：该插件没有紧凑指示内容，且全平台展开计数为 0。此时宿主派发 `shutdownRequest`，插件主动退出。展开计数大于 0，或该插件仍有紧凑指示内容时，进程保持运行。有指示内容而岛已收起时，只保留该指示所需的慢更新，节奏由插件自己保持。`isEngaged` 只参与展开焦点仲裁，不单独保留进程。用户关掉耳翼展示只影响绘制（3.1 `compactWingVisibility(settings:)`），不因此退出进程；
 
-- **激活仲裁唯一事实**：多插件激活由 `PluginRegistry` 统一仲裁——持有实况内容（`isEngaged`）的插件中优先级最高者胜出，全部无实况时严格返回 nil（坚守零面孔铁律 docs §5.2，自然回落空态占位）；重复插件 ID 注册一律 Fail-Fast 阻断；
+- **激活仲裁唯一事实**：多插件激活由 `PluginRegistry` 统一仲裁——持有实况内容（`isEngaged`）的插件中优先级最高者胜出，全部无实况时严格返回 nil（坚守零面孔铁律 docs §5.2，自然回落空态占位）。进程内对同一插件 ID 再次 `register` 一律 Fail-Fast。目录扫描同一 ID 只保留先遇到的一份，顺序为内置 `Resources/Plugins`、用户目录、开发目录 `Plugins-Dev`，后来的记日志跳过；
 
 - **多屏生命周期引用计数**：全平台一个展开计数。0→1 派发一次 `onExpand(displayID:)`，1→0 派发一次 `onCollapse(displayID:)`。`displayID` 只标识把计数推过该边界的那块屏，不表示当前展开中的屏集合。拔屏且该屏处于展开态时，由 `IslandWindowCoordinator.reconcilePanels` 补发收起，避免计数泄漏。v1 快照不按屏区分内容；
 
@@ -279,9 +282,7 @@ CanopyDeck/
 
   - 展开态下物理刘海两翼空间（统一留白常量见 `FluidTheme.Dimension.WING_CONTENT_PADDING`）对称分配为左翼导航/徽标槽与右翼操作/指示槽，主视口以呼吸间距（常量见 `FluidTheme.Dimension.NOTCH_CONTENT_SPACING`）安全下沉避让；
 
-  - **耳翼留白跨态统一且自可见体边缘起算**：耳翼内容「到岛体可见外边缘」与「到物理刘海边缘」的距离必须**等宽**，且在紧凑/展开两态下**同值恒定**（对任意胶囊宽度自适应），视觉才统一。度量基准是**可见体边缘**——底座轮廓的主竖边位于 `minX + topEarRadius` / `maxX − topEarRadius`，标称胶囊框与可见轮廓之间恒差一个喇叭弧半径。因此布局必须先经 `FluidTheme.CornerRadius.topEarRadius(hasPhysicalNotch:)` 退让再留白，否则留白会被喇叭弧整段吃掉（紧凑态曾因此实际为 0，展开态取 8 亦只兑现约 3）。喇叭弧半径与耳翼留白各只有一处出处，**严禁在布局、形状、描边、裁剪任一处自行书写** **`hasPhysicalNotch ? TOP_EAR : 0`** **或另立同义常量**，否则判定会各自漂移；
-
-  - **耳翼留白一致的是「槽位」两侧，不是内容两侧**：槽位到岛体可见外边缘与到物理刘海边缘的两段留白必须**等宽**（各 `WING_CONTENT_PADDING`），且在紧凑/展开两态下**同值恒定**，视觉才统一。度量基准是**可见体边缘**——底座轮廓的主竖边位于 `minX + topEarRadius` / `maxX − topEarRadius`，标称胶囊框与可见轮廓之间恒差一个喇叭弧半径。因此布局必须先经 `FluidTheme.CornerRadius.topEarRadius(hasPhysicalNotch:)` 退让再留白，否则留白会被喇叭弧整段吃掉（紧凑态曾因此实际为 0，展开态取 8 亦只兑现约 3）。喇叭弧半径与耳翼留白各只有一处出处，**严禁在布局、形状、描边、裁剪任一处自行书写** **`hasPhysicalNotch ? TOP_EAR : 0`** **或另立同义常量**，否则判定会各自漂移；
+  - **耳翼留白一致的是「槽位」两侧，不是内容两侧**：槽位到岛体可见外边缘与到物理刘海边缘的两段留白必须**等宽**（各 `WING_CONTENT_PADDING`），且在紧凑/展开两态下**同值恒定**，视觉才统一。度量基准是**可见体边缘**——底座轮廓的主竖边位于 `minX + topEarRadius` / `maxX − topEarRadius`，标称胶囊框与可见轮廓之间恒差一个喇叭弧半径。因此布局必须先经 `FluidTheme.CornerRadius.topEarRadius(hasPhysicalNotch:)` 退让再留白，否则留白会被喇叭弧整段吃掉。喇叭弧半径与耳翼留白各只有一处出处，**严禁在布局、形状、描边、裁剪任一处自行书写** **`hasPhysicalNotch ? TOP_EAR : 0`** **或另立同义常量**，否则判定会各自漂移；
 
   - **内容在槽内撑满并贴可见外沿，严禁居中**：耳翼空间宝贵，内容须占满槽位、把留白集中到靠刘海一侧；居中会在内容两侧各摊一大块空白，属于浪费空间。槽位几何由 `IslandLayoutEngine` 定夺，槽内排布由支持层（`PluginLiveSurface` / `IslandHostView`）统一施加；插件指示器与耳翼声明只准返回固有尺寸内容，**严禁**在插件内声明槽内对齐或撑满宽度——内层一旦撑满就会吃掉整个槽位，外层排布随即失效。**注意区分两层契约**：需要一致的是槽位的两段留白，而不是内容到两侧的距离（后者随内容宽度变化，强求相等只会逼出居中浪费）。
 
@@ -315,7 +316,13 @@ CanopyDeck/
 
   - **前提：离开判定是电平触发，不得改为边沿触发**。`InteractionMonitor` 对**每一条**落区外的移动采样都会调用 `handleMouseLeave`（而非只在 inside→outside 跳变时调用一次），因此抑制态必然被解除。这条前提是「点岛外」与「Esc」两条路径成立的必要条件：二者置抑制态时光标**已经在交互区外**，若离开改为边沿触发，将不存在任何 inside→outside 跳变，抑制态永久残留，表现为「显式收起后悬停唤起永久失效，必须先移出再移回」。改动进出判定逻辑时必须同步复核本项。
 
-- **I4 驻留只服务程序化唤出，且必须有独立出路**：`isPinned` **仅由程序化唤出置位**（`showSurface` 与 `toggle` 的展开分支）；**点击与悬停唤出一律不设驻留**——若点击即驻留，则「点击展开后光标已移开」这条最常见路径上没有任何采样点能清除它，面板会永久钉死在展开态（本项即该缺陷的根治）。解除路径必须至少两条且互不依赖：①光标进入岛内后离开（`handleMouseEnter` 解除 → `handleMouseLeave` 收起）；②显式收起（点击岛外 / Esc / 托盘再次切换）。**严禁让某个设置项的取值单点决定驻留能否被解除。**
+- **I4 三种驻留，各有出路**：
+
+  - **驻留**：`showSurface`、`showSurfaceFromPlugin`、`toggle` 的展开分支置 `isPinned`。点击与悬停唤出不设驻留——若点击即驻留，则「点击展开后光标已移开」这条路径上没有任何采样点能清除它，面板会永久钉死。解除至少两条且互不依赖：①光标进入后离开（`handleMouseEnter` 解除驻留 → `handleMouseLeave` 收起）；②显式收起（点击岛外 / Esc / 托盘再次切换）。**严禁让某个设置项的取值单点决定驻留能否被解除。**
+
+  - **悬停**：`expandByTap` 与悬停展开不设驻留，离开按离开宽限收起。
+
+  - **定时**：`presentTransient` 置驻留，不触碰 `isHoverSuppressed`。到点时长见 `FluidTheme.Timing.TOAST_DISPLAY_DURATION`。到点时仅当仍是该面板、仍驻留、仍展开，才 `collapseNow`。`collapseNow` 不置抑制，也不标记显式收起。光标进入取消定时并解除驻留，之后按悬停离开收起。显式收起、下一次定时呈现，以及其他展开入口，都取消这次定时。
 
 - **I5 跨屏离开必须补发**：`InteractionMonitor` 记录上一次光标所在屏，本次落屏与之不同（含落到任何屏幕之外）时，**先向原屏补发一次** **`handleMouseLeave`**，再处理当前屏。严禁只处理光标当前所在屏：那会让源屏收不到任何事件，岛体永久停在展开态。补发是幂等的，对紧凑态与驻留态均安全。这与「按屏独立」（2.1）并不冲突——缺的从来只是「离开某屏」这一事件的补发。
 

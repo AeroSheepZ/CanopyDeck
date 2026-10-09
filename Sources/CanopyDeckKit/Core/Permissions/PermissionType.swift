@@ -6,6 +6,8 @@ public enum PermissionType: String, Sendable, CaseIterable, Identifiable {
     case accessibility
     /// 屏幕录制权限（用于窗口图元捕获与刘海原生状态项渲染）
     case screenCapture
+    /// 自动化权限：由宿主代插件读取访达当前窗口的目标路径
+    case finderAutomation
     
     public var id: String { rawValue }
     
@@ -16,6 +18,8 @@ public enum PermissionType: String, Sendable, CaseIterable, Identifiable {
             return "辅助功能"
         case .screenCapture:
             return "屏幕录制"
+        case .finderAutomation:
+            return "自动化（Finder）"
         }
     }
     
@@ -26,6 +30,8 @@ public enum PermissionType: String, Sendable, CaseIterable, Identifiable {
             return "用于感知全局光标位置，驱动顶边缘碰顶与悬停唤出。"
         case .screenCapture:
             return "当前版本尚无截图类能力，仅保留状态探针，不会索取授权。"
+        case .finderAutomation:
+            return "用于读取当前访达窗口里选中的文件或目录；没有选中项时读取窗口正在显示的目录。"
         }
     }
     
@@ -40,6 +46,8 @@ public enum PermissionType: String, Sendable, CaseIterable, Identifiable {
             return true
         case .screenCapture:
             return false
+        case .finderAutomation:
+            return true
         }
     }
     
@@ -55,6 +63,8 @@ public enum PermissionType: String, Sendable, CaseIterable, Identifiable {
             return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
         case .screenCapture:
             return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+        case .finderAutomation:
+            return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")
         }
     }
 }

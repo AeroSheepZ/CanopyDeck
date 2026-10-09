@@ -8,7 +8,7 @@ PLUGIN_PATH=""
 PLUGIN_NAME=""
 BUNDLE_ID=""
 OUTPUT_DIR=""
-API_VERSION="1"
+API_VERSION=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -39,7 +39,7 @@ while [[ $# -gt 0 ]]; do
             echo "  --name <插件名>       插件名称 (默认取目录名)"
             echo "  --id <BundleID>      Bundle 标识符 (默认: com.canopydeck.plugin.<name>)"
             echo "  --output <输出目录>   打包产物输出目录 (默认: ./build/Plugins)"
-            echo "  --api-version <版本> SPI 契约版本号 (默认: 1)"
+            echo "  --api-version <版本> SPI 契约版本号 (默认: 读取 CanopyPluginXPCConstants.currentAPIVersion)"
             echo "  -h, --help           显示此帮助信息"
             exit 0
             ;;
@@ -57,6 +57,14 @@ if [[ -z "${PLUGIN_PATH}" ]]; then
 fi
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [[ -z "${API_VERSION}" ]]; then
+    SPI_FILE="${PROJECT_DIR}/Sources/CanopyPluginSPI/CanopyPluginXPCTransport.swift"
+    API_VERSION="$(sed -n 's/.*currentAPIVersion: Int = \([0-9][0-9]*\).*/\1/p' "${SPI_FILE}")"
+    if [[ -z "${API_VERSION}" ]]; then
+        echo "错误: 无法从 ${SPI_FILE} 读取 currentAPIVersion" >&2
+        exit 1
+    fi
+fi
 if [[ -z "${OUTPUT_DIR}" ]]; then
     OUTPUT_DIR="${PROJECT_DIR}/build/Plugins"
 fi

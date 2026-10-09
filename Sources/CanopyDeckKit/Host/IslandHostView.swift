@@ -16,6 +16,7 @@ private struct WingSlotContainer<Content: View>: View {
     var body: some View {
         content
             .frame(width: bounds.width, height: bounds.height)
+            .clipped()
             .position(x: bounds.midX, y: bounds.midY)
             .opacity(isVisible ? 1.0 : 0.0)
             .scaleEffect(isVisible ? 1.0 : FluidTheme.Scale.UNCONCEALED_WING)

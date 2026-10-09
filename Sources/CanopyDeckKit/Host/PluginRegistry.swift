@@ -43,6 +43,10 @@ public final class PluginRegistry {
     private var launchTasks: [String: Task<Void, Error>] = [:]
     /// 0→1 那一次展开所在的屏。当时还没有焦点插件时，等它出现再补发 onExpand。
     private var pendingExpandDisplayID: UInt32 = 0
+    /// 当前轻提示。只有被切到轻提示面板的那块屏会画它。
+    private(set) var toastModel: PluginToastModel?
+    /// 上一条轻提示所在的屏。下一条落到别的屏时，把上一块屏的提示收掉。
+    private var toastDisplayID: CGDirectDisplayID?
 
     var pushedMainPages: [PluginContent] { pageStack.pages }
 
@@ -101,7 +105,7 @@ public final class PluginRegistry {
         deliverExpansionToCurrentFocus()
     }
     
-    /// 异步加载并握手 XPC 插件（含偏好全量下发、命令面板注册与全局热键注册，docs 6.4 / B4）
+    /// 异步加载并握手插件（含偏好全量下发与全局热键注册，docs 6.4）
     public func loadPlugin(instance: PluginProcessInstance) async throws -> PluginDescriptor {
         let descriptor = try await instance.handshake()
         guard descriptor.manifest.id == instance.id else {
@@ -109,22 +113,7 @@ public final class PluginRegistry {
             throw CanopyPluginXPCError.invalidResponse
         }
         register(instance)
-        
-        // 1. 偏好全量下发通道（docs 6.4）：合并 schema 默认值与已持久化值（含 Keychain 凭据）
-        var initialValues: PluginPreferenceValues = [:]
-        for field in descriptor.preferenceSchema.fields {
-            initialValues[field.id] = field.defaultPreferenceValue
-            if case .secure(let id, _, _) = field {
-                if let sec = settingsStore.getSecureValue(forPluginID: instance.id, fieldID: id) {
-                    initialValues[id] = .secure(sec)
-                }
-            }
-        }
-        let saved = settingsStore.pluginPreferences(for: instance.id)
-        for (k, v) in saved {
-            initialValues[k] = v
-        }
-        instance.applyPreferences(values: initialValues)
+        await deliverStoredPreferences(to: instance)
         registerCommandChrome(for: instance)
 
         instance.onSurfaceActionRequested = { [weak self] action in
@@ -135,6 +124,25 @@ public final class PluginRegistry {
         }
         
         return descriptor
+    }
+
+    /// 把 schema 默认值、Keychain 凭据和已保存偏好合成一份，写完再返回。
+    private func deliverStoredPreferences(to instance: PluginProcessInstance) async {
+        guard let descriptor = instance.descriptor else { return }
+        var initialValues: PluginPreferenceValues = [:]
+        for field in descriptor.preferenceSchema.fields {
+            initialValues[field.id] = field.defaultPreferenceValue
+            if case .secure(let id, _, _) = field {
+                if let sec = settingsStore.getSecureValue(forPluginID: instance.id, fieldID: id) {
+                    initialValues[id] = .secure(sec)
+                }
+            }
+        }
+        let saved = settingsStore.pluginPreferences(for: instance.id)
+        for (key, value) in saved {
+            initialValues[key] = value
+        }
+        await instance.deliverPreferences(initialValues)
     }
     
     /// 更新并即时下发插件偏好值（docs 6.4）
@@ -169,19 +177,119 @@ public final class PluginRegistry {
         }
     }
     
-    /// 触发命令：先保证进程在跑，再在实况返回栈上呈现结果。
+    /// 触发命令。页面命令先展开实况；轻提示和静默先取上下文，失败只弹提示，不调用插件。
     public func triggerCommand(pluginID: String, command: PluginCommand) {
         guard let instance = plugin(forID: pluginID) else { return }
-        showLiveSurface()
+        let displayID = targetDisplayID
+        if command.presentation == .page && command.contexts.isEmpty {
+            showLiveSurface()
+        }
         Task {
+            await self.runCommand(command, plugin: instance, displayID: displayID)
+        }
+    }
+
+    private func runCommand(
+        _ command: PluginCommand,
+        plugin instance: PluginProcessInstance,
+        displayID: CGDirectDisplayID?
+    ) async {
+        var parameters: [String: String] = [:]
+        if !command.contexts.isEmpty {
             do {
-                try await self.ensureRunning(instance)
-                let result = try await instance.service.execute(commandID: command.id, parameters: [:])
-                self.pushCommandResult(result, plugin: instance)
+                parameters = try await resolveContexts(command.contexts)
+            } catch let failure as FinderTargetResolver.Failure {
+                presentToast(
+                    message: failure.message,
+                    iconSystemName: instance.manifest?.iconSystemName ?? command.iconSystemName,
+                    title: instance.manifest?.name ?? instance.id,
+                    isFailure: true,
+                    on: displayID
+                )
+                return
             } catch {
-                self.handleInvocationFailure(error, plugin: instance)
+                presentToast(
+                    message: "命令执行失败: \(error.localizedDescription)",
+                    iconSystemName: instance.manifest?.iconSystemName ?? command.iconSystemName,
+                    title: instance.manifest?.name ?? instance.id,
+                    isFailure: true,
+                    on: displayID
+                )
+                return
             }
         }
+        if command.presentation == .page {
+            showLiveSurface(on: displayID)
+        }
+        do {
+            try await self.ensureRunning(instance)
+            let result = try await instance.service.execute(commandID: command.id, parameters: parameters)
+            presentCommandResult(result, command: command, plugin: instance, displayID: displayID)
+        } catch {
+            self.handleInvocationFailure(error, plugin: instance, command: command, displayID: displayID)
+        }
+    }
+
+    private func resolveContexts(_ contexts: [PluginCommandContext]) async throws -> [String: String] {
+        var parameters: [String: String] = [:]
+        for context in contexts {
+            switch context {
+            case .finderTargets:
+                let paths = try await FinderTargetResolver.resolve()
+                parameters[context.rawValue] = paths.joined(separator: "\n")
+            }
+        }
+        return parameters
+    }
+
+    private func presentCommandResult(
+        _ result: PluginCommandResult,
+        command: PluginCommand,
+        plugin: PluginProcessInstance,
+        displayID: CGDirectDisplayID?
+    ) {
+        switch command.presentation {
+        case .page:
+            pushCommandResult(result, plugin: plugin)
+        case .toast:
+            guard let message = result.message, !message.isEmpty else { return }
+            presentToast(
+                message: message,
+                iconSystemName: plugin.manifest?.iconSystemName ?? command.iconSystemName,
+                title: plugin.manifest?.name ?? plugin.id,
+                isFailure: false,
+                on: displayID
+            )
+        case .silent:
+            break
+        }
+    }
+
+    private func presentToast(
+        message: String,
+        iconSystemName: String,
+        title: String,
+        isFailure: Bool,
+        on displayID: CGDirectDisplayID?
+    ) {
+        guard let displayID,
+              let machine = IslandWindowCoordinator.shared.stateMachine(for: displayID) else {
+            NSLog("CanopyDeck: 轻提示没有落屏，已丢弃")
+            return
+        }
+        if let previous = toastDisplayID, previous != displayID,
+           let other = IslandWindowCoordinator.shared.stateMachine(for: previous),
+           other.activeSurfaceID == .pluginToast {
+            other.collapseNow()
+        }
+        toastDisplayID = displayID
+        toastModel = PluginToastModel(
+            iconSystemName: iconSystemName,
+            title: title,
+            message: message,
+            isFailure: isFailure
+        )
+        machine.presentTransient(.pluginToast)
     }
 
     /// 结果页上的动作发给产出该页的插件，不发给当时的焦点插件。
@@ -193,27 +301,52 @@ public final class PluginRegistry {
                 let result = try await instance.service.perform(action: PluginAction(actionID: actionID))
                 self.pushCommandResult(result, plugin: instance)
             } catch {
-                self.handleInvocationFailure(error, plugin: instance)
+                self.handleInvocationFailure(
+                    error,
+                    plugin: instance,
+                    command: PluginCommand(id: actionID, name: actionID),
+                    displayID: self.targetDisplayID
+                )
             }
         }
     }
 
     private func showLiveSurface() {
-        guard let displayID = targetDisplayID,
+        showLiveSurface(on: targetDisplayID)
+    }
+
+    private func showLiveSurface(on displayID: CGDirectDisplayID?) {
+        guard let displayID,
               let machine = IslandWindowCoordinator.shared.stateMachine(for: displayID) else { return }
         machine.showSurfaceFromPlugin(.pluginLive)
     }
 
-    private func handleInvocationFailure(_ error: Error, plugin: PluginProcessInstance) {
+    private func handleInvocationFailure(
+        _ error: Error,
+        plugin: PluginProcessInstance,
+        command: PluginCommand,
+        displayID: CGDirectDisplayID?
+    ) {
         if let xpcError = error as? CanopyPluginXPCError, xpcError == .timeout {
             NSLog("CanopyDeck: 插件无响应，降级 %@", plugin.id)
             plugin.markDegraded()
-            return
         }
-        pushCommandResult(
-            PluginCommandResult(message: "命令执行失败: \(error.localizedDescription)"),
-            plugin: plugin
-        )
+        let message = "命令执行失败: \(error.localizedDescription)"
+        switch command.presentation {
+        case .page:
+            if let xpcError = error as? CanopyPluginXPCError, xpcError == .timeout {
+                return
+            }
+            pushCommandResult(PluginCommandResult(message: message), plugin: plugin)
+        case .toast, .silent:
+            presentToast(
+                message: message,
+                iconSystemName: plugin.manifest?.iconSystemName ?? command.iconSystemName,
+                title: plugin.manifest?.name ?? plugin.id,
+                isFailure: true,
+                on: displayID
+            )
+        }
     }
     
     /// 注销并终止插件（清理全局热键、命令面板与底层连接）
@@ -299,6 +432,9 @@ public final class PluginRegistry {
     /// 扫描插件目录并加载有效 bundle（内置、用户与开发目录）
     public func scanAndLoadPlugins(searchURLs: [URL]? = nil) {
         let directories = searchURLs ?? defaultPluginDirectories()
+        // 同一 ID 只装目录顺序里的第一份。内置、用户、开发依次排，后面的记日志跳过。
+        var seenPluginIDs: Set<String> = []
+        var loads: [(url: URL, origin: PluginBundleOrigin)] = []
         for directory in directories {
             guard FileManager.default.fileExists(atPath: directory.path) else { continue }
             guard let contents = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else {
@@ -309,9 +445,18 @@ public final class PluginRegistry {
                     NSLog("CanopyDeck: 拒绝未识别的插件目录 %@", directory.path)
                     continue
                 }
-                Task {
-                    await self.loadBundle(at: url, origin: origin)
+                guard let pluginID = declaredPluginID(at: url) else { continue }
+                if seenPluginIDs.contains(pluginID) {
+                    NSLog("CanopyDeck: 跳过重复插件 %@ (%@)", pluginID, url.path)
+                    continue
                 }
+                seenPluginIDs.insert(pluginID)
+                loads.append((url, origin))
+            }
+        }
+        for load in loads {
+            Task {
+                await self.loadBundle(at: load.url, origin: load.origin)
             }
         }
     }
@@ -483,6 +628,8 @@ public final class PluginRegistry {
         try? pluginToHost.fileHandleForWriting.close()
         if instance.descriptor != nil {
             _ = try await instance.handshake()
+            // 只有命令的插件握手后会退出。下次热键再拉起时，新进程必须在执行前拿到已保存的偏好。
+            await deliverStoredPreferences(to: instance)
         }
     }
 
@@ -511,9 +658,7 @@ public final class PluginRegistry {
         guard isEnabled(pluginID: instance.id), let descriptor = instance.descriptor else { return }
         unregisterCommandChrome(instance.id)
         for cmd in descriptor.commands {
-            let surfaceID = IslandSurfaceID.pluginCommand(pluginID: instance.id, commandID: cmd.id)
-            let surface = PluginCommandSurface(pluginID: instance.id, command: cmd)
-            IslandSurfaceResolver.shared.registerBuiltin(surface, for: surfaceID)
+            // 命令不是面板。结果走实况返回栈或轻提示，不再登记空的命令面。
             guard let shortcut = cmd.shortcut, !shortcut.isEmpty else { continue }
             let normalized = GlobalHotKey(shortcut: shortcut)?.rawRepresentation ?? shortcut
             hotKeyConflicts.removeAll { conflict in

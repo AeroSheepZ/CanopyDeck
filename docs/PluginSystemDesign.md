@@ -1,10 +1,10 @@
 # CanopyDeck 插件系统设计文档（PluginSystemDesign）
 
-> 文档定位：本文件是**插件系统设计完善的正式设计基线**，描述目标架构、进程边界、SPI 契约、承载模型、偏好体系、协议版本化与迁移阶段。后续一切实现与本文件为准，本文件与代码不符时以本文件为基线推进修正，直至实现完成后回归对齐。
+> 文档定位：本文件是插件契约的唯一出处：进程边界、SPI、承载模型、偏好、协议版本。架构不变量在 `AGENTS.md`。代码实现这两处。两处与代码不一致时改代码；只有用户改了规则，才改文档。
 >
 > 依据 AGENTS.md 第 0 章「事实唯一归属」：本文件**不承载**架构不变量，凡架构事实引用 `AGENTS.md` 对应章节；不复制不变量原文，不复述数值。新引入的具名常量只声明「存在与位置」，具体数值在代码落地时以具名常量声明为唯一出处，本文件不内联数值。
 >
-> 背景文档：[`docs/PluginSystemAnalysis.md`](./PluginSystemAnalysis.md)（现状诊断与 Raycast 对比，7 条问题逐条解析）。
+> [`docs/PluginSystemAnalysis.md`](./PluginSystemAnalysis.md) 已退役，不再当事实读。
 
 ---
 
@@ -23,7 +23,7 @@
 
 ## 2. 目标与问题映射
 
-设计要解决的 7 条现状问题（详见 PluginSystemAnalysis.md 第 3 节）与本研究采用机制的对应关系：
+设计要解决的 7 条问题与采用机制的对应关系。分析笔记已退役，下表只保留对应关系：
 
 | # | 现状问题 | 目标机制 |
 | :--- | :--- | :--- |
@@ -65,7 +65,7 @@
 
 - **渲染不跨进程**：以 `AGENTS.md` 2.8 为准，本条不复述。
 - **插件进程不感知 UI**：插件侧契约中不存在任何视图类型（无 `AnyView`），只存在描述模型与数据。插件不知道也很不关心屏幕上怎么画。
-- **Fail-Fast（AGENTS.md 2.4）**：XPC 协商未命中版本、插件不可信签名、重复 ID——一律记录并阻断，绝不猜测兜底。
+- **Fail-Fast（AGENTS.md 2.4）**：XPC 协商未命中版本、插件不可信签名、进程内重复注册——一律记录并阻断，绝不猜测兜底。同一 ID 出现在多个目录时的取舍见 `AGENTS.md` 2.8，本条不复述。
 
 ### 3.2 进程生命周期
 
@@ -246,12 +246,16 @@ public enum PluginRelativeSize: String, Codable {
 
 ### 5.3 命令层（可寻址入口）
 
-- 命令 = `PluginCommand`（id / name / icon / 描述 / 可选快捷键 / 子页面内容或动作）。
-- **可寻址**：命令可独立于插件主视图被唤起。命令面板标识约定为 `com.canopydeck.surface.command.<pluginID>.<commandID>`（`IslandSurfaceID` 为开放字符串标识，天然容纳动态命令空间）；重复标识注册一律 Fail-Fast（对齐既有 `registerBuiltin` 纪律）。
-- **全量命令注入（B4 决策）**：宿主在展开态右侧耳翼注入**全部启用插件的命令入口**（沿用 AGENTS.md 2.13 的开关式契约，登记源扩展为命令清单）；命令按钮按所属插件优先级排序，**槽位容量不足时由宿主统一折叠进溢出菜单**——折叠是宿主对槽位容量的裁决，插件不感知，与指示器截断规则同精神（5.1）。
-- **注销路径（B4 决策）**：`IslandSurfaceResolver` 新增注销能力——插件断开、崩溃降级或被停用时，宿主注销其全部命令面板与热键；命令面板生命周期与其插件连接严格同生共死，杜绝「死面板」残留（Fail-Fast：注销未注册标识原地阻断）。
-- **全局快捷键（B4，第三轮改为可吞键）**：命令可声明可选全局快捷键。宿主以系统级热键注册（注册/注销/冲突检测——冲突一律报给用户裁决，严禁静默后注册覆盖先注册）。命中后该按键不再交给前台应用。`InteractionMonitor` 的 `.keyDown` 监视吞不掉按键，只保留 Esc 收起，不再承担命令热键。热键触发 = 执行该命令并按下面的返回栈规则呈现结果，视同程序化唤出（设驻留、不触碰 `isHoverSuppressed`，同 C2 纪律）。
-- **主槽返回栈**：宿主为当前会话持有一叠主槽内容。栈底是焦点插件经 `publish` 推送的 `mainContent`。`execute` / `perform` 的结果若带快照，写回当前页：根页调用 `applySnapshot`，不新压一层；已经压入的页替换栈顶（带 `message` 时，这一层是说明加主内容）。只有纯 `message` 才压入新页。结果里的指示器与 engaged 不进栈。栈深超过根页面时，右耳翼显示宿主绘制的返回按钮，点击弹出一层；回到根页面后，右耳翼恢复命令入口与切换 chrome。插件不提供关闭或返回控件。显式收起（AGENTS.md 3.2：点空白、点岛外、Esc、托盘切换）以及插件请求收起时清空该栈，再次展开从根页面开始。悬停离开导致的收起保留栈。全程在展开态视口内完成（AGENTS.md 2.10）。
+- 命令 = `PluginCommand`（id / name / icon / 描述 / 可选快捷键 / `presentation` / `contexts`）。快捷键是代码里的声明，不是设置项。
+- **呈现**（缺字段按 `.page`、空上下文解码，不因此升 API 版本）：
+  - `.page`：没有上下文时先展开实况。有上下文时先解析；失败只弹轻提示，不调用插件。解析成功后再展开，结果进入下面的主槽返回栈。
+  - `.toast`：不预先展开。成功且 `message` 非空时，在光标所在屏以定时驻留画一行。画幅见 `FluidTheme.Dimension.TOAST_EXPANDED_WIDTH` 与 `TOAST_EXPANDED_HEIGHT`，停留见 `FluidTheme.Timing.TOAST_DISPLAY_DURATION`，驻留规则见 `AGENTS.md` 3.2 I4。轻提示是独立插槽填充者，标识由该面板自己声明，不改其他屏上正在显示的插件画幅。
+  - `.silent`：成功不画界面。失败仍用轻提示。
+- **上下文**：宿主在 `execute` 之前解析，失败不调用插件。`PluginCommandContext.finderTargets` 的参数键是它的 raw value，多项 POSIX 路径以换行拼接。有选中项时是这些文件或目录；没有选中项时是窗口正在显示的目录。没有窗口、当前视图没有目录、或自动化未授权：轻提示失败，不回退到桌面。插件不得自己向访达发 Apple Event。
+- **命令不是面板**。不为每条命令登记 `IslandSurface`。右耳翼入口仍来自启用插件的命令清单，按插件优先级排序；槽位不够时由宿主折叠，插件不感知。
+- **注销**：插件断开、崩溃降级或被停用时，注销它的热键。没有登记过命令面板时，注销面板是空操作。
+- **全局快捷键**：命令可声明可选全局快捷键。宿主以系统级热键注册（注册/注销/冲突检测——冲突一律报给用户裁决，严禁静默后注册覆盖先注册）。命中后该按键不再交给前台应用。`InteractionMonitor` 的 `.keyDown` 监视吞不掉按键，只保留 Esc 收起。热键怎么呈现由 `presentation` 决定，不一律展开成驻留页面。
+- **主槽返回栈**（只服务 `.page`）：宿主为当前会话持有一叠主槽内容。栈底是焦点插件经 `publish` 推送的 `mainContent`。`execute` / `perform` 的结果若带快照，写回当前页：根页调用 `applySnapshot`，不新压一层；已经压入的页替换栈顶（带 `message` 时，这一层是说明加主内容）。只有纯 `message` 才压入新页。结果里的指示器与 engaged 不进栈。栈深超过根页面时，右耳翼显示宿主绘制的返回按钮，点击弹出一层；回到根页面后，右耳翼恢复命令入口与切换 chrome。插件不提供关闭或返回控件。显式收起（AGENTS.md 3.2：点空白、点岛外、Esc、托盘切换）以及插件请求收起时清空该栈，再次展开从根页面开始。悬停离开导致的收起保留栈。全程在展开态视口内完成（AGENTS.md 2.10）。
 
 ---
 
@@ -318,7 +322,8 @@ public enum PluginPreferenceValue: Codable, Equatable {
 
 ### 7.1 版本协商
 
-- `PluginDescriptor.apiVersion` 必须与宿主的 `PluginAPIVersion.current` 精确相等；不相等时宿主记录并拒载（Fail-Fast）。v1 不设旧版并存窗口。
+- `PluginDescriptor.apiVersion` 必须与 `CanopyPluginXPCConstants.currentAPIVersion` 相等；不相等时宿主记录并拒载（Fail-Fast）。Info.plist 的 `PluginAPIVersion` 装载前核对，值与该常量相同。
+- 兼容的增补字段用 `decodeIfPresent` 和声明默认值，留在同一 `apiVersion`。缺字段等于「当时还没这个声明」。不兼容的线上变更才升版本。
 - 传输层是 `@objc` 协议，没有 Swift 默认实现。给传输层新增方法就是破坏性变更，必须升 API 版本。类型安全层可以给本进程内的调用方提供便利封装，这不表示旧插件可以不改就连上新的传输方法。
 
 ### 7.2 Deprecation 通道
@@ -340,9 +345,9 @@ public enum PluginPreferenceValue: Codable, Equatable {
 - **签名与权限（决策 Q3 + B3）**：宿主拉起前一律 `SecStaticCodeCheckValidity` 校验签名，但**对 ad-hoc 签名实行分支策略**（ad-hoc 无签名身份，「bundle 标识符与签名主体一致」规则无法适用）：
   - **用户插件目录**（`~/Library/Application Support/CanopyDeck/Plugins`）：要求**有效身份签名**（Developer ID 或本地证书），bundle 标识符与签名主体一致，不通过即拒载（Fail-Fast）。
   - **开发插件目录**（`Plugins-Dev`）：接受 ad-hoc 签名；首次信任时宿主记录该 bundle 的 **cdhash 钉扎**（pin），后续拉起校验 cdhash 一致（防止二进制被篡改而签名不变），不一致即拒载。
-  - 插件以**无特权身份**运行、不授予任何特殊 entitlement，能力一律经宿主白名单转发；需要 TCC 权限时经宿主 `PermissionManager` 集中引导（AGENTS.md 2.7），禁止插件自行弹授权框。本轮不引入 App Sandbox（对纯逻辑子进程属过度工程），第二版若需更强隔离在「签名 + 白名单」基础上叠加。
+  - 插件以**无特权身份**运行，不授予特殊 entitlement。TCC，以及读取其他应用的状态，走宿主：访达目标由宿主解析后放进命令参数（5.3）。启动应用与写入剪贴板是插件自己的副作用。插件不得自己弹 TCC（AGENTS.md 2.7）。本轮不引入 App Sandbox。
 - **目录**：内置插件打包进宿主 `Resources/Plugins`；用户插件置于 `~/Library/Application Support/CanopyDeck/Plugins`。插件 ID 的主键规则见 3.2。
-- **开发态加载**：宿主提供开发插件目录（`Plugins-Dev`）。目标是目录变更时热重载（卸掉再建连接）。这一点尚未落地，见 9.1。
+- **开发态加载**：宿主提供开发插件目录（`Plugins-Dev`）。目录变更后的热重载尚未做，见第 9 节。
 
 ### 8.2 现状 `CanopyPlugin` 的去留与 Demo 清退（决策 D）
 
@@ -353,28 +358,22 @@ public enum PluginPreferenceValue: Codable, Equatable {
 
 ---
 
-## 9. 迁移阶段（实施顺序）
+## 9. 已决定、本阶段不做
 
-| 阶段 | 内容 | 验证 |
-| :--- | :--- | :--- |
-| P1 契约落地 | 新增 `CanopyPluginSPI` 库 target：`PluginHost` / `CanopyPluginService` / `PluginDescriptor` / `PluginSnapshot` / `PluginContent` / `PreferenceSchema` 等 Codable 模型 + 传输层 `@objc` 协议 + 类型安全层（A1/A3）；`PluginManifest` / `PluginPriority` 从 `CanopyDeckKit` 迁入此 target（A5） | `swift build` + Codable 往返测试 |
-| P2 宿主框架 | `PluginRegistry` 改造：目录扫描、`CanopyPluginSPI` 接入、XPC 连接（含调用超时降级，4.1）、版本协商、崩溃重启限次、B1 冷启动零面孔空态回落；生命周期引用计数外壳保留（含 B3 拔屏补报点） | `swift test`（双层协议的类型安全层以内存传输单测覆盖 + 少量真 XPC 集成测试） |
-| P3 渲染器 | `PluginContent` → SwiftUI 映射器（`PluginLiveSurface` 改造）、两翼指示器聚合、命令入口全量注入（B4）+ 溢出折叠 | 手动运行 + 现有 `IslandSurfaceResolver` 测试 |
-| P4 偏好与生命周期 | SettingsStore 二级命名空间、Keychain 存取、偏好值下发通道（6.4 `applyPreferences`）、设置面板自动生成、展开计数通知（AGENTS.md 2.8）、主槽返回栈（R3）、C2 插件展开专用路径、可吞键的系统级热键（R4） | `SettingsStoreTests` 增补 schema 演进用例 |
-| P5 Demo 清退与协议移除 | `BuiltinDemoPlugin` **彻底删除**（决策 D）；`CanopyLogoView` / `logoImage` 迁移平台层（托盘图标依赖，8.2）；空态文案区分「未安装」与「全部停用」；`CanopyPlugin` 协议原子移除（无实现者即删除）；首个真实 XPC 插件接入验证 | 全量 `swift test` + `bash scripts/build_app.sh` 打包自测 |
-| P6 收尾 | AGENTS.md 各处引用对齐（含决策 D 平台纯净原则）、README 特性更新、`docs/` 补插件作者手册、`.canopyplugin` 打包脚本 | 4.1–4.4 全流程 |
+契约、渲染、偏好、命令呈现、返回栈、可吞键热键与进程去留已经按正文落地。下面这些已经决定，不在本阶段实现，也不要用文档去要求代码先补上：
 
-每阶段独立可验证，P2 之后宿主保持可运行（未迁移插件不注册，不破坏现状功能）。
-
-### 9.1 相对本文件尚未对齐的实现
-
-阶段表是当时的实施顺序，不是完成宣告。契约、渲染、偏好、命令、返回栈写回（5.3）、可吞键热键、进程去留（`AGENTS.md` 2.8）与设置页列表详情（6.3）已经按正文落地。仍未做、后续以本文件纠正代码的只有：
-
-- 开发目录变更后的热重载（8.1）。现行扫描发生在启动与显式加载，目录变了不会自动卸掉再建连接。
+- 岛内键盘焦点。面板仍不能成为 key window，文本框不能输入。
+- 交互式列表与表单。现有声明树里的列表和表单是静态的。
+- 剪贴板由宿主持有。现在写入剪贴板是插件自己的副作用（8.1）。
+- 开发目录变更后的热重载，以及已钉扎 cdhash 的重新确认。扫描发生在启动与显式加载。
+- 热键只在访达处于前台时生效。现在热键是全局的。
+- 终端与编辑器列表之外的自定义外部应用。
 
 ---
 
-## 10. 涉及现有文件清单（P1–P5）
+## 10. 历史迁移涉及的文件
+
+下表是当时的迁移地图，不是待办。当前契约以正文为准。
 
 | 文件 | 改动 |
 | :--- | :--- |
@@ -407,16 +406,16 @@ public enum PluginPreferenceValue: Codable, Equatable {
 | :--- | :--- | :--- | :--- |
 | Q1 | 插件进程部署形态 | **独立可执行**：`Process` 拉起，不用 Embedded XPC Service。现行业务通道以 3.2 与 R5 为准，进程去留以 R1 为准 | 3.2 |
 | Q2 | 状态快照粒度 | **事件驱动 + 宿主合并窗口**：仅在状态实际变化时推送；宿主合并窗口内至多 apply 一次；快照 Equatable diff 无变化跳过渲染；窗口常量落 `FluidTheme.Timing` | 4.2 |
-| Q3 | 插件进程权限 | **签名验证 + 白名单**：`SecStaticCodeCheckValidity` 校验、无特权身份、能力白名单转发、TCC 经宿主 `PermissionManager` 引导；本轮不引入 App Sandbox | 8.1 |
+| Q3 | 插件进程权限 | **签名验证**。TCC 与读取其他应用状态走宿主；启动应用与写剪贴板是插件自己的副作用。插件不弹 TCC。不引入 App Sandbox | 8.1 |
 | Q4 | `isEngaged` 判定与仲裁 | **宿主仲裁 + 去抖**：engaged 变化经专用事件通道上报、宿主缓存最近已知值、去抖窗口内不切换；仲裁唯一事实不变 | 4.2 |
 | B1 | 冷启动空窗与宿主面孔 | **零面孔（决策 D）**：平台层不内建任何面孔；无插件时耳翼收拢、岛完全隐退；首个快照到达后岛随内容醒来；回落目标即空态引导（非伪造兜底面孔） | 3.2, 5.2, 8.2 |
 | B2 | 展开态两翼归属 + 紧凑态溢出 | **展开归焦点插件**（现状语义延续）；紧凑态指示器按优先级从高到低填充，放不下即截断（宿主统一裁决，插件不感知） | 5.1, 5.2 |
 | B3 | ad-hoc 签名策略 | **ad-hoc 仅限开发目录**：用户目录要求有效身份签名；开发目录接受 ad-hoc + 首次信任 cdhash 钉扎 | 8.1 |
-| B4 | 命令入口归属与快捷键 | **全量命令聚合注入 + 全局热键**：全部启用插件命令注入右耳翼（溢出折叠）；新增全局热键管理（注册/注销/冲突检测）；`IslandSurfaceResolver` 增注销路径。第三轮起热键必须吞键，见 R4 | 5.3 |
+| B4 | 命令入口归属与快捷键 | **全量命令聚合注入 + 全局热键**。命令不是面板。呈现由 `presentation` 决定。热键必须吞键，见 R4 | 5.3 |
 | R1 | 进程去留 | 退出条件只写在 `AGENTS.md` 2.8：无紧凑指示内容且全平台展开计数为 0 才 `shutdownRequest`。`isEngaged` 不保留进程。收起只停高频计算 | 3.2 |
 | R2 | 展开通知的信息量 | 维持全平台 0→1 / 1→0 各一次。`displayID` 只标识推动边界的那块屏。v1 不按屏区分内容 | 4.2 |
-| R3 | 主槽返回栈 | 宿主持有主槽内容栈。带快照的结果写回当前页，纯说明才压栈。返回按钮是宿主右耳翼 chrome。显式收起与插件请求收起清空栈；悬停收起保留 | 5.3 |
+| R3 | 主槽返回栈 | 只服务 `.page`。带快照的结果写回当前页，纯说明才压栈。返回按钮是宿主右耳翼 chrome。显式收起与插件请求收起清空栈；悬停收起保留 | 5.3 |
 | R4 | 热键吞键 | 命令热键在系统级注册，命中后前台应用收不到该键。`.keyDown` 监视不再承担命令热键 | 5.3 |
 | R5 | 业务通道 | 匿名 endpoint 无法用公开归档交给宿主。现行业务帧走标准输入输出分帧。身份与治理不依赖通道种类 | 3.2 |
 
-第三轮决策（R1–R5）已闭合。后续实现按第 9.1 节把代码对齐到本文件，不再从 P1 重做已经落地的契约。
+第三轮决策（R1–R5）已闭合。契约以正文为准。第 9 节列出已经决定、本阶段不做的事。

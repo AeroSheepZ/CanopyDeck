@@ -267,6 +267,11 @@ public final class PluginPipeHostTransport: CanopyPluginService, @unchecked Send
             try? await channel.send(message: .applyPreferences(values: values))
         }
     }
+
+    /// 把偏好帧写完再返回。插件按帧顺序处理，下一条 `execute` 才能读到这份值。
+    public func sendPreferences(_ values: PluginPreferenceValues) async {
+        try? await channel.send(message: .applyPreferences(values: values))
+    }
 }
 
 // MARK: - 插件服务端管道传输代理

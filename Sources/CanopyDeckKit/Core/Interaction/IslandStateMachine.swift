@@ -32,9 +32,9 @@ public final class IslandStateMachine {
     /// 若无此标记，悬停感知会按「光标未悬停」启动收起宽限，面板在数百毫秒后自行消失，
     /// 表现为「点托盘打开设置，鼠标还没移过去就没了」。
     ///
-    /// **只服务程序化唤出**（`showSurface` / `toggle`）：点击与悬停唤出**一律不设驻留**，
-    /// 否则「点击展开后光标已移开」将没有任何采样点能清除它，面板会永久钉死在展开态
-    /// （见 AGENTS.md 3.2 I4）。
+    /// **只服务程序化唤出**（`showSurface` / `showSurfaceFromPlugin` / `toggle` 的展开分支 / `presentTransient`）：
+    /// 点击与悬停唤出**一律不设驻留**，否则「点击展开后光标已移开」将没有任何采样点能清除它，
+    /// 面板会永久钉死在展开态（见 AGENTS.md 3.2 I4）。
     public private(set) var isPinned: Bool = false
     /// 显式收起后的悬停展开抑制标记（不是独立状态，而是 `compact` 上的一个标记）
     ///
@@ -50,6 +50,10 @@ public final class IslandStateMachine {
     private var expandWorkItem: DispatchWorkItem?
     private var collapseWorkItem: DispatchWorkItem?
     private var settleWorkItem: DispatchWorkItem?
+    /// 轻提示的定时收起。光标进入、显式收起或其他展开入口都会取消它。
+    private var transientWorkItem: DispatchWorkItem?
+    /// 当前这条轻提示展开到的面板。定时到点时只有仍停在这块面板上才收起。
+    private var transientSurfaceID: IslandSurfaceID?
     /// 点击展开后的短窗口。这段时间里，若还没确认光标在岛内，悬停离开不排收起。
     private var isClickExpandSettling = false
     /// 本轮在场里已经收到过进入。有了它，离开就是真的移出，不再被稳定期挡住。
@@ -71,6 +75,8 @@ public final class IslandStateMachine {
         hoverInsideConfirmed = true
         // 光标已抵达岛内：解除程序化驻留，交还给常规悬停语义（此后移出才会收起）
         isPinned = false
+        // 轻提示被光标接管后不再定时收起，改由离开宽限收起
+        cancelTransient()
         cancelPendingCollapse()
         
         // 抑制态只挡悬停展开，不挡「光标在场」这一事实：光标仍在岛内时绝不收起
@@ -151,6 +157,7 @@ public final class IslandStateMachine {
     public func expandByTap() {
         cancelPendingExpand()
         cancelPendingCollapse()
+        cancelTransient()
         isHoverSuppressed = false
         activeSurfaceID = .pluginLive
         currentState = .extended
@@ -186,6 +193,7 @@ public final class IslandStateMachine {
         } else {
             cancelPendingExpand()
             cancelPendingCollapse()
+            cancelTransient()
             activeSurfaceID = .pluginLive
             currentState = .extended
             isPinned = true
@@ -195,6 +203,7 @@ public final class IslandStateMachine {
     private func applyExtendedSurface(_ id: IslandSurfaceID, clearSuppression: Bool) {
         cancelPendingExpand()
         cancelPendingCollapse()
+        cancelTransient()
         if clearSuppression {
             // 程序化直达属显式操作：抑制态不得阻挡，一并清除
             isHoverSuppressed = false
@@ -216,12 +225,49 @@ public final class IslandStateMachine {
         applyExtendedSurface(id, clearSuppression: false)
     }
     
+    /// 定时驻留：展开到指定面板，到点后若仍驻留在该面板则收起。
+    ///
+    /// 不触碰 `isHoverSuppressed`。到点收起走 `collapseNow`，不置抑制，也不标记显式收起。
+    /// 光标进入会取消定时并解除驻留，之后按悬停离开收起。
+    public func presentTransient(_ id: IslandSurfaceID) {
+        cancelPendingExpand()
+        cancelPendingCollapse()
+        cancelTransient()
+        activeSurfaceID = id
+        currentState = .extended
+        isPinned = true
+        transientSurfaceID = id
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            guard self.transientSurfaceID == id,
+                  self.activeSurfaceID == id,
+                  self.isPinned,
+                  self.currentState.isExpanded else {
+                return
+            }
+            self.collapseNow()
+        }
+        transientWorkItem = work
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + FluidTheme.Timing.TOAST_DISPLAY_DURATION,
+            execute: work
+        )
+    }
+    
+    /// 取消轻提示的定时收起。不改变当前展开状态。
+    private func cancelTransient() {
+        transientWorkItem?.cancel()
+        transientWorkItem = nil
+        transientSurfaceID = nil
+    }
+    
     /// 立即收起（不置抑制态：程序化/工具性收起，如显示器拔出与测试夹具）
     public func collapseNow() {
         expandWorkItem?.cancel()
         expandWorkItem = nil
         collapseWorkItem?.cancel()
         collapseWorkItem = nil
+        cancelTransient()
         settleWorkItem?.cancel()
         settleWorkItem = nil
         isClickExpandSettling = false

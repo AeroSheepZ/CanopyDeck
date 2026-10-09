@@ -56,8 +56,6 @@ final class PluginLiveSurface: IslandSurface {
         guard !allCommands.isEmpty else { return nil }
         return AnyView(
             PluginCommandsView(commands: allCommands, pluginRegistry: pluginRegistry)
-                .lineLimit(1)
-                .minimumScaleFactor(FluidTheme.Scale.EXPANDED_WING_TEXT_MIN_SCALE)
         )
     }
     
@@ -152,53 +150,82 @@ private struct PluginIndicatorView: View {
     }
 }
 
-/// 展开态右耳翼命令入口组（B4 决策：全量命令注入 + 溢出折叠）
+/// 展开态右耳翼里的一条命令。标识带上插件 ID，避免不同插件的同名命令叠在同一格。
+private struct PluginCommandEntry: Identifiable {
+    let instance: PluginProcessInstance
+    let command: PluginCommand
+    var id: String { "\(instance.id)/\(command.id)" }
+}
+
+/// 展开态右耳翼命令入口组。放得下的排成一排，放不下的收进溢出菜单。
 private struct PluginCommandsView: View {
     let commands: [(PluginProcessInstance, PluginCommand)]
     let pluginRegistry: PluginRegistry
-    
+
+    private var entries: [PluginCommandEntry] {
+        commands.map { PluginCommandEntry(instance: $0.0, command: $0.1) }
+    }
+
     var body: some View {
-        HStack(spacing: FluidTheme.Chrome.SWITCH_ICON_PADDING) {
-            let maxVisible = FluidTheme.Chrome.INDICATOR_MAX_VISIBLE_COUNT
-            let visibleCommands = Array(commands.prefix(maxVisible))
-            let overflowCommands = Array(commands.dropFirst(maxVisible))
-            
-            ForEach(visibleCommands, id: \.1.id) { instance, command in
-                Button {
-                    pluginRegistry.triggerCommand(pluginID: instance.id, command: command)
-                } label: {
-                    Image(systemName: command.iconSystemName)
-                        .font(.system(size: FluidTheme.Chrome.SWITCH_ICON_FONT_SIZE, weight: .semibold))
-                        .foregroundColor(.white.opacity(FluidTheme.Chrome.SWITCH_ICON_OPACITY))
-                        .padding(FluidTheme.Chrome.SWITCH_ICON_PADDING)
-                        .background(Color.white.opacity(FluidTheme.Chrome.SWITCH_ICON_BACKGROUND_OPACITY))
-                        .clipShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help(command.name)
+        let limit = FluidTheme.Chrome.INDICATOR_MAX_VISIBLE_COUNT
+        ViewThatFits(in: .horizontal) {
+            commandRow(visibleCount: limit)
+            commandRow(visibleCount: 1)
+            commandRow(visibleCount: 0)
+        }
+    }
+
+    private func commandRow(visibleCount: Int) -> some View {
+        let visibleCommands = Array(entries.prefix(visibleCount))
+        let overflowCommands = Array(entries.dropFirst(visibleCount))
+        return HStack(spacing: FluidTheme.Chrome.SWITCH_ICON_PADDING) {
+            ForEach(visibleCommands) { entry in
+                commandButton(entry)
             }
-            
             if !overflowCommands.isEmpty {
-                Menu {
-                    ForEach(overflowCommands, id: \.1.id) { instance, command in
-                        Button {
-                            pluginRegistry.triggerCommand(pluginID: instance.id, command: command)
-                        } label: {
-                            Label(command.name, systemImage: command.iconSystemName)
-                        }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: FluidTheme.Chrome.SWITCH_ICON_FONT_SIZE, weight: .semibold))
-                        .foregroundColor(.white.opacity(FluidTheme.Chrome.SWITCH_ICON_OPACITY))
-                        .padding(FluidTheme.Chrome.SWITCH_ICON_PADDING)
-                        .background(Color.white.opacity(FluidTheme.Chrome.SWITCH_ICON_BACKGROUND_OPACITY))
-                        .clipShape(Circle())
-                }
-                .menuStyle(.borderlessButton)
-                .frame(width: FluidTheme.Chrome.INDICATOR_ICON_SIZE, height: FluidTheme.Chrome.INDICATOR_ICON_SIZE)
+                overflowMenu(overflowCommands)
             }
         }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func commandButton(_ entry: PluginCommandEntry) -> some View {
+        Button {
+            pluginRegistry.triggerCommand(pluginID: entry.instance.id, command: entry.command)
+        } label: {
+            commandIcon(entry.command.iconSystemName)
+        }
+        .buttonStyle(.plain)
+        .help(entry.command.name)
+    }
+
+    private func overflowMenu(_ overflowCommands: [PluginCommandEntry]) -> some View {
+        Menu {
+            ForEach(overflowCommands) { entry in
+                Button {
+                    pluginRegistry.triggerCommand(pluginID: entry.instance.id, command: entry.command)
+                } label: {
+                    Label(entry.command.name, systemImage: entry.command.iconSystemName)
+                }
+            }
+        } label: {
+            commandIcon("ellipsis.circle")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+
+    private func commandIcon(_ systemName: String) -> some View {
+        Image(systemName: systemName)
+            .font(.system(size: FluidTheme.Chrome.SWITCH_ICON_FONT_SIZE, weight: .semibold))
+            .foregroundColor(.white.opacity(FluidTheme.Chrome.SWITCH_ICON_OPACITY))
+            .frame(
+                width: FluidTheme.Chrome.INDICATOR_ICON_SIZE,
+                height: FluidTheme.Chrome.INDICATOR_ICON_SIZE
+            )
+            .background(Color.white.opacity(FluidTheme.Chrome.SWITCH_ICON_BACKGROUND_OPACITY))
+            .clipShape(Circle())
     }
 }
 

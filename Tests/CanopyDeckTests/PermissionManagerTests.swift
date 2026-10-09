@@ -8,9 +8,10 @@ struct PermissionManagerTests {
     @Test("验证权限类型枚举与深层跳转 URL 完整有效")
     func testPermissionTypeProperties() {
         let allTypes = PermissionType.allCases
-        #expect(allTypes.count == 2)
+        #expect(allTypes.count == 3)
         #expect(allTypes.contains(.accessibility))
         #expect(allTypes.contains(.screenCapture))
+        #expect(allTypes.contains(.finderAutomation))
         
         for type in allTypes {
             #expect(!type.displayName.isEmpty)
@@ -43,11 +44,11 @@ struct PermissionManagerTests {
         let manager = PermissionManager()
         manager.refreshStatus()
         
-        // 就绪门槛只统计当前版本实际消费的权限（presentedInSettings 亦为面板呈现的唯一依据）：
-        // 当前版本仅消费辅助功能，屏幕录制属无消费点权限，不得计入「必需」门槛。
+        // 就绪门槛只统计当前版本实际消费的权限（presentedInSettings 亦为面板呈现的唯一依据）。
+        // 辅助功能与访达自动化在消费中，屏幕录制仍是无消费点探针，不得计入「必需」门槛。
         let consumedGranted = PermissionType.presentedInSettings.allSatisfy { manager.isGranted($0) }
         #expect(manager.hasAllRequiredPermissions == consumedGranted)
-        #expect(manager.hasAllRequiredPermissions == manager.isAccessibilityGranted)
+        #expect(manager.isGranted(.finderAutomation) == manager.isFinderAutomationGranted)
         
         // 按类型分派的状态读取必须与具名状态一致（界面层据此统一取值，不做类型分派）
         #expect(manager.isGranted(.accessibility) == manager.isAccessibilityGranted)

@@ -2,7 +2,16 @@ import Foundation
 import AppKit
 import ApplicationServices
 import CoreGraphics
+import CoreServices
 import Observation
+
+/// 访达自动化探测结果。`unavailable` 表示系统返回了无法归类的状态，不当成已授权。
+public enum FinderAutomationProbe: Sendable {
+    case granted
+    case denied
+    case notDetermined
+    case unavailable
+}
 
 /// 统一系统权限检测与引导管理中心
 @Observable
@@ -12,11 +21,18 @@ public final class PermissionManager {
     
     /// 辅助功能授权请求选项键（AXIsProcessTrustedWithOptions 官方约定键名）
     private static let ACCESSIBILITY_PROMPT_OPTION_KEY = "AXTrustedCheckOptionPrompt"
+    /// `errAEEventNotPermitted`：用户已经拒绝
+    private nonisolated static let FINDER_AUTOMATION_DENIED: OSStatus = -1743
+    /// `errAEEventWouldRequireUserConsent`：还没问过
+    private nonisolated static let FINDER_AUTOMATION_NOT_DETERMINED: OSStatus = -1744
+    private nonisolated static let FINDER_BUNDLE_ID = "com.apple.finder"
     
     /// 辅助功能权限状态
     public private(set) var isAccessibilityGranted: Bool = false
     /// 屏幕录制权限状态
     public private(set) var isScreenCaptureGranted: Bool = false
+    /// 访达自动化权限状态。只探测，启动时不弹框
+    public private(set) var isFinderAutomationGranted: Bool = false
     
     /// 是否已具备当前版本全部消费中的核心权限
     ///
@@ -35,6 +51,7 @@ public final class PermissionManager {
     public func refreshStatus() {
         self.isAccessibilityGranted = Self.checkAccessibility()
         self.isScreenCaptureGranted = Self.checkScreenCapture()
+        self.isFinderAutomationGranted = Self.probeFinderAutomation() == .granted
     }
     
     /// 纯函数查询辅助功能授权状态
@@ -73,6 +90,8 @@ public final class PermissionManager {
             return isAccessibilityGranted
         case .screenCapture:
             return isScreenCaptureGranted
+        case .finderAutomation:
+            return isFinderAutomationGranted
         }
     }
     
@@ -84,7 +103,66 @@ public final class PermissionManager {
             return requestAccessibility()
         case .screenCapture:
             return requestScreenCapture()
+        case .finderAutomation:
+            return requestFinderAutomation()
         }
+    }
+    
+    /// 访达自动化的探测结果。不弹框。
+    nonisolated static func probeFinderAutomation() -> FinderAutomationProbe {
+        let status = finderAutomationStatus(askUser: false)
+        switch status {
+        case noErr:
+            return .granted
+        case FINDER_AUTOMATION_DENIED:
+            return .denied
+        case FINDER_AUTOMATION_NOT_DETERMINED:
+            return .notDetermined
+        default:
+            NSLog("CanopyDeck: 无法确认访达自动化权限 %d", status)
+            return .unavailable
+        }
+    }
+    
+    /// 还没决定过就弹系统授权框。已经拒绝过则打开系统设置，系统不会再弹第二次。
+    @discardableResult
+    public func requestFinderAutomation() -> Bool {
+        switch Self.probeFinderAutomation() {
+        case .granted:
+            isFinderAutomationGranted = true
+            return true
+        case .denied, .unavailable:
+            isFinderAutomationGranted = false
+            Self.openSystemSettings(for: .finderAutomation)
+            return false
+        case .notDetermined:
+            let granted = Self.finderAutomationStatus(askUser: true) == noErr
+            isFinderAutomationGranted = granted
+            return granted
+        }
+    }
+    
+    /// 命令路径更新缓存。设置页与热键共用这一份状态。
+    func noteFinderAutomation(_ granted: Bool) {
+        isFinderAutomationGranted = granted
+    }
+
+    /// 命令路径上的授权：未决定时弹框，已拒绝时不打开系统设置，只把结果交回调用方。
+    nonisolated static func ensureFinderAutomation() -> FinderAutomationProbe {
+        let probe = probeFinderAutomation()
+        guard probe == .notDetermined else { return probe }
+        let granted = finderAutomationStatus(askUser: true) == noErr
+        return granted ? .granted : .denied
+    }
+    
+    nonisolated private static func finderAutomationStatus(askUser: Bool) -> OSStatus {
+        let target = NSAppleEventDescriptor(bundleIdentifier: FINDER_BUNDLE_ID)
+        return AEDeterminePermissionToAutomateTarget(
+            target.aeDesc,
+            AEEventClass(typeWildCard),
+            AEEventID(typeWildCard),
+            askUser
+        )
     }
     
     /// 打开系统偏好设置中对应的隐私选项卡

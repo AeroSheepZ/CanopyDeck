@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Darwin
 import CanopyDeckKit
 
 /// 应用生命周期代理与常驻托盘管理（纯原生 AppKit 入口，彻底消除独立原生窗口）
@@ -9,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     
     static func main() {
+        // 插件管道关掉之后再写，系统会给本进程发 SIGPIPE。不忽略的话，收起岛体时整应用直接退出。
+        signal(SIGPIPE, SIG_IGN)
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
@@ -35,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 登记灵动岛内嵌设置面板：与插件实况同构的插槽填充者，宿主呈现层不识别其身份
         // （单一视口闭环不变量：所有界面一律经插槽契约在灵动岛展开态内呈现）
         IslandSurfaceResolver.shared.registerBuiltin(SettingsIslandSurface(), for: .settings)
+        IslandSurfaceResolver.shared.registerBuiltin(PluginToastSurface(), for: .pluginToast)
         
         // 启动灵动岛多屏视口管理
         IslandWindowCoordinator.shared.start()
