@@ -1,5 +1,4 @@
 import Foundation
-import Darwin
 import CanopyPluginSPI
 
 /// XPC 插件进程生命周期治理代理实体（运行于宿主主线程状态域）
@@ -260,8 +259,8 @@ public final class PluginProcessInstance: Identifiable {
         service.shutdownRequest()
     }
 
-    /// 替换或卸载改目录前：先发出 shutdownRequest，进程仍在则终止，并等到它结束。这次退出不计崩溃。
-    /// 进程还在时返回 false，调用方不得改目录。
+    /// 安装会话要改用户插件目录时才走这里：先 `shutdownRequest`，进程仍在则 `terminate`，并等到它结束。这次退出不计崩溃。
+    /// 进程还在、或等待被取消时返回 false，调用方不得改目录。
     func endBeforeDirectoryChange() async -> Bool {
         let running = process
         requestShutdown()
@@ -269,10 +268,23 @@ public final class PluginProcessInstance: Identifiable {
         if running.isRunning {
             running.terminate()
         }
-        if await waitUntilExited(running) { return true }
         if Task.isCancelled { return false }
-        kill(running.processIdentifier, SIGKILL)
         return await waitUntilExited(running)
+    }
+
+    /// 安装会话看到的这一份已装载包。只用握手写上的清单。
+    func loadedPackageForInstallSession() -> PluginPageInstallSession.LoadedPackage? {
+        guard let manifest else {
+            NSLog("CanopyDeck: 已装载插件缺少清单 %@", id)
+            return nil
+        }
+        return PluginPageInstallSession.LoadedPackage(
+            id: id,
+            name: manifest.name,
+            description: manifest.description,
+            origin: bundleOrigin,
+            bundleURL: bundleURL
+        )
     }
 
     private func waitUntilExited(_ running: Process) async -> Bool {

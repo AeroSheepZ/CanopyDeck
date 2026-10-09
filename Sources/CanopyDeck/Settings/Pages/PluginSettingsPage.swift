@@ -233,9 +233,7 @@ struct PluginSettingsPage: View {
                 }
             }
             if row.operation == .inProgress {
-                Text("正在下载")
-                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                    .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+                statusLine("正在下载")
             }
             if row.operation == .failedDirectoryUnchanged {
                 directoryUnchangedNotice()
@@ -280,9 +278,7 @@ struct PluginSettingsPage: View {
                 .disabled(!installSession.sideloadAcceptsInput)
 
                 if installSession.sideloadOperation == .inProgress {
-                    Text("正在处理")
-                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                        .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+                    statusLine("正在处理")
                 }
                 if installSession.sideloadOperation == .failedDirectoryUnchanged {
                     directoryUnchangedNotice()
@@ -299,18 +295,23 @@ struct PluginSettingsPage: View {
         )
     }
 
+    /// 系统文件对话框，只选择插件包。不另开 CanopyDeck 窗口，也不把宿主激活成前台应用。
     private func chooseSideloadPackage() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.treatsFilePackagesAsDirectories = false
+        panel.level = .modalPanel
         if let pluginType = UTType(filenameExtension: "canopyplugin") {
             panel.allowedContentTypes = [pluginType]
         }
-        NSApp.activate()
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        Task { await installSession.sideloadFile(at: url) }
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor in
+                await installSession.sideloadFile(at: url)
+            }
+        }
     }
 
     private func uninstallRow(pluginID: String, operation: PluginPageInstallSession.Operation) -> some View {
@@ -329,6 +330,12 @@ struct PluginSettingsPage: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func statusLine(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+            .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
     }
 
     private func directoryUnchangedNotice() -> some View {

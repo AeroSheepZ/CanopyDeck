@@ -328,16 +328,7 @@ public final class PluginRegistry {
 
     /// 插件页安装会话看到的已装载包。来源沿用装载时记住的目录种类。
     public func packagesForInstallSession() -> [PluginPageInstallSession.LoadedPackage] {
-        xpcPlugins.map { instance in
-            let manifest = instance.manifest ?? instance.descriptor?.manifest
-            return PluginPageInstallSession.LoadedPackage(
-                id: instance.id,
-                name: manifest?.name ?? instance.id,
-                description: manifest?.description ?? "",
-                origin: instance.bundleOrigin,
-                bundleURL: instance.bundleURL
-            )
-        }
+        xpcPlugins.compactMap { $0.loadedPackageForInstallSession() }
     }
 
     /// 替换或卸载改目录前结束该插件。发出 shutdownRequest，进程仍在则终止，并等它结束。这次退出不计崩溃。

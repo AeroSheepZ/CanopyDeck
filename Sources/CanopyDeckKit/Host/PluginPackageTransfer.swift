@@ -17,7 +17,8 @@ enum PluginBundleManifest {
     }
 }
 
-/// 下载得到的是一份 zip。摘要对着这包字节。解开后里面要有一个 `.canopyplugin`。
+/// 下载到的字节就是要核对的插件包字节。`.canopyplugin` 是目录，这份字节用 zip 装这一个目录。
+/// 解开后要有一个 `.canopyplugin`。解不开时调用方不得改用户插件目录。
 enum PluginPackageArchive {
     static func bundle(fromZip data: Data) -> URL? {
         let root = FileManager.default.temporaryDirectory
@@ -89,32 +90,99 @@ enum PluginPackageArchive {
         }
     }
 
+    private enum BundleSearch {
+        case found(URL)
+        case none
+        case failed
+    }
+
     private static func findBundle(in directory: URL) -> URL? {
-        guard let enumerator = FileManager.default.enumerator(
-            at: directory,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
-        ) else { return nil }
-        for case let url as URL in enumerator {
-            guard url.pathExtension == "canopyplugin" else { continue }
-            guard let isDirectory = try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory else {
-                continue
-            }
-            if isDirectory { return url }
-        }
+        if case .found(let url) = search(in: directory) { return url }
         return nil
+    }
+
+    private static func search(in directory: URL) -> BundleSearch {
+        let children: [URL]
+        do {
+            children = try FileManager.default.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            )
+        } catch {
+            NSLog("CanopyDeck: 无法枚举插件包 %@", error.localizedDescription)
+            return .failed
+        }
+        for url in children {
+            let isDirectory: Bool
+            do {
+                guard let value = try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory else {
+                    NSLog("CanopyDeck: 无法判断插件包是否为目录 %@", url.path)
+                    return .failed
+                }
+                isDirectory = value
+            } catch {
+                NSLog("CanopyDeck: 无法读取插件包 %@", error.localizedDescription)
+                return .failed
+            }
+            if url.pathExtension == "canopyplugin", isDirectory {
+                return .found(url)
+            }
+            if isDirectory {
+                switch search(in: url) {
+                case .found(let found):
+                    return .found(found)
+                case .failed:
+                    return .failed
+                case .none:
+                    break
+                }
+            }
+        }
+        return .none
     }
 }
 
-/// 接受进用户插件目录的那一份副本。隔离属性设为空，不沿用下载或复制带来的值。
+/// 接受进用户插件目录的那一份副本。包根和里面每一项的隔离属性都设为空。
 enum PluginQuarantine {
     static let ATTRIBUTE = "com.apple.quarantine"
 
-    /// 把隔离属性设为空。设不成时返回 false，调用方不得把包放进用户插件目录。
+    /// 把这份副本的隔离属性设为空。任一项设不成就返回 false，调用方不得开始装载。
     static func clear(at url: URL) -> Bool {
+        guard setEmpty(at: url) else { return false }
+        let isDirectory: Bool
+        do {
+            guard let value = try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory else {
+                NSLog("CanopyDeck: 无法判断插件包是否为目录 %@", url.path)
+                return false
+            }
+            isDirectory = value
+        } catch {
+            NSLog("CanopyDeck: 无法读取插件包 %@", error.localizedDescription)
+            return false
+        }
+        guard isDirectory else { return true }
+        let children: [URL]
+        do {
+            children = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)
+        } catch {
+            NSLog("CanopyDeck: 无法枚举插件包隔离属性 %@", error.localizedDescription)
+            return false
+        }
+        for child in children {
+            guard clear(at: child) else { return false }
+        }
+        return true
+    }
+
+    static func isEmpty(at url: URL) -> Bool {
+        attributeLength(at: url) == 0
+    }
+
+    private static func setEmpty(at url: URL) -> Bool {
         let result = url.withUnsafeFileSystemRepresentation { path -> Int32 in
             guard let path else { return -1 }
-            return setxattr(path, ATTRIBUTE, "", 0, 0, 0)
+            return setxattr(path, ATTRIBUTE, "", 0, 0, XATTR_NOFOLLOW)
         }
         guard result == 0, isEmpty(at: url) else {
             NSLog("CanopyDeck: 无法把插件包隔离属性设为空 %@", url.path)
@@ -123,12 +191,11 @@ enum PluginQuarantine {
         return true
     }
 
-    static func isEmpty(at url: URL) -> Bool {
-        let length = url.withUnsafeFileSystemRepresentation { path -> Int in
+    private static func attributeLength(at url: URL) -> Int {
+        url.withUnsafeFileSystemRepresentation { path -> Int in
             guard let path else { return -1 }
-            return getxattr(path, ATTRIBUTE, nil, 0, 0, 0)
+            return getxattr(path, ATTRIBUTE, nil, 0, 0, XATTR_NOFOLLOW)
         }
-        return length == 0
     }
 }
 

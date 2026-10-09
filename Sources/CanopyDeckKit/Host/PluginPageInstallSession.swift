@@ -15,7 +15,26 @@ public final class PluginPageInstallSession {
     public enum Operation: Equatable, Sendable {
         case idle
         case inProgress
+        /// 核对或放置失败，用户插件目录已恢复原样。
         case failedDirectoryUnchanged
+        /// 目录已经改过，又没能放回去。页面不得再说目录没有改动。
+        case failed
+    }
+
+    private enum ProgressSlot: Equatable {
+        case indexRow(String)
+        case sideload
+    }
+
+    private enum DirectoryFit: Equatable {
+        case install
+        case replace(URL?)
+        case blocked
+    }
+
+    private struct PlacedPackage {
+        var destination: URL
+        var backupURL: URL?
     }
 
     public enum RowAction: Equatable, Sendable {
@@ -90,6 +109,8 @@ public final class PluginPageInstallSession {
     private var pinnedActions: [String: RowAction] = [:]
     private var uninstallOperations: [String: Operation] = [:]
     private var directoryChangeTail: Task<Void, Never>?
+
+    private static let REPLACEMENT_BACKUP_EXTENSION = "canopydeck-backup"
 
     public static func live(registry: PluginRegistry, settingsStore: SettingsStore) -> PluginPageInstallSession {
         guard let directory = PluginRegistry.userPluginsDirectory() else {
@@ -175,8 +196,7 @@ public final class PluginPageInstallSession {
                 from: record.url,
                 expectedSHA256: record.sha256,
                 expectedID: record.id,
-                operationID: record.id,
-                isSideload: false
+                slot: .indexRow(record.id)
             )
             self.pinnedActions[recordID] = nil
             self.publishIndex()
@@ -191,7 +211,7 @@ public final class PluginPageInstallSession {
                 self.sideloadOperation = .failedDirectoryUnchanged
                 return
             }
-            await self.performAccept(bundle: staged, expectedID: nil, operationID: "", isSideload: true)
+            await self.performAccept(bundle: staged, expectedID: nil, slot: .sideload)
         }
     }
 
@@ -208,8 +228,7 @@ public final class PluginPageInstallSession {
                 from: url,
                 expectedSHA256: nil,
                 expectedID: nil,
-                operationID: "",
-                isSideload: true
+                slot: .sideload
             )
         }
     }
@@ -227,110 +246,109 @@ public final class PluginPageInstallSession {
         from url: URL,
         expectedSHA256: String?,
         expectedID: String?,
-        operationID: String,
-        isSideload: Bool
+        slot: ProgressSlot
     ) async {
         guard PluginURLPolicy.isHTTPS(url) else {
-            fail(operationID: operationID, isSideload: isSideload)
+            fail(slot)
             return
         }
         guard let trace = await download(url) else {
-            fail(operationID: operationID, isSideload: isSideload)
+            fail(slot)
             return
         }
         guard !trace.hops.isEmpty, trace.hops.allSatisfy(PluginURLPolicy.isHTTPS) else {
-            fail(operationID: operationID, isSideload: isSideload)
+            fail(slot)
             return
         }
         if let expectedSHA256, !PluginIndex.digestMatches(trace.data, hex: expectedSHA256) {
-            fail(operationID: operationID, isSideload: isSideload)
+            fail(slot)
             return
         }
         let data = trace.data
         guard let bundle = await Task.detached(priority: .userInitiated, operation: {
             PluginPackageArchive.bundle(fromZip: data)
         }).value else {
-            fail(operationID: operationID, isSideload: isSideload)
+            fail(slot)
             return
         }
-        await performAccept(
-            bundle: bundle,
-            expectedID: expectedID,
-            operationID: operationID,
-            isSideload: isSideload
-        )
+        await performAccept(bundle: bundle, expectedID: expectedID, slot: slot)
     }
 
-    private func performAccept(
-        bundle: URL,
-        expectedID: String?,
-        operationID: String,
-        isSideload: Bool
-    ) async {
+    private func performAccept(bundle: URL, expectedID: String?, slot: ProgressSlot) async {
         defer { PluginPackageArchive.discardStaging(enclosing: bundle) }
         guard let identity = PluginBundleManifest.identity(at: bundle) else {
-            fail(operationID: operationID, isSideload: isSideload)
+            fail(slot)
             return
         }
         if let expectedID, identity.id != expectedID {
-            fail(operationID: operationID, isSideload: isSideload)
+            fail(slot)
             return
         }
         guard identity.apiVersion == CanopyPluginXPCConstants.currentAPIVersion else {
-            fail(operationID: operationID, isSideload: isSideload)
+            fail(slot)
             return
         }
         guard verifySignature(bundle, identity.id) else {
-            fail(operationID: operationID, isSideload: isSideload)
+            fail(slot)
             return
         }
 
-        var replacingURL: URL?
-        if let existing = loaded.first(where: { $0.id == identity.id }) {
-            switch existing.origin {
-            case .bundled, .development, nil:
-                fail(operationID: operationID, isSideload: isSideload)
+        let replacingURL: URL?
+        switch directoryFit(for: identity.id) {
+        case .blocked:
+            fail(slot)
+            return
+        case .install:
+            replacingURL = nil
+        case .replace(let url):
+            let ended = await stopPlugin(identity.id)
+            guard ended else {
+                fail(slot)
                 return
-            case .user:
-                if let bundleURL = existing.bundleURL, !isInsideUserDirectory(bundleURL) {
-                    fail(operationID: operationID, isSideload: isSideload)
-                    return
-                }
-                replacingURL = existing.bundleURL
-                let ended = await stopPlugin(identity.id)
-                guard ended else {
-                    fail(operationID: operationID, isSideload: isSideload)
-                    return
-                }
             }
+            replacingURL = url
         }
-        let destination: URL
+
+        let placed: PlacedPackage
         do {
-            destination = try writePackage(bundle)
+            placed = try writePackage(bundle)
         } catch {
             NSLog("CanopyDeck: 未能把插件包放进用户插件目录 %@", error.localizedDescription)
-            fail(operationID: operationID, isSideload: isSideload)
+            fail(slot)
             return
         }
+        guard PluginQuarantine.clear(at: placed.destination) else {
+            await rollback(placed, replacingURL: replacingURL, slot: slot)
+            return
+        }
+        var droppedBackup = false
         do {
-            guard PluginQuarantine.clear(at: destination) else {
-                throw CocoaError(.fileWriteUnknown)
+            if let backupURL = placed.backupURL {
+                try FileManager.default.removeItem(at: backupURL)
+                droppedBackup = true
             }
-            if let replacingURL, replacingURL.standardizedFileURL != destination.standardizedFileURL {
+            if let replacingURL,
+               replacingURL.standardizedFileURL != placed.destination.standardizedFileURL {
                 try FileManager.default.removeItem(at: replacingURL)
             }
-            await beginLoad(destination)
-            succeed(operationID: operationID, isSideload: isSideload)
         } catch {
             NSLog("CanopyDeck: 未能接受插件包 %@", error.localizedDescription)
-            if replacingURL?.standardizedFileURL != destination.standardizedFileURL {
-                try? FileManager.default.removeItem(at: destination)
+            if droppedBackup {
+                do {
+                    if FileManager.default.fileExists(atPath: placed.destination.path) {
+                        try FileManager.default.removeItem(at: placed.destination)
+                    }
+                } catch {
+                    NSLog("CanopyDeck: 未能把用户插件目录放回去 %@", error.localizedDescription)
+                }
+                markUnrestored(slot)
+                return
             }
-            fail(operationID: operationID, isSideload: isSideload)
-            if let replacingURL, FileManager.default.fileExists(atPath: replacingURL.path) {
-                await beginLoad(replacingURL)
-            }
+            await rollback(placed, replacingURL: replacingURL, slot: slot)
+            return
         }
+        await beginLoad(placed.destination)
+        succeed(slot)
     }
 
     private func performUninstall(_ pluginID: String) async {
@@ -361,46 +379,109 @@ public final class PluginPageInstallSession {
         }
     }
 
-    private func writePackage(_ bundle: URL) throws -> URL {
+    private func writePackage(_ bundle: URL) throws -> PlacedPackage {
         let directory = userPluginDirectory
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let destination = directory.appendingPathComponent(bundle.lastPathComponent, isDirectory: true)
-        if FileManager.default.fileExists(atPath: destination.path) {
-            _ = try FileManager.default.replaceItemAt(destination, withItemAt: bundle)
-        } else {
+        guard FileManager.default.fileExists(atPath: destination.path) else {
             try FileManager.default.copyItem(at: bundle, to: destination)
+            return PlacedPackage(destination: destination, backupURL: nil)
         }
-        return destination
+        let backupName = "\(UUID().uuidString).\(Self.REPLACEMENT_BACKUP_EXTENSION)"
+        let backupURL = directory.appendingPathComponent(backupName, isDirectory: false)
+        let placed = try FileManager.default.replaceItemAt(
+            destination,
+            withItemAt: bundle,
+            backupItemName: backupName,
+            options: []
+        )
+        return PlacedPackage(destination: placed ?? destination, backupURL: backupURL)
     }
 
-    private func fail(operationID: String, isSideload: Bool) {
-        if isSideload {
-            sideloadOperation = .failedDirectoryUnchanged
-        } else {
-            operations[operationID] = .failedDirectoryUnchanged
+    /// 把这次放置撤回。撤得回时目录与放置前一致。
+    private func rollback(_ placed: PlacedPackage, replacingURL: URL?, slot: ProgressSlot) async {
+        guard restore(placed) else {
+            markUnrestored(slot)
+            return
+        }
+        fail(slot)
+        if let replacingURL, FileManager.default.fileExists(atPath: replacingURL.path) {
+            await beginLoad(replacingURL)
+        }
+    }
+
+    private func restore(_ placed: PlacedPackage) -> Bool {
+        if let backupURL = placed.backupURL, FileManager.default.fileExists(atPath: backupURL.path) {
+            do {
+                if FileManager.default.fileExists(atPath: placed.destination.path) {
+                    try FileManager.default.removeItem(at: placed.destination)
+                }
+                try FileManager.default.moveItem(at: backupURL, to: placed.destination)
+                return true
+            } catch {
+                NSLog("CanopyDeck: 未能把用户插件目录放回去 %@", error.localizedDescription)
+                return false
+            }
+        }
+        do {
+            if FileManager.default.fileExists(atPath: placed.destination.path) {
+                try FileManager.default.removeItem(at: placed.destination)
+            }
+            return true
+        } catch {
+            NSLog("CanopyDeck: 未能把用户插件目录放回去 %@", error.localizedDescription)
+            return false
+        }
+    }
+
+    private func fail(_ slot: ProgressSlot) {
+        set(slot, .failedDirectoryUnchanged)
+    }
+
+    private func markUnrestored(_ slot: ProgressSlot) {
+        set(slot, .failed)
+    }
+
+    private func succeed(_ slot: ProgressSlot) {
+        set(slot, .idle)
+    }
+
+    private func set(_ slot: ProgressSlot, _ operation: Operation) {
+        switch slot {
+        case .sideload:
+            sideloadOperation = operation
+        case .indexRow(let id):
+            operations[id] = operation
             publishIndex()
         }
     }
 
-    private func succeed(operationID: String, isSideload: Bool) {
-        if isSideload {
-            sideloadOperation = .idle
-        } else {
-            operations[operationID] = .idle
-            publishIndex()
+    /// 这一行能不能进用户插件目录。索引按钮和接受走同一处。
+    private func directoryFit(for pluginID: String) -> DirectoryFit {
+        guard let existing = loaded.first(where: { $0.id == pluginID }) else { return .install }
+        guard existing.origin == .user else { return .blocked }
+        if let bundleURL = existing.bundleURL, !isInsideUserDirectory(bundleURL) {
+            return .blocked
         }
+        return .replace(existing.bundleURL)
     }
 
     private func action(for record: PluginIndex.Record) -> RowAction {
         if operations[record.id] == .inProgress, let pinned = pinnedActions[record.id] {
             return pinned
         }
-        let https = PluginURLPolicy.isHTTPS(record.url)
-        let apiMatches = record.apiVersion == CanopyPluginXPCConstants.currentAPIVersion
-        guard https, apiMatches else { return .none }
-        guard let match = loaded.first(where: { $0.id == record.id }) else { return .install }
-        if match.origin == .user { return .replace }
-        return .none
+        guard PluginURLPolicy.isHTTPS(record.url),
+              record.apiVersion == CanopyPluginXPCConstants.currentAPIVersion else {
+            return .none
+        }
+        switch directoryFit(for: record.id) {
+        case .install:
+            return .install
+        case .replace:
+            return .replace
+        case .blocked:
+            return .none
+        }
     }
 
     private func makeRows() -> [IndexRow] {
