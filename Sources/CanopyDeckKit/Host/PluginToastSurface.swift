@@ -1,5 +1,4 @@
 import SwiftUI
-import CanopyPluginSPI
 
 /// 一行轻提示的内容。只供当前被切到轻提示面板的那块屏读取。
 struct PluginToastModel: Equatable {
@@ -10,17 +9,15 @@ struct PluginToastModel: Equatable {
 }
 
 extension IslandSurfaceID {
-    /// 轻提示通道。标识由该面板自己声明，呈现层不认识它。
+    /// 轻提示通道。标识由该面板自己声明。
     public static let pluginToast = IslandSurfaceID("com.canopydeck.surface.plugin-toast")
 }
 
-/// 命令轻提示的插槽填充者。画幅固定，不跟着实况插件的展开尺寸走。
+/// 命令轻提示的插槽填充者。画幅固定。
 public final class PluginToastSurface: IslandSurface {
-    private let pluginRegistry: PluginRegistry
+    static var current: PluginToastModel?
 
-    public init(pluginRegistry: PluginRegistry? = nil) {
-        self.pluginRegistry = pluginRegistry ?? .shared
-    }
+    public init() {}
 
     public var displayName: String { "提示" }
 
@@ -32,7 +29,7 @@ public final class PluginToastSurface: IslandSurface {
     }
 
     public func expandedLeadingView(context: IslandSurfaceContext) -> AnyView? {
-        guard let toast = pluginRegistry.toastModel else { return nil }
+        guard let toast = Self.current else { return nil }
         return AnyView(
             HStack(spacing: FluidTheme.Chrome.PLUGIN_ICON_NAME_SPACING) {
                 Image(systemName: toast.iconSystemName)
@@ -48,7 +45,7 @@ public final class PluginToastSurface: IslandSurface {
     }
 
     public func expandedMainView(context: IslandSurfaceContext) -> AnyView {
-        guard let toast = pluginRegistry.toastModel else {
+        guard let toast = Self.current else {
             return AnyView(EmptyView())
         }
         return AnyView(

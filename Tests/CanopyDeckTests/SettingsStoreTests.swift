@@ -1,6 +1,5 @@
 import Foundation
 import Testing
-import CanopyPluginSPI
 @testable import CanopyDeckKit
 
 @Suite("SettingsStore 偏好仓储测试")

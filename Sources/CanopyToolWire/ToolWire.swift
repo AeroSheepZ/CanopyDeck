@@ -1,0 +1,244 @@
+import Foundation
+
+/// 宿主与工具进程之间的一帧。工具不认识任何外壳。
+public enum ToolEnvelope: Codable, Sendable, Equatable {
+    case hello(ToolManifest)
+    case status(ToolStatusLine)
+    case panelItems(panelID: String, items: [ToolListItem])
+    case result(requestID: String, message: String, items: [ToolListItem])
+    case log(String)
+    case perform(requestID: String, commandID: String, paths: [String])
+    case dropFiles(requestID: String, dropID: String, paths: [String])
+    case preferences([String: ToolPref])
+    case shutdown
+}
+
+public struct ToolManifest: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String
+    public var commands: [ToolCommandSpec]
+    public var drops: [ToolDropSpec]
+    public var panels: [ToolPanelSpec]
+    public var preferences: [ToolPreferenceField]
+
+    public init(
+        id: String,
+        name: String,
+        commands: [ToolCommandSpec] = [],
+        drops: [ToolDropSpec] = [],
+        panels: [ToolPanelSpec] = [],
+        preferences: [ToolPreferenceField] = []
+    ) {
+        self.id = id
+        self.name = name
+        self.commands = commands
+        self.drops = drops
+        self.panels = panels
+        self.preferences = preferences
+    }
+}
+
+public struct ToolCommandSpec: Codable, Sendable, Equatable {
+    public var id: String
+    public var title: String
+    public var systemImage: String
+    public var shortcut: String?
+    public var needsFinderTargets: Bool
+
+    public init(
+        id: String,
+        title: String,
+        systemImage: String,
+        shortcut: String? = nil,
+        needsFinderTargets: Bool = false
+    ) {
+        self.id = id
+        self.title = title
+        self.systemImage = systemImage
+        self.shortcut = shortcut
+        self.needsFinderTargets = needsFinderTargets
+    }
+}
+
+public struct ToolDropSpec: Codable, Sendable, Equatable {
+    public var id: String
+    public var title: String
+
+    public init(id: String, title: String) {
+        self.id = id
+        self.title = title
+    }
+}
+
+public struct ToolPanelSpec: Codable, Sendable, Equatable {
+    public var id: String
+    public var title: String
+    public var systemImage: String
+    public var pageURL: String?
+
+    public init(id: String, title: String, systemImage: String, pageURL: String? = nil) {
+        self.id = id
+        self.title = title
+        self.systemImage = systemImage
+        self.pageURL = pageURL
+    }
+}
+
+public struct ToolReading: Codable, Sendable, Equatable {
+    public var label: String
+    public var value: String
+
+    public init(label: String, value: String) {
+        self.label = label
+        self.value = value
+    }
+}
+
+public struct ToolStatusLine: Codable, Sendable, Equatable {
+    public var id: String
+    /// 展开后和菜单列表里的标题。不把指标写进这里。
+    public var text: String
+    /// 紧凑态耳翼和菜单栏图标旁边的短指标。
+    public var indicator: String
+    public var systemImage: String
+    public var isWarning: Bool
+    public var readings: [ToolReading]
+    public var samples: [Double]
+
+    public init(
+        id: String,
+        text: String,
+        systemImage: String,
+        isWarning: Bool = false,
+        readings: [ToolReading] = [],
+        samples: [Double] = [],
+        indicator: String = ""
+    ) {
+        self.id = id
+        self.text = text
+        self.indicator = indicator
+        self.systemImage = systemImage
+        self.isWarning = isWarning
+        self.readings = readings
+        self.samples = samples
+    }
+}
+
+public struct ToolListItem: Codable, Sendable, Equatable {
+    public var id: String
+    public var title: String
+    public var subtitle: String
+    public var imagePath: String?
+
+    public init(id: String, title: String, subtitle: String = "", imagePath: String? = nil) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.imagePath = imagePath
+    }
+}
+
+/// 工具声明的一项偏好。宿主按这个表画设置，值另走 preferences 帧。
+public struct ToolPreferenceOption: Codable, Sendable, Equatable {
+    public var value: String
+    public var label: String
+
+    public init(value: String, label: String) {
+        self.value = value
+        self.label = label
+    }
+}
+
+public enum ToolPreferenceField: Codable, Sendable, Equatable {
+    case toggle(id: String, label: String, defaultValue: Bool)
+    case stepper(id: String, label: String, min: Double, max: Double, step: Double, defaultValue: Double)
+    case text(id: String, label: String, placeholder: String, defaultValue: String)
+    case secure(id: String, label: String, placeholder: String)
+    case picker(id: String, label: String, options: [ToolPreferenceOption], defaultValue: String)
+}
+
+public enum ToolPref: Codable, Sendable, Equatable {
+    case bool(Bool)
+    case number(Double)
+    case text(String)
+    case selection(String)
+}
+
+public enum ToolWireError: Error {
+    case truncated
+    case tooLarge
+}
+
+/// 长度前缀加 JSON。同一条管道上的写入要串行。
+public enum ToolFraming {
+    public static let maxFrameBytes = 8_000_000
+
+    public static func write(_ message: ToolEnvelope, to handle: FileHandle, lock: NSLock) throws {
+        let payload = try JSONEncoder().encode(message)
+        guard payload.count <= maxFrameBytes else { throw ToolWireError.tooLarge }
+        var length = UInt32(payload.count).bigEndian
+        var packet = Data(bytes: &length, count: MemoryLayout<UInt32>.size)
+        packet.append(payload)
+        lock.lock()
+        defer { lock.unlock() }
+        try handle.write(contentsOf: packet)
+    }
+
+    public static func read(from handle: FileHandle) throws -> ToolEnvelope? {
+        let header = try handle.read(upToCount: MemoryLayout<UInt32>.size) ?? Data()
+        if header.isEmpty { return nil }
+        guard header.count == MemoryLayout<UInt32>.size else { throw ToolWireError.truncated }
+        let length = header.withUnsafeBytes { raw in
+            raw.load(as: UInt32.self).bigEndian
+        }
+        guard length > 0, Int(length) <= maxFrameBytes else { throw ToolWireError.tooLarge }
+        var body = Data()
+        while body.count < Int(length) {
+            let chunk = try handle.read(upToCount: Int(length) - body.count) ?? Data()
+            if chunk.isEmpty { throw ToolWireError.truncated }
+            body.append(chunk)
+        }
+        return try JSONDecoder().decode(ToolEnvelope.self, from: body)
+    }
+}
+
+/// 工具进程共用的读写端。标准输出只写帧，日志走标准错误。
+public final class ToolPeer: @unchecked Sendable {
+    private let input: FileHandle
+    private let output: FileHandle
+    private let writeLock = NSLock()
+
+    public init(input: FileHandle, output: FileHandle) {
+        self.input = input
+        self.output = output
+    }
+
+    public static func stdio() -> ToolPeer {
+        ToolPeer(input: .standardInput, output: .standardOutput)
+    }
+
+    public func send(_ message: ToolEnvelope) {
+        try? ToolFraming.write(message, to: output, lock: writeLock)
+    }
+
+    public func next() -> ToolEnvelope? {
+        try? ToolFraming.read(from: input)
+    }
+}
+
+/// 应用支持目录。宿主和本地 MCP 桥用同一路径。
+public enum CanopySupportPaths {
+    public static func root() -> URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
+        return base.appendingPathComponent("CanopyDeck", isDirectory: true)
+    }
+
+    public static func pluginsDirectory() -> URL {
+        root().appendingPathComponent("Plugins", isDirectory: true)
+    }
+
+    public static func socketFile() -> URL {
+        root().appendingPathComponent("mcp.sock")
+    }
+}

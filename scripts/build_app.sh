@@ -7,8 +7,8 @@ cd "${PROJECT_DIR}"
 
 APP_NAME="CanopyDeck"
 # 营销版本与构建号。何时修改见 AGENTS.md 4.3。
-APP_VERSION="0.9.0"
-APP_BUILD_VERSION="11"
+APP_VERSION="0.10.0"
+APP_BUILD_VERSION="12"
 
 # 版本一致性闸门
 # 若当前 HEAD 恰好打有标签，其版本号必须与 APP_VERSION 一致，杜绝「git 标签版本 != .app
@@ -124,18 +124,9 @@ ${SOURCE_REVISION_PLIST}
 </plist>
 EOF
 
-echo "==> 3.1 打包仓库内插件到 Resources/Plugins..."
-PLUGIN_DEST="${RESOURCES_DIR}/Plugins"
-mkdir -p "${PLUGIN_DEST}"
-for plugin_dir in "${PROJECT_DIR}/Plugins/"*/; do
-    if [[ ! -f "${plugin_dir}/Package.swift" ]]; then
-        continue
-    fi
-    plugin_name="$(basename "${plugin_dir}")"
-    bash "${PROJECT_DIR}/scripts/build_plugin.sh" \
-        --path "${plugin_dir}" \
-        --name "${plugin_name}" \
-        --output "${PLUGIN_DEST}"
+echo "==> 3.1 拷贝工具进程到 MacOS 目录，与主程序并排。"
+for tool in CanopySysPulse CanopyOpenInTerminal CanopyClipboard CanopyAirDrop CanopyMCP; do
+    cp "${BIN_DIR}/${tool}" "${MACOS_DIR}/${tool}"
 done
 
 echo "==> 4. 检测并执行代码签名..."

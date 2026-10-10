@@ -1,0 +1,293 @@
+import CanopyToolWire
+import Foundation
+
+/// 拉起一个工具进程，把它的登记转成内核里的状态、命令、面板和拖放。
+@MainActor
+public final class ExternalToolPlugin: CanopyPlugin {
+    public let id: String
+    public let displayName: String
+    public let serviceDependencies: [String]
+    private let executableName: String
+    private var session: ToolSession?
+    private var kernel: Kernel?
+
+    public init(id: String, displayName: String, executableName: String, serviceDependencies: [String] = []) {
+        self.id = id
+        self.displayName = displayName
+        self.executableName = executableName
+        self.serviceDependencies = serviceDependencies
+    }
+
+    public func activate(_ kernel: Kernel) {
+        self.kernel = kernel
+        guard let url = ToolExecutableLocator.url(named: executableName) else {
+            kernel.log("找不到工具进程 \(executableName)")
+            return
+        }
+        let session = ToolSession(executable: url)
+        self.session = session
+        session.start { [weak self] event in
+            Task { @MainActor in
+                self?.receive(event)
+            }
+        }
+    }
+
+    public func deactivate() {
+        session?.stop()
+        session = nil
+        kernel?.clearOwner(id)
+        kernel = nil
+    }
+
+    public func pushPreferences() {
+        guard kernel != nil else { return }
+        let stored = SettingsStore.shared.pluginPreferences(for: id)
+        var values: [String: ToolPref] = [:]
+        for (key, value) in stored {
+            switch value {
+            case .bool(let flag):
+                values[key] = .bool(flag)
+            case .number(let number):
+                values[key] = .number(number)
+            case .text(let text), .secure(let text):
+                values[key] = .text(text)
+            case .selection(let selection):
+                values[key] = .selection(selection)
+            }
+        }
+        session?.send(.preferences(values))
+    }
+
+    private func receive(_ event: ToolSessionEvent) {
+        guard let kernel else { return }
+        switch event {
+        case .hello(let manifest):
+            guard manifest.id == id else {
+                kernel.log("\(executableName) 的标识是 \(manifest.id)，与登记不符")
+                deactivate()
+                return
+            }
+            kernel.replaceCommands(owner: id, with: manifest.commands.map { spec in
+                CommandContribution(
+                    id: spec.id,
+                    ownerID: id,
+                    title: spec.title,
+                    systemImage: spec.systemImage,
+                    shortcut: spec.shortcut,
+                    needsFinderTargets: spec.needsFinderTargets
+                ) { [weak self] context in
+                    guard let self, let kernel = self.kernel else { return "工具无响应" }
+                    let response = await self.session?.perform(commandID: spec.id, paths: context.paths)
+                    let items = response?.items ?? []
+                    if !items.isEmpty {
+                        kernel.storeItems(items.map(Self.item), for: spec.id)
+                    }
+                    return response?.message ?? "工具无响应"
+                }
+            })
+            kernel.replaceDrops(owner: id, with: manifest.drops.map { spec in
+                DropContribution(id: spec.id, ownerID: id, title: spec.title) { [weak self] urls in
+                    let response = await self?.session?.drop(dropID: spec.id, paths: urls.map(\.path))
+                    return response?.message ?? "工具无响应"
+                }
+            })
+            kernel.replacePanels(owner: id, with: manifest.panels.map { spec in
+                PanelContribution(
+                    id: spec.id,
+                    ownerID: id,
+                    title: spec.title,
+                    systemImage: spec.systemImage,
+                    pageURL: spec.pageURL
+                )
+            })
+            kernel.replacePreferenceFields(
+                owner: id,
+                title: displayName,
+                fields: manifest.preferences.map(Self.preferenceField)
+            )
+            pushPreferences()
+        case .status(let line):
+            kernel.replaceStatuses(owner: id, with: [
+                StatusContribution(
+                    id: line.id,
+                    ownerID: id,
+                    text: line.text,
+                    systemImage: line.systemImage,
+                    isWarning: line.isWarning,
+                    readings: line.readings.map { ($0.label, $0.value) },
+                    samples: line.samples,
+                    indicator: line.indicator
+                )
+            ])
+        case .panelItems(let panelID, let items):
+            kernel.storeItems(items.map(Self.item), for: panelID)
+        case .log(let line):
+            kernel.log(line)
+        case .exited:
+            kernel.log("\(displayName) 已退出")
+            kernel.clearOwner(id)
+            session = nil
+        }
+    }
+
+    private static func preferenceField(_ field: ToolPreferenceField) -> PluginPreferenceField {
+        switch field {
+        case .toggle(let id, let label, let defaultValue):
+            return .toggle(id: id, label: label, defaultValue: defaultValue)
+        case .stepper(let id, let label, let min, let max, let step, let defaultValue):
+            return .stepper(id: id, label: label, min: min, max: max, step: step, defaultValue: defaultValue)
+        case .text(let id, let label, let placeholder, let defaultValue):
+            return .text(id: id, label: label, placeholder: placeholder, defaultValue: defaultValue)
+        case .secure(let id, let label, let placeholder):
+            return .secure(id: id, label: label, placeholder: placeholder)
+        case .picker(let id, let label, let options, let defaultValue):
+            return .picker(
+                id: id,
+                label: label,
+                options: options.map { PluginPreferenceOption(value: $0.value, label: $0.label) },
+                defaultValue: defaultValue
+            )
+        }
+    }
+
+    private static func item(_ raw: ToolListItem) -> ResultItem {
+        ResultItem(id: raw.id, title: raw.title, subtitle: raw.subtitle, imagePath: raw.imagePath)
+    }
+}
+
+enum ToolSessionEvent {
+    case hello(ToolManifest)
+    case status(ToolStatusLine)
+    case panelItems(panelID: String, items: [ToolListItem])
+    case log(String)
+    case exited
+}
+
+/// 阻塞读写放在后台，完成回调回到调用方指定的队列。
+final class ToolSession: @unchecked Sendable {
+    private let executable: URL
+    private let process = Process()
+    private let inputPipe = Pipe()
+    private let outputPipe = Pipe()
+    private let writeLock = NSLock()
+    private let waiterLock = NSLock()
+    private var waiters: [String: (ToolCallResult) -> Void] = [:]
+    private var started = false
+
+    init(executable: URL) {
+        self.executable = executable
+    }
+
+    func start(onEvent: @escaping @Sendable (ToolSessionEvent) -> Void) {
+        guard !started else { return }
+        started = true
+        process.executableURL = executable
+        process.standardInput = inputPipe
+        process.standardOutput = outputPipe
+        process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { [weak self] _ in
+            self?.failWaiters()
+            onEvent(.exited)
+        }
+        do {
+            try process.run()
+        } catch {
+            onEvent(.exited)
+            return
+        }
+        let handle = outputPipe.fileHandleForReading
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            while let envelope = try? ToolFraming.read(from: handle) {
+                switch envelope {
+                case .hello(let manifest):
+                    onEvent(.hello(manifest))
+                case .status(let line):
+                    onEvent(.status(line))
+                case .panelItems(let panelID, let items):
+                    onEvent(.panelItems(panelID: panelID, items: items))
+                case .log(let line):
+                    onEvent(.log(line))
+                case .result(let requestID, let message, let items):
+                    self?.finish(requestID: requestID, result: ToolCallResult(message: message, items: items))
+                case .perform, .dropFiles, .preferences, .shutdown:
+                    break
+                }
+            }
+            self?.failWaiters()
+            onEvent(.exited)
+        }
+    }
+
+    func send(_ message: ToolEnvelope) {
+        try? ToolFraming.write(message, to: inputPipe.fileHandleForWriting, lock: writeLock)
+    }
+
+    func perform(commandID: String, paths: [String]) async -> ToolCallResult {
+        await request { id in .perform(requestID: id, commandID: commandID, paths: paths) }
+    }
+
+    func drop(dropID: String, paths: [String]) async -> ToolCallResult {
+        await request { id in .dropFiles(requestID: id, dropID: dropID, paths: paths) }
+    }
+
+    func stop() {
+        send(.shutdown)
+        process.terminate()
+    }
+
+    private static let RESPONSE_TIMEOUT_NANOSECONDS: UInt64 = 8_000_000_000
+
+    private func request(_ make: (String) -> ToolEnvelope) async -> ToolCallResult {
+        let requestID = UUID().uuidString
+        return await withCheckedContinuation { continuation in
+            waiterLock.lock()
+            waiters[requestID] = { result in
+                continuation.resume(returning: result)
+            }
+            waiterLock.unlock()
+            send(make(requestID))
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: Self.RESPONSE_TIMEOUT_NANOSECONDS)
+                self?.finish(requestID: requestID, result: ToolCallResult(message: "工具无响应", items: []))
+            }
+        }
+    }
+
+    private func finish(requestID: String, result: ToolCallResult) {
+        waiterLock.lock()
+        let waiter = waiters.removeValue(forKey: requestID)
+        waiterLock.unlock()
+        waiter?(result)
+    }
+
+    private func failWaiters() {
+        waiterLock.lock()
+        let pending = waiters
+        waiters.removeAll()
+        waiterLock.unlock()
+        for waiter in pending.values {
+            waiter(ToolCallResult(message: "工具已退出", items: []))
+        }
+    }
+}
+
+struct ToolCallResult: Sendable {
+    var message: String
+    var items: [ToolListItem]
+}
+
+enum ToolExecutableLocator {
+    static func url(named name: String) -> URL? {
+        let fileManager = FileManager.default
+        var candidates: [URL] = []
+        if let executable = Bundle.main.executableURL {
+            candidates.append(executable.deletingLastPathComponent().appendingPathComponent(name))
+        }
+        candidates.append(URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent(name))
+        if let resource = Bundle.main.resourceURL {
+            candidates.append(resource.appendingPathComponent("Tools/\(name)"))
+        }
+        return candidates.first { fileManager.isExecutableFile(atPath: $0.path) }
+    }
+}

@@ -17,6 +17,7 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
     init(rootView: Content, displayID: CGDirectDisplayID) {
         self.displayID = displayID
         super.init(rootView: rootView)
+        registerForDraggedTypes([.fileURL])
         registerBoundsInvalidation()
     }
     
@@ -51,6 +52,26 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
         }
         
         return super.hitTest(point)
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        currentIslandBounds.contains(convert(sender.draggingLocation, from: nil)) ? .copy : []
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let point = convert(sender.draggingLocation, from: nil)
+        guard currentIslandBounds.contains(point) else { return false }
+        guard let urls = sender.draggingPasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL], !urls.isEmpty else {
+            return false
+        }
+        Task { @MainActor in
+            guard let id = Kernel.shared.preferredDropID() else { return }
+            await Kernel.shared.performDrop(id, urls: urls)
+        }
+        return true
     }
     
     /// 计算当前在本地视图坐标系内的有效灵动岛胶囊区域（布局由 IslandLayoutEngine 统一驱动）

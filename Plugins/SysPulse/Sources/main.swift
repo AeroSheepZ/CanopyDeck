@@ -1,14 +1,10 @@
 import Foundation
-import CanopyPluginSPI
 
-/// SysPulse 入口。标准输入输出承载 SPI 帧。
-/// 匿名 listener 的 endpoint 无法用公开归档交给宿主，所以这条通道仍是帧协议。
+/// 工具进程在 Sources/Tools/SysPulse，由根 Package 构建为 CanopySysPulse。
 @main
-struct SysPulseApp {
+struct RetiredSysPulse {
     static func main() {
-        let service = SysPulseService()
-        let transport = PluginPipeServiceTransport(service: service)
-        service.setHost(transport.hostClient)
-        transport.run()
+        fputs("请运行 CanopySysPulse。\n", stderr)
+        exit(1)
     }
 }

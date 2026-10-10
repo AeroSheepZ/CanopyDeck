@@ -1,25 +1,10 @@
 import Foundation
 import SwiftUI
 import Testing
-import CanopyPluginSPI
 @testable import CanopyDeckKit
 
 @Suite("IslandSurfaceResolver 插槽填充者解析测试")
 struct IslandSurfaceResolverTests {
-    
-    final class MockXPCService: CanopyPluginService, @unchecked Sendable {
-        let descriptorResult: PluginDescriptor
-        init(descriptor: PluginDescriptor) {
-            self.descriptorResult = descriptor
-        }
-        func descriptor(apiVersion: Int) async throws -> PluginDescriptor { descriptorResult }
-        func execute(commandID: PluginCommandID, parameters: [String: String]) async throws -> PluginCommandResult { PluginCommandResult() }
-        func perform(action: PluginAction) async throws -> PluginCommandResult { PluginCommandResult() }
-        func onExpand(displayID: UInt32) {}
-        func onCollapse(displayID: UInt32) {}
-        func shutdownRequest() {}
-        func applyPreferences(values: PluginPreferenceValues) {}
-    }
     
     /// 可控 Mock 面板：只声明契约必需项，用于验证解析与切换入口聚合
     @MainActor
@@ -52,12 +37,7 @@ struct IslandSurfaceResolverTests {
     /// 构造注入隔离偏好仓储的解析中心：避免读到全局 UserDefaults 中的真实偏好
     @MainActor
     private func makeResolver() -> IslandSurfaceResolver {
-        let suiteName = "test.canopydeck.surface.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
-        let store = SettingsStore(userDefaults: defaults)
-        let registry = PluginRegistry(settingsStore: store)
-        return IslandSurfaceResolver(pluginLive: PluginLiveSurface(pluginRegistry: registry))
+        IslandSurfaceResolver(pluginLive: PluginLiveSurface(kernel: Kernel()))
     }
     
     @Test("插件实况通道内建可解析，无需任何登记")
@@ -156,43 +136,12 @@ struct IslandSurfaceResolverTests {
         #expect(resolver.surface(for: cmdB1) != nil)
     }
     
-    @Test("PluginLiveSurface 展开默认是启动器，打开插件后才采用该插件画幅")
+    @Test("没有状态时耳翼为空，展开画幅仍是信号架尺寸")
     @MainActor
-    func testPluginLiveSurfaceAdaptsXPCSizeAndIndicator() async throws {
-        let registry = PluginRegistry(settingsStore: SettingsStore(userDefaults: UserDefaults(suiteName: "test.size.\(UUID().uuidString)")!))
-        let surface = PluginLiveSurface(pluginRegistry: registry)
-        
+    func testStatusShelfWithoutStatuses() {
+        let surface = PluginLiveSurface(kernel: Kernel())
         #expect(surface.preferredExpandedSize.width == FluidTheme.Dimension.LAUNCHER_EXPANDED_WIDTH)
-        #expect(surface.preferredExpandedSize.height == FluidTheme.Dimension.LAUNCHER_EXPANDED_HEIGHT)
         #expect(surface.compactLeadingView() == nil)
-        
-        let desc = PluginDescriptor(
-            manifest: PluginManifest(id: "xpc.ui", name: "UI Plugin", priority: .contextualMedia),
-            preferredExpandedSize: PluginSize(width: 480, height: 260),
-            apiVersion: CanopyPluginXPCConstants.currentAPIVersion
-        )
-        let service = MockXPCService(descriptor: desc)
-        let instance = PluginProcessInstance(id: "xpc.ui", manifest: desc.manifest, service: service, debounceInterval: 0)
-        instance.applyEngaged(true)
-        instance.applySnapshot(PluginSnapshot(
-            indicatorContent: PluginIndicatorContent(text: "50%", iconSystemName: "battery.50"),
-            mainContent: .text("XPC Main View", style: PluginTextStyle())
-        ))
-        
-        registry.register(instance)
-        _ = try? await instance.handshake()
-        
-        #expect(surface.preferredExpandedSize.width == FluidTheme.Dimension.LAUNCHER_EXPANDED_WIDTH)
-        #expect(surface.compactLeadingView() != nil)
         #expect(surface.compactTrailingView() == nil)
-        
-        registry.openPlugin("xpc.ui")
-        #expect(surface.preferredExpandedSize.width == 480)
-        #expect(surface.preferredExpandedSize.height == 260)
-        #expect(surface.compactLeadingView() != nil)
-        
-        let context = IslandSurfaceContext(displayID: 0, showSurface: { _ in })
-        #expect(surface.expandedLeadingView(context: context) != nil)
-        #expect(surface.expandedTrailingView(context: context) != nil)
     }
 }

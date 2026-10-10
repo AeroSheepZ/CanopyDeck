@@ -16,24 +16,54 @@ let package = Package(
             targets: ["CanopyDeckKit"]
         ),
         .library(
-            name: "CanopyPluginSPI",
-            targets: ["CanopyPluginSPI"]
-        )
+            name: "CanopyToolWire",
+            targets: ["CanopyToolWire"]
+        ),
+        .executable(name: "CanopySysPulse", targets: ["CanopySysPulse"]),
+        .executable(name: "CanopyOpenInTerminal", targets: ["CanopyOpenInTerminal"]),
+        .executable(name: "CanopyClipboard", targets: ["CanopyClipboard"]),
+        .executable(name: "CanopyAirDrop", targets: ["CanopyAirDrop"]),
+        .executable(name: "CanopyMCP", targets: ["CanopyMCP"])
     ],
     dependencies: [],
     targets: [
         .target(
-            name: "CanopyPluginSPI",
-            dependencies: [],
-            path: "Sources/CanopyPluginSPI"
+            name: "CanopyToolWire",
+            path: "Sources/CanopyToolWire"
+        ),
+        .executableTarget(
+            name: "CanopySysPulse",
+            dependencies: ["CanopyToolWire"],
+            path: "Sources/Tools/SysPulse"
+        ),
+        .executableTarget(
+            name: "CanopyOpenInTerminal",
+            dependencies: ["CanopyToolWire"],
+            path: "Sources/Tools/OpenInTerminal"
+        ),
+        .executableTarget(
+            name: "CanopyClipboard",
+            dependencies: ["CanopyToolWire"],
+            path: "Sources/Tools/Clipboard"
+        ),
+        .executableTarget(
+            name: "CanopyAirDrop",
+            dependencies: ["CanopyToolWire"],
+            path: "Sources/Tools/AirDrop"
+        ),
+        .executableTarget(
+            name: "CanopyMCP",
+            dependencies: ["CanopyToolWire"],
+            path: "Sources/Tools/MCP"
         ),
         .target(
             name: "CanopyDeckKit",
-            dependencies: ["CanopyPluginSPI"],
+            dependencies: ["CanopyToolWire"],
             path: "Sources/CanopyDeckKit",
             resources: [.process("Resources")],
             linkerSettings: [
-                .linkedFramework("Carbon")
+                .linkedFramework("Carbon"),
+                .linkedFramework("WebKit")
             ]
         ),
         .executableTarget(
@@ -44,7 +74,7 @@ let package = Package(
         ),
         .testTarget(
             name: "CanopyDeckTests",
-            dependencies: ["CanopyDeckKit", "CanopyPluginSPI"],
+            dependencies: ["CanopyDeckKit", "CanopyToolWire"],
             path: "Tests/CanopyDeckTests"
         )
     ],

@@ -17,19 +17,16 @@ public final class IslandWindowCoordinator {
     
     private let screenManager: ScreenManager
     private let interactionMonitor: InteractionMonitor
-    private let pluginRegistry: PluginRegistry
     
     private var cancellables = Set<AnyCancellable>()
     
     /// 依赖注入构造器（nil 时取全局单例，测试可注入替身；默认实参表达式非隔离域，故在隔离体内解析）
     init(
         screenManager: ScreenManager? = nil,
-        interactionMonitor: InteractionMonitor? = nil,
-        pluginRegistry: PluginRegistry? = nil
+        interactionMonitor: InteractionMonitor? = nil
     ) {
         self.screenManager = screenManager ?? .shared
         self.interactionMonitor = interactionMonitor ?? .shared
-        self.pluginRegistry = pluginRegistry ?? .shared
         
         NotificationCenter.default.publisher(for: .canopyGeometryChanged)
             .receive(on: RunLoop.main)
@@ -102,6 +99,30 @@ public final class IslandWindowCoordinator {
         reconcilePanels()
         interactionMonitor.start()
     }
+
+    /// 刘海外壳停用：先停监听并摘掉登记，等菜单跟踪结束后再关窗口。
+    ///
+    /// 关刘海发生在状态项菜单的点击里。当场 `close()` 会在这次事件的自动释放池里
+    /// 释放仍被系统使用的窗口，池子结束时进程退出。
+    public func stop() {
+        interactionMonitor.stop()
+        resignKeyboard()
+        let panels = Array(panelsByDisplay.values)
+        panelsByDisplay.removeAll()
+        machinesByDisplay.removeAll()
+        let shutdown = PanelShutdown(panels)
+        CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue) {
+            MainActor.assumeIsolated {
+                shutdown.close()
+            }
+        }
+        CFRunLoopWakeUp(CFRunLoopGetMain())
+    }
+
+    /// 在光标所在屏上展开一行轻提示。
+    public func showToast() {
+        showSurface(.pluginToast)
+    }
     
     /// 对账已连接显示器的面板生命周期
     public func reconcilePanels() {
@@ -115,10 +136,7 @@ public final class IslandWindowCoordinator {
                 // 引用计数（PluginRegistry.expandedScreenCount）永久泄漏，1→0 永不可达，
                 // 插件 onCollapse 永不派发（违反 2.8 能耗闭环），且后续展开 0→1 也不再触发 onExpand。
                 // 面板销毁不会推动 SwiftUI onChange，故此处是这条路径的唯一补报点。
-                if let machine = machinesByDisplay.removeValue(forKey: displayID),
-                   machine.currentState.isExpanded {
-                    pluginRegistry.noteIslandExpansionDidChange(isExpanded: false, displayID: displayID)
-                }
+                machinesByDisplay.removeValue(forKey: displayID)
                 if let panel = panelsByDisplay.removeValue(forKey: displayID) {
                     panel.orderOut(nil)
                     panel.close()
@@ -175,5 +193,23 @@ public final class IslandWindowCoordinator {
     /// 视口 Frame 是布局事实，唯一出处为 IslandLayoutEngine（渲染、Hit-Test 与悬停感知共同消费）
     private func calculateViewportFrame(for geometry: NotchGeometry) -> NSRect {
         return IslandLayoutEngine.viewportFrame(for: geometry)
+    }
+}
+
+/// 把要关闭的岛面板带出菜单跟踪的事件。close 必须发生在默认 RunLoop 模式。
+private final class PanelShutdown: @unchecked Sendable {
+    private let panels: [IslandPanel]
+
+    init(_ panels: [IslandPanel]) {
+        self.panels = panels
+    }
+
+    @MainActor
+    func close() {
+        for panel in panels {
+            panel.orderOut(nil)
+            panel.contentView = nil
+            panel.close()
+        }
     }
 }

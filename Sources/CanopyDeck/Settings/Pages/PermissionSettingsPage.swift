@@ -2,7 +2,7 @@ import SwiftUI
 import CanopyDeckKit
 
 /// 恢复默认设置的两段式确认窗口时长（秒），超时未确认自动解除待确认状态
-private let RESET_CONFIRMATION_WINDOW_SECONDS: TimeInterval = 5.0
+let RESET_CONFIRMATION_WINDOW_SECONDS: TimeInterval = 5.0
 
 /// 系统设置页：权限状态、通用选项与关于信息
 @MainActor
@@ -49,6 +49,12 @@ struct PermissionSettingsPage: View {
                 label: "登录时自动启动",
                 isOn: launchAtLoginBinding
             )
+            SettingsRowDivider()
+            SettingsToggleRow(
+                label: "隐藏 Dock 图标",
+                hint: "关闭后图标常驻 Dock。打开后只在设置窗口显示期间出现。",
+                isOn: hideDockIconBinding
+            )
         }
     }
     
@@ -93,6 +99,7 @@ struct PermissionSettingsPage: View {
         settingsStore.resetToDefaults()
         // 登录启动项属系统侧状态，偏好重置后必须同步回系统，避免界面与系统实际状态不一致
         LoginItemManager.applyCurrentSetting()
+        AppActivation.apply()
     }
     
     /// 登录启动开关：写入偏好后立即向系统注册/注销（设置与系统状态单一闭环）
@@ -102,6 +109,16 @@ struct PermissionSettingsPage: View {
             set: { newValue in
                 settingsStore.set(\.launchAtLogin, to: newValue)
                 LoginItemManager.applyCurrentSetting()
+            }
+        )
+    }
+
+    private var hideDockIconBinding: Binding<Bool> {
+        Binding(
+            get: { settingsStore.settings.hideDockIcon },
+            set: { newValue in
+                settingsStore.set(\.hideDockIcon, to: newValue)
+                AppActivation.apply()
             }
         )
     }

@@ -300,9 +300,6 @@ public final class InteractionMonitor {
     
     /// 键盘语义：Esc 收起展开态。命令热键由系统级注册吞掉，不走这条观察型监视。
     private func handleKeyDown(_ event: NSEvent) {
-        if PluginRegistry.shared.consumeShortcutCapture(event) {
-            return
-        }
         guard event.keyCode == Self.ESCAPE_KEY_CODE else { return }
         guard settingsStore.settings.enableEscapeToCollapse else { return }
         // Esc 属离散全局操作，锚定「光标当前所在屏」，与点击岛外收起同锚点；

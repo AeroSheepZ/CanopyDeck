@@ -3,19 +3,8 @@ import PackageDescription
 
 let package = Package(
     name: "SysPulse",
-    platforms: [
-        .macOS(.v14)
-    ],
-    dependencies: [
-        .package(path: "../..")
-    ],
+    platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(
-            name: "SysPulse",
-            dependencies: [
-                .product(name: "CanopyPluginSPI", package: "CanopyDeck")
-            ],
-            path: "Sources"
-        )
+        .executableTarget(name: "SysPulse", path: "Sources")
     ]
 )

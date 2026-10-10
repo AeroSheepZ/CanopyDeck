@@ -2,6 +2,10 @@
 
 本文件是 **CanopyDeck** 项目的全局架构与开发指引，面向所有参与本仓库特性开发、插件扩展、重构优化、故障排查与日常维护的 AI 编程智能体（Agents）及人类开发者。任何代码修改均须严格遵守本规范。
 
+**方向（用户已确认）**：产品是工具台。刘海是外壳插件，与菜单栏外壳、命令面板外壳平级，可以关掉。内核只装卸插件、维护登记表、转发事件、保存配置，不创建窗口。目标契约与迁移顺序的唯一出处是 `docs/PluginSystemDesign.md`。本文件只写不变量，不复述迁移步骤。
+
+**现行代码已按该方向落地。** 不要把内容树、启动器首页、优先级抢耳翼或进程内工具加回来。目录树描述的是现行代码。第 3 章只约束刘海外壳。
+
 ***
 
 ## 目录
@@ -21,11 +25,12 @@
 
 违反此规则即制造「**文档幻觉**」：同一事实存在多个可能被读到的地方，AI 编程智能体便会随机采纳其中一个，产出与代码不符的方案与代码。
 
-| #  | 事实类型                  | 唯一权威「家」          | 其余文档的义务              |
-| :- | :-------------------- | :--------------- | :------------------- |
-| 1  | 架构不变量、模块分层与职责、编码与协作纪律 | 本文件（`AGENTS.md`） | 唯一权威，其他文档不得重述        |
-| 2  | 面向用户的安装与特性说明          | `README.md`      | 不得陈述架构不变量，不得内联数值     |
-| 3  | **一切数值常量与阈值**         | **代码中的具名常量声明**   | 文档**只准引用常量名，禁止内联数值** |
+| #  | 事实类型                  | 唯一权威「家」                         | 其余文档的义务              |
+| :- | :-------------------- | :------------------------------ | :------------------- |
+| 1  | 架构不变量、模块分层与职责、编码与协作纪律 | 本文件（`AGENTS.md`）                | 唯一权威，其他文档不得重述        |
+| 2  | 面向用户的安装与现行行为说明        | `README.md`                     | 不得陈述架构不变量，不得内联数值     |
+| 3  | **一切数值常量与阈值**         | **代码中的具名常量声明**                  | 文档**只准引用常量名，禁止内联数值** |
+| 4  | 目标插件契约、外壳协议、迁移顺序      | `docs/PluginSystemDesign.md`    | 不得复述步骤与契约字段          |
 
 **推论（须自觉遵守）**：
 
@@ -33,13 +38,15 @@
 
 - 若某事实无处安放、或与既有文档冲突，**先向用户澄清再落笔**，不要新增第二处出处。
 
-- 本文件与 `docs/PluginSystemDesign.md` 和代码不一致时，**改代码**。只有用户改了规则，才改文档去迁就代码。设计文档不得再写「文档优先于代码」。
+- 目标不变量以本文件为准。目标契约与迁移顺序以 `docs/PluginSystemDesign.md` 为准，本文件不复述。
+- 现行行为以代码为准。不要为了对齐旧文档去补启动器、内容树或进程内工具。
+- 用户已改规则：旧版「文档与代码不一致就改代码去迁就旧契约」作废。迁移按设计文档的顺序改代码。设计文档不得再写「文档优先于代码」，也不得把已替换掉的旧契约摘要留在正文里。
 
 ***
 
 ## 1. 系统架构全景与模块职责
 
-CanopyDeck 是一款专为 macOS 打造的原生模块化灵动岛宿主平台（The Extensible Dynamic Island for Mac）。整个工程分为主应用入口（`CanopyDeck`）、核心框架（`CanopyDeckKit`）与全量自动化测试套件（`CanopyDeckTests`）。
+CanopyDeck 是给自己用的 macOS 工具台。工具登记进内核；刘海、菜单栏、命令面板是可装卸的外壳。工程分为主应用入口（`CanopyDeck`）、核心框架（`CanopyDeckKit`）、工具帧（`CanopyToolWire`）与测试套件（`CanopyDeckTests`）。
 
 ### 1.1 技术栈基准表
 
@@ -51,25 +58,30 @@ CanopyDeck 是一款专为 macOS 打造的原生模块化灵动岛宿主平台�
 | **依赖管理**  | SPM 单 Package + 内部清晰目录分层                          | 零第三方重型依赖库（Zero External Dependencies），保持极速编译、高可维护性与最小供应链攻击面。                                                      |
 | **数据持久化** | 强类型 Codable JSON / UserDefaults (`SettingsStore`) | 统一收敛为单入口强类型仓储，严禁在视图层散落 `@AppStorage`；拒绝 SwiftData/Core Data 避免拉起 SQLite 引擎引发常驻内存膨胀。                               |
 | **网络请求**  | 原生 URLSession + async/await                       | 纯标准库实现轻量网络通讯，严禁引入 Alamofire 等冗余第三方网络包。                                                                            |
-| **扩展系统**  | 声明式 Codable 契约 + 独立子进程隔离（通道形态见 `docs/PluginSystemDesign.md` 3.2） | 插件逻辑运行于独立子进程（崩溃隔离、调用超时 Fail-Fast 降级），与宿主只传输可序列化数据；**UI 渲染恒在主进程主线程直读，120Hz 渲染树严禁跨进程触碰**。收起后的高频挂起与进程去留见 2.8。         |
+| **扩展系统**  | 内核登记表 + 外壳 / 服务 / 工具三类插件（契约与迁移见 `docs/PluginSystemDesign.md`） | 工具逻辑一律独立进程，崩溃不带走应用。应用进程只跑内核与外壳。120Hz 绘制留在刘海外壳插件内。内核源码不得出现刘海、耳翼、唤出区。 |
 | **权限管理**  | Accessibility、ScreenCapture、Finder 自动化三探针        | 统一由 `PermissionManager` 集中检测与引导。辅助功能与访达自动化为当前消费项；屏幕录制仍只是探针。未授权时显式降级并在日志暴露，杜绝隐性失效。插件不自行弹 TCC。 |
-| **测试与质量** | Swift Testing + XCTest                            | 基于 Apple 官方全新 Swift Testing 框架，全量覆盖几何测绘、状态机、持久化仓储、权限探针与插件 SPI。                                                    |
+| **测试与质量** | Swift Testing + XCTest                            | 基于 Apple 官方全新 Swift Testing 框架，全量覆盖几何测绘、状态机、持久化仓储、权限探针、工具帧与脚本解析。                                                    |
 
-### 1.2 核心模块分层
+### 1.2 现行目录
+
+内核目录不得新增刘海、耳翼、唤出区、岛面板类型。几何与视口留在刘海外壳使用的 `Core` 里。
 
 ```
 CanopyDeck/
 ├── Sources/CanopyDeck/               # 主应用入口
 │   ├── CanopyDeckApp.swift           # 应用生命周期代理、托盘常驻与权限启动引导
+│   ├── AppMainMenu.swift             # 顶部左侧菜单，以及设置窗口打开时的激活策略
 │   ├── AppVersion.swift              # 版本号读取（营销版本、构建号与非发布修订均来自打包脚本注入的 Info.plist）
 │   ├── LoginItemManager.swift        # 基于 SMAppService 的登录自启动管理
-│   └── Settings/                     # 灵动岛内嵌设置面板（双层结构：页面层负责组合，组件层承载视觉契约）
-│       ├── SettingsIslandSurface.swift # 面板的插槽填充适配器（与插件实况同构接入，宿主对它一无所知）
-│       ├── SettingsPanelView.swift   # 面板壳：导航分组与滚动内容区
-│       ├── SettingsTab.swift         # 导航分组枚举
+│   ├── Shells/                       # 菜单栏外壳、命令面板外壳
+│   └── Settings/                     # 岛内设置页，以及菜单栏外壳自己的设置窗口
+│       ├── SettingsIslandSurface.swift # 岛内面板的插槽填充适配器
+│       ├── SettingsPanelView.swift   # 岛内面板壳：导航分组与滚动内容区
+│       ├── SettingsWindowView.swift  # 菜单栏外壳的设置窗口：左侧栏与系统分组表单
+│       ├── SettingsTab.swift         # 岛内导航分组枚举
 │       ├── SettingsBindings.swift    # 偏好字段的泛型双向绑定工厂
-│       ├── Pages/                    # 页面层：偏好 / 插件 / 系统三页
-│       └── Components/               # 组件层：卡片容器、行容器、数值步进、权限状态行
+│       ├── Pages/                    # 岛内页面层：偏好 / 插件 / 系统
+│       └── Components/               # 岛内组件层：卡片容器、行容器、数值步进、权限状态行
 ├── Sources/CanopyDeckKit/            # 核心领域框架
 │   ├── Core/
 │   │   ├── Viewport/                 # 常驻吸顶视口、穿透 Hit-Test 与多屏调度 (IslandPanel, IslandWindowCoordinator, IslandHostingView)
@@ -79,37 +91,26 @@ CanopyDeck/
 │   │   ├── Layout/                   # 灵动岛布局、视口 Frame 与屏幕坐标系交互矩形的唯一事实源，渲染 / Hit-Test / 悬停感知共同消费 (IslandLayoutEngine, IslandSpatialLayout)
 │   │   ├── Permissions/              # 系统权限检测与授权引导 (PermissionManager, PermissionType)
 │   │   └── Persistence/              # 用户偏好单一真实来源、持久化与取值边界 (SettingsStore, UserSettings, SettingsLimits)
-│   └── Host/                         # 灵动岛宿主视图、插槽通用支持层、插件进程治理与仲裁 (IslandHostView, IslandSurface, IslandSurfaceResolver, PluginLiveSurface, PluginProcessInstance, PluginRegistry, PluginBundleGate, PluginMainPageStack, PluginCommandSurface, PluginToastSurface, FinderTargetResolver, PluginContentView)
-├── Sources/CanopyPluginSPI/          # 独立共享插件 SPI 协议库（类型安全层与传输层）
-│   ├── CanopyPluginService.swift     # 插件类型安全服务协议（含 displayID 生命周期与 shutdownRequest）
-│   ├── CanopyPluginXPCTransport.swift# 底层 @objc 传输层协议
-│   ├── PluginXPCTransportBridge.swift# 双向 Codable ↔ Data 桥接与客户端代理
-│   ├── PluginPipeTransportBridge.swift # 现行分帧通道（宿主侧与插件侧）
-│   ├── PluginEndpointHandoff.swift   # 匿名 endpoint 交接类型；生产拉起不使用，见设计文档 3.2
-│   ├── PluginDescriptor.swift        # 静态描述模型与版本号
-│   ├── PluginManifest.swift          # 插件元数据与优先级
-│   ├── PluginSnapshot.swift          # 动态状态快照与指示器
-│   ├── PluginContent.swift           # 声明式 UI 描述内容树与动作
-│   ├── PluginCommands.swift          # 命令清单与全局热键描述
-│   ├── PreferenceSchema.swift        # 插件偏好声明与字段类型
-│   └── PluginHost.swift              # 宿主服务协议
-├── Plugins/SysPulse/                 # 样例插件（系统状态读数与波形），经 scripts/build_plugin.sh 打包为 .canopyplugin
-├── Plugins/OpenInTerminal/           # 在终端或编辑器打开当前访达目标，或复制路径。随宿主打进 Resources/Plugins
+│   ├── Host/                         # 刘海外壳的槽位视图 (IslandHostView, IslandSurface, PluginLiveSurface, PluginToastSurface, FinderTargetResolver)
+│   ├── Kernel/                       # 装卸、登记、外部工具进程、脚本文件夹、本地套接字
+│   ├── Services/                     # 访达路径服务插件
+│   └── Shells/                       # 刘海外壳
+├── Sources/CanopyToolWire/           # 工具进程与宿主之间的长度前缀帧
+├── Sources/Tools/                    # SysPulse、OpenInTerminal、剪贴板、AirDrop、CanopyMCP，各自独立进程
 └── Tests/CanopyDeckTests/            # Swift Testing 自动化单元测试套件
     ├── NotchGeometryTests.swift      # 物理刘海居中计算、外接屏 0 宽隐退、热区跨度参数化与几何相等性测试
     ├── IslandStateMachineTests.swift # 紧凑态初始值、手动切换、插槽填充者流转复位与防抖撤销测试
     ├── IslandLayoutEngineTests.swift # 空间拓扑、冷启动隐匿态、紧凑/展开布局、平直屏隐藏归零、视口 Frame 与屏幕坐标系交互矩形合成测试
     ├── IslandSurfaceResolverTests.swift # 插槽填充者登记解析、未登记 Fail-Fast 与动态注销测试
-    ├── PluginRegistryTests.swift     # 注册排序、engaged 仲裁、启用停用仲裁、零面孔铁律、热键冲突上报与生命周期引用计数测试
     ├── GlobalHotKeyManagerTests.swift# 全局热键注册、按键事件匹配与冲突检测测试
     ├── SettingsStoreTests.swift      # 偏好默认值、持久化更新重载、schema 演进兼容解码与 Keychain 敏感凭据存取测试
     ├── PermissionManagerTests.swift  # 权限类型枚举、深层路由 URL 与状态判定测试
-    └── CanopyPluginSPITests.swift    # 双层 SPI 契约序列化、传输桥接、超时降级与生命周期测试
+    └── ToolWireTests.swift           # 工具帧往返、Raycast 标题与 SwiftBar 输出解析
 ```
 
-### 1.3 单向数据流动拓扑
+### 1.3 刘海外壳内部的数据流
 
-整个系统的状态流转严格遵循单向数据流原则，禁止逆向依赖：
+下面这条链只属于刘海外壳。它不是内核的数据流。内核的登记方向见 `docs/PluginSystemDesign.md`。岛体内部仍禁止逆向依赖：
 
 ```
 [NSScreen / 系统屏幕拓扑]
@@ -194,23 +195,27 @@ CanopyDeck/
 
 - **设置面板只呈现实际消费的权限**：面板权限列表一律取自 `PermissionType.presentedInSettings`（即 `isConsumedByCurrentBuild` 为真者）。无消费点的权限**不得展示、更不得索取授权**——为一个用不到的能力弹系统授权框属欺骗性引导。新增屏幕捕获类能力时须同步翻转该标记，权限行随之自动露出。
 
-### 2.8 插件 SPI 契约与能耗自律不变量
+### 2.8 内核、外壳与工具（目标不变量）
 
-- **UI 在宿主主线程绘制**：插件只提交可序列化的声明式内容树。宿主在主进程主线程把它画进槽位。插件侧没有视图方法。120Hz 渲染树严禁跨进程触碰；
+契约字段与迁移顺序见 `docs/PluginSystemDesign.md`。本节不复述。
 
-- **生命周期能耗闭环**：收起通知到达后，插件必须挂起为展开页准备的高频计时器与密集计算。宿主空闲态保持 0 CPU。通知的派发次数见下方引用计数条目；
+- **内核没有界面**：内核只装卸插件、维护登记表、转发事件、保存配置。装卸器本身不是插件。内核源码不得出现刘海、耳翼、唤出区、岛面板类型名；
 
-- **进程去留**：退出仅当同时满足两条：该插件没有紧凑指示内容，且全平台展开计数为 0。此时宿主派发 `shutdownRequest`，插件主动退出。展开计数大于 0，或该插件仍有紧凑指示内容时，进程保持运行。有指示内容而岛已收起时，只保留该指示所需的慢更新，节奏由插件自己保持。`isEngaged` 不决定用户看见哪一页，也不单独保留进程。紧凑态怎么画这些指示器见 3.1。快照里的指示内容仍按本条留住进程；
+- **外壳是插件，彼此平级**：刘海外壳、菜单栏外壳、命令面板外壳实现同一套外壳协议。可以同时开，也可以全关。关掉刘海外壳后，岛从屏幕消失，已登记的状态和命令仍由菜单栏外壳呈现，应用进程仍在；
 
-- **展开第一页是启动器**：悬停、点击与托盘切换展开后，实况主槽是命令搜索。搜索为空时，命令列表上方先画常驻摘要卡片，高度不超过 `FluidTheme.Dimension.LAUNCHER_CARD_MAX_HEIGHT`；一开始输入就只留过滤后的命令。一行是一条命令。副标题是插件名，说明非空时接在插件名后面。`.toast` 与 `.silent` 就地执行，留在启动器；`.page` 和「打开插件」写入 `PluginRegistry.openedPluginID`。已打开插件有 `mainContent` 时主槽画它，没有时宿主按命令清单画一页。收起清空打开的插件，下次展开仍是启动器。启动器快捷键的默认值是 `UserSettings.DEFAULT_LAUNCHER_SHORTCUT`，设置里的覆盖存在 `UserSettings.launcherShortcut` 与 `UserSettings.commandShortcutOverrides`。右耳翼只放当前打开插件的命令和返回启动器；启动器的右耳翼只有设置入口。耳翼由宿主绘制，插件不提交耳翼内容树。启动器不是新的插槽填充者，状态机仍只认识已登记的面板；
+- **工具不认识外壳**：工具插件只向内核登记状态、命令、面板、拖放、服务。它不知道自己被画在岛上还是菜单栏里；
 
-- **常驻摘要由用户决定**：插件用 `PluginDescriptor.showsLauncherCard` 声明可以出卡片，用快照的 `launcherContent` 提供摘要。谁真正常驻存在 `UserSettings.launcherResidentPluginIDs`。nil 表示还没选过，宿主按优先级取不超过 `SettingsLimits.LAUNCHER_RESIDENT_LIMIT` 个已声明卡片且当前启用的插件；空集合表示一张都不显示。名额已满时不能再打开，也不会挤掉已经常驻的。关掉一个才空出名额。没声明卡片的插件不出现这行开关。启动器可见时只为当前常驻插件拉起进程；打开了命令需要访达目标的插件时，只为那一个刷新路径。读取节奏是 `FluidTheme.Timing.LAUNCHER_CONTEXT_INTERVAL`，收起后停止，再按上面的进程去留决定是否退出。路径仍由宿主解析，插件不得自己向访达发 Apple Event；
+- **服务也是插件**：屏幕、权限、热键、访达路径、剪贴板变化是服务插件。工具与外壳按名字依赖。卸掉一个服务时，依赖它的插件一并卸下，登记由内核撤回；
 
-- **激活仲裁唯一事实**：`PluginRegistry.activePlugin` 仍是启用且 `isEngaged` 的最高优先级插件，全部无实况时严格返回 nil。它只服务生命周期派发，不挑选展开页。进程内对同一插件 ID 再次 `register` 一律 Fail-Fast。目录扫描同一 ID 只保留先遇到的一份，顺序为内置 `Resources/Plugins`、用户目录、开发目录 `Plugins-Dev`，后来的记日志跳过；
+- **谁画界面**：外壳画。插件交数据：一行状态、条目列表、图片、拖放的文件。需要自由布局时，插件在自己的进程里提供网页，外壳放进网页视图。插件不把 SwiftUI 视图交进应用进程；
 
-- **多屏生命周期引用计数**：全平台一个展开计数。0→1 派发一次 `onExpand(displayID:)`，1→0 派发一次 `onCollapse(displayID:)`。`displayID` 只标识把计数推过该边界的那块屏，不表示当前展开中的屏集合。拔屏且该屏处于展开态时，由 `IslandWindowCoordinator.reconcilePanels` 补发收起，避免计数泄漏。v1 快照不按屏区分内容；
+- **进程边界**：工具逻辑一律独立进程，自己写的 Swift 工具也一样。插件崩溃只停该插件，内核与外壳继续跑。应用进程只跑内核、外壳，以及外壳用来绘制的代码；
 
-- **插件逻辑进程隔离与渲染铁律（通道形态见 `docs/PluginSystemDesign.md` 3.2）**：插件逻辑运行于独立子进程（崩溃隔离、调用超时 Fail-Fast 降级）；插件与宿主之间只传输可序列化数据（Codable），**UI 渲染恒在主进程主线程直读**——120Hz 实时渲染树严禁跨进程触碰，这是绝对红线：严禁任何跨进程形式操控渲染树，杜绝通信延迟引发的渲染撕裂与帧断层；未来若引入外部脚本，必须限制为「纯后台异步数据源」。
+- **不要加回旧模型**：内容树、展开第一页的命令搜索、用优先级抢耳翼、用 `isEngaged` 决定看见哪一页、把工具逻辑编进应用进程。新能力按 `docs/PluginSystemDesign.md` 的五种登记来做。
+
+### 2.8a 现行岛体在迁移完成前仍须遵守的能耗约束
+
+刘海外壳负责岛的生命周期。改岛体代码时仍遵守：收起后挂起为展开准备的高频计时器；宿主空闲态保持 0 CPU。这不是内核规则。
 
 ### 2.9 依赖与网络边界不变量
 
@@ -218,19 +223,19 @@ CanopyDeck/
 
 - **原生网络请求**：若未来涉及更新检测或数据拉取，统一使用原生 `URLSession` + `async/await`，严禁引入 Alamofire 等重型网络包。
 
-### 2.10 灵动岛单一视口闭环不变量（Single Island Viewport Invariant）
+### 2.10 外壳可卸载（原「单一视口闭环」作废）
 
-- **零独立窗口哲学**：CanopyDeck 坚守零独立原生系统窗口架构；
+用户已取消「所有界面必须长在灵动岛里」。
 
-- **灵动岛全量交互闭环**：平台所有用户界面（包括插件实况、系统偏好设置、权限引导等）强制在灵动岛展开态流体视口内自闭环呈现；
+- **窗口属于外壳插件**：内核与工具插件不创建 `NSWindow` / `NSPanel` / SwiftUI `Settings` / `WindowGroup`。刘海外壳拥有岛面板。菜单栏外壳拥有状态项和自己的设置窗口。命令面板外壳拥有自己的面板；
 
-- **严禁创建独立设置窗口**：严禁创建任何形式的独立辅助窗口（如 AppKit 独立设置面板、SwiftUI `Settings` / `WindowGroup` 场景）；
+- **两套设置读写同一份仓储**：菜单栏外壳的「设置…」打开自己的窗口，不把设置送进岛。刘海外壳自己的入口仍把设置画在岛内三个槽里。隐藏 Dock 图标由 `UserSettings.DEFAULT_HIDE_DOCK_ICON` 派生默认值；设置窗口打开期间暂时显示 Dock 和顶部左侧菜单，窗口关掉后按该偏好恢复；
 
-- **面板一律经插槽契约接入**：内嵌设置面板与插件实况同构，经 `IslandSurface` 契约在展开态视口内呈现（详见 2.13）；严禁以「专属视图注入口」等形式为某单一面板另开后门，那会让下一个面板又回到改呈现代码的老路；
+- **岛内插槽规则只约束刘海外壳**：见 2.13 与第 3 章。它们不是内核规则，也不是菜单栏外壳的规则。
 
-- **托盘直通展开态导航**：系统托盘菜单中的设置项直接展开当前显示器的灵动岛并切换至内嵌设置面板，达成沉浸式统一交互（经 `IslandWindowCoordinator.showSurface(_:)` 通用入口实现，调度中心不认识面板身份）。
+### 2.11 冷启动流体唤醒与空间拓扑（归刘海外壳）
 
-### 2.11 冷启动流体唤醒与空间拓扑不变量（Fluid Wake-up & Spatial Region Invariant）
+与 2.12、2.13、第 3 章一样，这些规则只约束刘海外壳。类型仍在 `Core`，由刘海外壳启动和停止。内核源码不得引用它们。
 
 - **冷启动首帧硬件死区隐匿**：视口建立首帧，胶囊宽度必须严格钳制为物理刘海硬件宽度（`physicalNotchRect.width`），耳翼完全收拢于不可见硬件死区内，严禁首帧直接跳变为终态宽度导致视觉跳闪——该收敛目标与「紧凑态耳翼收拢」严格同值（见 3.1）；
 
@@ -238,7 +243,7 @@ CanopyDeck/
 
 - **非对称三区拓扑唯一事实**：胶囊内部所有交互与内容必须严格由 `IslandSpatialLayout` 空间拓扑网格驱动，禁止任何内容与物理刘海硬件死区（`hardwareNotchBounds`）产生重叠；展开态必须 100% 榨干利用刘海左右两翼空间（`leadingWingBounds` 与 `trailingWingBounds`），主视口安全下沉坐落于 `subNotchContentBounds`。
 
-### 2.12 岛体深色外观锁定不变量（Dark Appearance Lock Invariant）
+### 2.12 岛体深色外观锁定（归刘海外壳）
 
 - **窗口外观必须显式锁定深色**：`IslandPanel` 建立时必须声明 `appearance = NSAppearance(named: .darkAqua)`。borderless 透明面板默认继承系统外观，一旦系统处于浅色外观，桥接进岛的 AppKit 系控件（`Picker(.segmented)` 的未选中标签、`Stepper`、`NSTextField` 等）会取到浅色外观下的**深色前景色**，落在 2.3 的吸光纯黑底座上对比度趋近 1.0，文字等同隐形；
 
@@ -246,11 +251,13 @@ CanopyDeck/
 
 - **错配一律在窗口层根治**：若出现前景色与黑底同色的显示异常，修正点恒为本不变量声明的窗口外观，严禁退化成逐个控件手工刷前景色的补丁（同 2.4 精神）。
 
-### 2.13 插槽通用支持层不变量（Generic Slot Support Layer Invariant）
+### 2.13 刘海外壳的插槽规则（Generic Slot Support Layer）
+
+本节只约束刘海外壳。菜单栏与命令面板不实现三槽。
 
 - **三槽位是稳定支持层**：左右两侧耳翼槽（`leadingWingBounds` / `trailingWingBounds`）与刘海下方主槽位（`subNotchContentBounds`）构成灵动岛唯一的通用支持层；槽位几何、展开画幅解析与屏幕坐标系交互矩形一律由 `IslandLayoutEngine` 唯一定义，渲染层、Hit-Test 层与悬停感知层共同消费；
 
-- **一切界面都是消费者**：插件实况、内嵌设置面板以及未来任何界面，一律实现 `IslandSurface` 契约接入槽位；插件实况经宿主内建的 `PluginLiveSurface` 把 `PluginRegistry` 仲裁结果适配为同一契约，设置面板经 `SettingsIslandSurface` 适配。二者地位完全同构；
+- **一切界面都是消费者**：插件实况、内嵌设置面板以及未来任何界面，一律实现 `IslandSurface` 契约接入槽位；插件实况经宿主内建的 `PluginLiveSurface` 把内核登记表适配为同一契约，设置面板经 `SettingsIslandSurface` 适配。二者地位完全同构；
 
 - **呈现层严禁出现面板身份分支**：`IslandHostView` / `IslandHostingView` / `IslandWindowCoordinator` 以及状态机内部，严禁出现任何具体面板的标识字面量或「若处于某面板则……」的分支。面板标识常量必须由该面板自身所在模块声明（如设置面板标识声明在设置面板目录内）。新增面板只需「实现契约 + 登记」两步，**不得改动任何一行呈现代码**；
 
@@ -264,6 +271,8 @@ CanopyDeck/
 
 ## 3. 视口体系与流体交互准则
 
+本章只约束刘海外壳。内核、菜单栏外壳、命令面板、工具插件不得引用本章的类型与判定。禁止把本章抄进内核。
+
 ### 3.1 多显示器物理适配
 
 - **内建物理刘海屏 (`hasPhysicalNotch == true`)**：
@@ -274,7 +283,7 @@ CanopyDeck/
 
   - 紧凑态有效宽度唯一由 `IslandLayoutEngine.layout` 定夺，**左右耳翼各自独立伸缩**：每侧跨度 0 或 `FluidTheme.Dimension.EAR_WING_SPAN`，胶囊宽度 = 物理刘海宽 + 左跨度 + 右跨度；两侧全收拢时与物理刘海全等宽（屏上不可见）。该侧收拢判定 = 未完成冷启动唤醒（整体收拢）**或**该侧展示判定为假——展示判定唯一出处为 `IslandSurface.compactWingVisibility(settings:)`（= 总开关 `UserSettings.showWingContent` && 该侧子开关 `showLeadingWingContent` / `showTrailingWingContent` && 该侧存在紧凑内容）。耳翼是紧凑态插件内容的**唯一**落点，无内容可承载的一侧耳翼没有任何存在理由。冷启动隐匿与无内容收拢收敛到同一几何目标，判定唯一定夺于布局引擎入参，**严禁在渲染层或交互层另立同义判定**；
 
-  - **实况通道的紧凑内容**：左耳翼画当前启用插件里优先级最高的一条 `indicatorContent`，右耳翼画其余指示器，数量上限 `FluidTheme.Chrome.INDICATOR_MAX_VISIBLE_COUNT`，放不下的截断。没有指示器的一侧不报告内容，该侧不伸出。设置页耳翼开关只在本屏 `NotchGeometry.hasPhysicalNotch` 为真时可改；
+  - **实况通道的紧凑内容**：左耳翼画 `assignedStatuses().leading` 的短指标，右耳翼画其余状态的短指标，数量上限 `FluidTheme.Chrome.INDICATOR_MAX_VISIBLE_COUNT`，放不下的截断。短指标是登记里的 `indicator`，标题 `text` 不进紧凑态。没有短指标的一侧不报告内容，该侧不伸出。状态顺序按插件安装顺序保持，更新不改变位置。未指定 `UserSettings.leadingStatusID` 时取登记表第一条。设置页耳翼开关只在本屏 `NotchGeometry.hasPhysicalNotch` 为真时可改；
 
   - **耳翼收拢必须贯通三处同源消费方**：渲染层（`IslandHostView`）、Hit-Test 层（`IslandHostingView.currentIslandBounds`）与悬停感知层（`InteractionMonitor.isCursorInsideIsland`）必须以同一复合判定（`IslandSurface.compactWingVisibility(settings:)`，单一出处）调用同一布局引擎。任一处漏传，都会让某个消费方仍按耳翼延伸态计算，表现为「看不见的耳翼照样能唤起」或反之；因此 `showsLeadingWingContent` / `showsTrailingWingContent` 是**必填入参、不设默认值**，由编译器强制每个调用点显式表态；
 
@@ -340,7 +349,7 @@ CanopyDeck/
 
   - 点击与键盘**不得并入移动节流**：被 `FluidTheme.Timing.MOUSE_THROTTLE_INTERVAL` 吞掉的点击直接表现为「点了没反应」；岛外点击收起的判定必须**早于**屏幕下半部熔断短路，否则屏幕下半部的点击无法收起，收起通路随即残缺。
 
-  - **应用不在前台时的移动采样**：全局监视器收不到落在未激活面板上的移动。辅助功能已授权时，`InteractionMonitor` 用只听不改的事件钩补这一段 `mouseMoved`；应用已在前台时不与本地监视重复采样。`IslandPanel` 使用 `.nonactivatingPanel`，点击岛体不激活应用。悬停与点击展开不得 `makeKey()`。`canBecomeKey` 仅当本屏已被登记为持键屏时为真。点启动器搜索框、启动器热键、以及设置页录制快捷键才走 `IslandWindowCoordinator.requestKeyboard(on:)`。收起、离开搜索、结束录制时 `resignKeyboard()`。录制中的按键由 `PluginRegistry.consumeShortcutCapture` 处理：Esc 取消录制，不收起岛体；
+  - **应用不在前台时的移动采样**：全局监视器收不到落在未激活面板上的移动。辅助功能已授权时，`InteractionMonitor` 用只听不改的事件钩补这一段 `mouseMoved`；应用已在前台时不与本地监视重复采样。`IslandPanel` 使用 `.nonactivatingPanel`，点击岛体不激活应用。悬停与点击展开不得 `makeKey()`。`canBecomeKey` 仅当本屏已被登记为持键屏时为真。命令面板是外壳自己的窗口，召唤时自己成为 key window，不借岛面板；
 
   - **点击展开后的短窗口**：点击展开后、尚未确认光标在岛内之前，忽略尚未确认的悬停离开。已经确认在岛内的离开仍收起。窗口时长是 `FluidTheme.Timing.CLICK_EXPAND_SETTLE`。同一次点击不得连着展开又收起，间隔是 `FluidTheme.Timing.CLICK_TOGGLE_COALESCE`。
 
@@ -370,9 +379,9 @@ CanopyDeck/
 
 - **设置项覆盖常量的派生纪律**：任何由偏好驱动的可调量，其默认值必须派生自既有具名常量（如 `UserSettings.externalHotZoneSpan` 派生自 `NotchGeometry.EXTERNAL_CENTER_HOT_ZONE_SPAN`），严禁将常量本身改写为可变字段；
 
-- **插件启用状态归属**：插件启用与停用由 `UserSettings.disabledPluginIDs` 单一持久化，`PluginRegistry` 仅据此过滤激活仲裁；全部插件停用时激活插件 Fail-Fast 返回 nil，宿主以空态引导卡片承载，严禁伪造兜底面孔；
+- **插件启用状态归属**：插件启用与停用由 `UserSettings.disabledPluginIDs` 单一持久化，外壳由 `UserSettings.disabledShellIDs` 单一持久化。内核只按这两份集合决定是否 `activate`。没有状态时实况以空态承载，严禁伪造兜底面孔；
 
-- **重置偏好的视口内闭环**：恢复默认设置须经面板内两段式确认并设超时自动解除，严禁以独立模态窗口承载确认交互（坚守 2.10 单一视口闭环不变量）；
+- **重置偏好不另开模态**：恢复默认设置须经当前外壳内的两段式确认并设超时自动解除。刘海外壳启用时，确认画在岛内（2.10）。
 
 - **禁用必须真实生效并标注适用范围**：不适用于当前环境的偏好项，除整行置灰外必须对控件施加真实 `.disabled`——仅置灰外观而控件仍可操作，等于伪造一个不生效的偏好。凡只在特定屏幕形态下生效的项（如外接平直屏顶部热区及其跨度），须在行内以副说明标注适用范围，适用与否一律由本屏 `NotchGeometry.hasPhysicalNotch` 判定，严禁跨屏借用，几何缺失一律按「不适用」处理而非猜测为适用（坚守 2.1 / 2.4）。
 
@@ -411,7 +420,7 @@ bash scripts/build_app.sh
   3. 优先执行本地持久证书代码签名（`CanopyDeck Development`，确保 TCC 权限永久记忆），未命中时安全回落 Ad-hoc 签名；
   4. 生成产物：`build/CanopyDeck.app`。
 
-- **版本只在发布时动**。`scripts/build_app.sh` 的 `APP_VERSION`（营销版本，写入 `CFBundleShortVersionString`）只在一次可安装交付时修改，并打同名 git 标签（允许 `v` 前缀）。日常提交不改。补丁位用于已发布版本上的缺陷修复，次版本用于一次新的可安装交付，主版本留到对外稳定之后。插件 SPI 的 `apiVersion` 不随 `APP_VERSION` 变动；
+- **版本只在发布时动**。`scripts/build_app.sh` 的 `APP_VERSION`（营销版本，写入 `CFBundleShortVersionString`）只在一次可安装交付时修改，并打同名 git 标签（允许 `v` 前缀）。日常提交不改。补丁位用于已发布版本上的缺陷修复，次版本用于一次新的可安装交付，主版本留到对外稳定之后。工具帧不另设营销版本，不随 `APP_VERSION` 变动；
 
 - **构建号与营销版本脱钩**。`APP_BUILD_VERSION`（写入 `CFBundleVersion`）是单调递增的整数。每次打出要留存的可安装包时加一，禁止回退，禁止为了对齐次版本而改写；
 
@@ -427,7 +436,7 @@ open build/CanopyDeck.app
 
 - 确认状态栏出现品牌 Logo 单色模板托盘图标（自适应深浅色外观，来源唯一住处见 `StatusItemIcon`）；
 
-- 确认托盘菜单「设置…」直接展开并切换至灵动岛内嵌设置面板，且时序/热区/登录启动改动即时生效；
+- 确认菜单栏「设置…」打开独立设置窗口，左侧能看到偏好、插件和系统；有自己偏好字段的插件出现在插件下面。岛内设置入口仍画在岛里。时序、热区、登录启动与隐藏 Dock 图标的改动即时生效；
 
 - 确认刘海处/天顶处灵动岛响应悬停展开与收起；
 

@@ -42,8 +42,9 @@ final class IslandPanel: NSPanel {
         
         // 4. 悬停展开不抢键盘。只有启动器搜索或快捷键录制把本屏登记为持键屏后，才能成为 key window
         self.hidesOnDeactivate = false
-        // 面板为一次性生命周期：屏幕拔出即关闭释放，绝不复用已关闭窗口，杜绝悬挂
-        self.isReleasedWhenClosed = true
+        // ARC 下 isReleasedWhenClosed 会在 close() 里再释放一次，自动释放池结束时进程直接退出。
+        // 面板从登记表移除后不再复用，由 ARC 回收。
+        self.isReleasedWhenClosed = false
         self.acceptsMouseMovedEvents = true
     }
     

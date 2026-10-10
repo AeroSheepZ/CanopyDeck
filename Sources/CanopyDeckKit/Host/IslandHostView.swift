@@ -32,7 +32,6 @@ struct IslandHostView: View {
     var stateMachine: IslandStateMachine
     var screenManager = ScreenManager.shared
     var surfaceResolver = IslandSurfaceResolver.shared
-    var pluginRegistry = PluginRegistry.shared
     var settingsStore = SettingsStore.shared
     /// 最近一次点击展开的时刻。同一次点击里不得接着收起。
     @State private var lastTapExpandUptime: TimeInterval = 0
@@ -200,13 +199,8 @@ struct IslandHostView: View {
         }
         .onChange(of: stateMachine.currentState) { _, newState in
             if !newState.isExpanded {
-                pluginRegistry.noteIslandCollapsed()
-                if stateMachine.consumeExplicitCollapse() {
-                    pluginRegistry.clearMainPageStack()
-                }
+                _ = stateMachine.consumeExplicitCollapse()
             }
-            // 展开态变化上报注册表：引用计数驱动激活插件的 onExpand/onCollapse 能耗闭环（携带 displayID）
-            pluginRegistry.noteIslandExpansionDidChange(isExpanded: newState.isExpanded, displayID: displayID)
         }
     }
     

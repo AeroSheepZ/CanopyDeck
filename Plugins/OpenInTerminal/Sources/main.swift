@@ -1,13 +1,10 @@
 import Foundation
-import CanopyPluginSPI
 
-/// OpenInTerminal 入口。标准输入输出承载 SPI 帧。
+/// 工具进程在 Sources/Tools/OpenInTerminal，由根 Package 构建为 CanopyOpenInTerminal。
 @main
-struct OpenInTerminalApp {
+struct RetiredOpenInTerminal {
     static func main() {
-        let service = OpenInTerminalService()
-        let transport = PluginPipeServiceTransport(service: service)
-        service.setHost(transport.hostClient)
-        transport.run()
+        fputs("请运行 CanopyOpenInTerminal。\n", stderr)
+        exit(1)
     }
 }

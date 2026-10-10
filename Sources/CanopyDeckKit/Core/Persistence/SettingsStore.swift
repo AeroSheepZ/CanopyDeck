@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 import Security
-import CanopyPluginSPI
 
 /// 集中式用户配置管理仓储（单一真实来源，杜绝散落的 @AppStorage）
 @Observable
@@ -45,6 +44,7 @@ public final class SettingsStore {
         if let encoded = try? JSONEncoder().encode(newSettings) {
             userDefaults.set(encoded, forKey: Self.SETTINGS_KEY)
         }
+        Kernel.shared.refreshToolPreferences()
     }
     
     /// 恢复默认设置
