@@ -2,7 +2,7 @@ import SwiftUI
 import CoreGraphics
 import CanopyDeckKit
 
-/// 偏好设置页：交互时序、唤出与收起通路、外观呈现
+/// 刘海外壳自己的偏好：交互时序、唤出与收起、外观。平台项不进这一页。
 @MainActor
 struct PreferencesSettingsPage: View {
     /// 本面板当前所在的屏幕（宿主注入，用于判定外接屏专属偏好是否适用）

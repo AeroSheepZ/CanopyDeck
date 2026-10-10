@@ -12,13 +12,17 @@ enum SettingsWindowMetrics {
     static let SIDEBAR_MAX: CGFloat = 220
 }
 
-/// 设置窗口自己的侧栏项。岛内导航仍用 SettingsTab，两边不共用这一份。
+/// 设置窗口自己的侧栏项。岛内不再分导航。
 private enum SettingsWindowPane: Hashable {
     case preferences
     case plugins
+    case notch
     case system
     case plugin(String)
 }
+
+/// 恢复默认的两段式确认窗口时长（秒）。超时未确认自动解除。
+private let RESET_CONFIRMATION_WINDOW_SECONDS: TimeInterval = 5.0
 
 /// 菜单栏外壳的设置窗口。左侧栏加系统分组表单，不使用岛内的黑底卡片。
 @MainActor
@@ -29,19 +33,19 @@ struct SettingsWindowView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
-                Label(SettingsTab.preferences.rawValue, systemImage: SettingsTab.preferences.iconSystemName)
+                Label("偏好", systemImage: "slider.horizontal.3")
                     .tag(SettingsWindowPane.preferences)
-                Label(SettingsTab.plugins.rawValue, systemImage: SettingsTab.plugins.iconSystemName)
+                Label("插件", systemImage: "puzzlepiece.extension")
                     .tag(SettingsWindowPane.plugins)
-                if !kernel.preferencePages.isEmpty {
-                    Section("插件偏好") {
-                        ForEach(kernel.preferencePages) { page in
-                            Text(page.title)
-                                .tag(SettingsWindowPane.plugin(page.pluginID))
-                        }
+                Section("插件偏好") {
+                    Text(notchTitle)
+                        .tag(SettingsWindowPane.notch)
+                    ForEach(kernel.preferencePages) { page in
+                        Text(page.title)
+                            .tag(SettingsWindowPane.plugin(page.pluginID))
                     }
                 }
-                Label(SettingsTab.system.rawValue, systemImage: SettingsTab.system.iconSystemName)
+                Label("系统", systemImage: "gearshape")
                     .tag(SettingsWindowPane.system)
             }
             .listStyle(.sidebar)
@@ -62,16 +66,22 @@ struct SettingsWindowView: View {
         )
     }
 
+    private var notchTitle: String {
+        kernel.plugins.first { $0.id == ShellID.notch }?.displayName ?? "刘海"
+    }
+
     private var navigationTitle: String {
         switch selection {
         case .preferences:
-            return SettingsTab.preferences.rawValue
+            return "偏好"
         case .plugins:
-            return SettingsTab.plugins.rawValue
+            return "插件"
+        case .notch:
+            return notchTitle
         case .system:
-            return SettingsTab.system.rawValue
+            return "系统"
         case .plugin(let pluginID):
-            return kernel.preferencePages.first { $0.pluginID == pluginID }?.title ?? SettingsTab.plugins.rawValue
+            return kernel.preferencePages.first { $0.pluginID == pluginID }?.title ?? "插件"
         }
     }
 
@@ -82,6 +92,8 @@ struct SettingsWindowView: View {
             SettingsPreferencesForm()
         case .plugins:
             SettingsPluginsForm()
+        case .notch:
+            SettingsNotchPreferencesForm()
         case .system:
             SettingsSystemForm()
         case .plugin(let pluginID):
@@ -90,11 +102,53 @@ struct SettingsWindowView: View {
     }
 }
 
+/// 跟外壳无关的平台偏好。刘海的悬停、唤出和耳翼在 SettingsNotchPreferencesForm。
 @MainActor
 private struct SettingsPreferencesForm: View {
+    var settingsStore = SettingsStore.shared
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("登录时自动启动", isOn: launchAtLoginBinding)
+                Toggle("隐藏 Dock 图标", isOn: hideDockIconBinding)
+            } header: {
+                Text("通用")
+            } footer: {
+                Text("关闭隐藏后，图标常驻 Dock。打开后只在设置窗口显示期间出现，以便顶部菜单属于本应用。")
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var launchAtLoginBinding: Binding<Bool> {
+        Binding(
+            get: { settingsStore.settings.launchAtLogin },
+            set: { newValue in
+                settingsStore.set(\.launchAtLogin, to: newValue)
+                LoginItemManager.applyCurrentSetting()
+            }
+        )
+    }
+
+    private var hideDockIconBinding: Binding<Bool> {
+        Binding(
+            get: { settingsStore.settings.hideDockIcon },
+            set: { newValue in
+                settingsStore.set(\.hideDockIcon, to: newValue)
+                AppActivation.apply()
+            }
+        )
+    }
+}
+
+/// 刘海外壳自己的偏好。值仍写在用户设置里，岛内那一页改的是同一份。
+@MainActor
+private struct SettingsNotchPreferencesForm: View {
     private static let EXTERNAL_ONLY_HINT = "仅对外接平直屏生效"
     private static let NOTCH_ONLY_HINT = "仅对内建刘海屏生效"
 
+    var kernel = Kernel.shared
     var settingsStore = SettingsStore.shared
     var screenManager = ScreenManager.shared
 
@@ -188,6 +242,14 @@ private struct SettingsPreferencesForm: View {
                 Toggle("右耳翼", isOn: settingsStore.binding(\.showTrailingWingContent))
                     .disabled(!isWingContentEditable)
                 caption(Self.NOTCH_ONLY_HINT)
+            }
+
+            if !kernel.isEnabled(ShellID.notch) {
+                Section {
+                    Text("刘海外壳已关闭。这些设置会保留，重新打开后生效。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .formStyle(.grouped)
@@ -370,15 +432,6 @@ private struct SettingsSystemForm: View {
                 }
             }
 
-            Section {
-                Toggle("登录时自动启动", isOn: launchAtLoginBinding)
-                Toggle("隐藏 Dock 图标", isOn: hideDockIconBinding)
-            } header: {
-                Text("通用")
-            } footer: {
-                Text("关闭隐藏后，图标常驻 Dock。打开后只在设置窗口显示期间出现，以便顶部菜单属于本应用。")
-            }
-
             Section("关于") {
                 LabeledContent("版本", value: AppVersion.fullDescription)
                 Button(isResetArmed ? "确认恢复" : "恢复默认设置") {
@@ -403,26 +456,6 @@ private struct SettingsSystemForm: View {
         settingsStore.resetToDefaults()
         LoginItemManager.applyCurrentSetting()
         AppActivation.apply()
-    }
-
-    private var launchAtLoginBinding: Binding<Bool> {
-        Binding(
-            get: { settingsStore.settings.launchAtLogin },
-            set: { newValue in
-                settingsStore.set(\.launchAtLogin, to: newValue)
-                LoginItemManager.applyCurrentSetting()
-            }
-        )
-    }
-
-    private var hideDockIconBinding: Binding<Bool> {
-        Binding(
-            get: { settingsStore.settings.hideDockIcon },
-            set: { newValue in
-                settingsStore.set(\.hideDockIcon, to: newValue)
-                AppActivation.apply()
-            }
-        )
     }
 }
 
