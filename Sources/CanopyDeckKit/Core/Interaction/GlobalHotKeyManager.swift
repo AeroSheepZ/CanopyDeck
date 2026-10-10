@@ -75,8 +75,28 @@ public struct GlobalHotKey: Hashable, Sendable, CustomStringConvertible {
         if modifiers.contains(.option) { symbols.append("⌥") }
         if modifiers.contains(.shift) { symbols.append("⇧") }
         if modifiers.contains(.command) { symbols.append("⌘") }
-        symbols.append(keyChar.count == 1 ? keyChar.uppercased() : keyChar)
+        symbols.append(keyChar == "space" ? "空格" : (keyChar.count == 1 ? keyChar.uppercased() : keyChar))
         return symbols
+    }
+
+    /// 空格键的 `NSEvent.keyCode`。与 Carbon `kVK_Space` 相同
+    public static let SPACE_KEY_CODE: UInt16 = 49
+
+    /// 从一次按键事件做快捷键。只有修饰键、或主键不在可注册集合里时返回 nil
+    public init?(event: NSEvent) {
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard !flags.isEmpty else { return nil }
+        let key: String
+        if event.keyCode == Self.SPACE_KEY_CODE {
+            key = "space"
+        } else {
+            guard let raw = event.charactersIgnoringModifiers?.lowercased(), raw.count == 1,
+                  let character = raw.first, character.isLetter || character.isNumber else {
+                return nil
+            }
+            key = String(character)
+        }
+        self.init(keyChar: key, modifiers: flags)
     }
 }
 
@@ -86,23 +106,23 @@ public enum GlobalHotKeyError: Error, Equatable, Sendable {
     case invalidFormat(shortcut: String)
     case systemRegistrationFailed(shortcut: String)
 
-    /// 设置页冲突卡和命令行共用这一份文案。快捷键这一轮只展示，不提供改键。
+    /// 设置页冲突卡和命令行共用这一份文案
     public func presentedCopy(ownerName: (String) -> String) -> (title: String, detail: String) {
         switch self {
         case .conflict(let shortcut, let existingPluginID):
             return (
                 "快捷键 \(shortcut) 冲突",
-                "已被 \(ownerName(existingPluginID)) 占用。快捷键只展示声明值，不能在这里改"
+                "已被 \(ownerName(existingPluginID)) 占用。点快捷键可以改成别的组合"
             )
         case .invalidFormat(let shortcut):
             return (
                 "快捷键 \(shortcut) 格式无效",
-                "必须包含修饰键与字母键"
+                "必须包含修饰键，以及字母、数字或空格"
             )
         case .systemRegistrationFailed(let shortcut):
             return (
                 "快捷键 \(shortcut) 注册失败",
-                "系统拒绝了这次热键占用，命令仍可从耳翼触发"
+                "系统拒绝了这次热键占用，命令仍可从启动器或当前插件的耳翼触发"
             )
         }
     }
@@ -183,6 +203,12 @@ public final class GlobalHotKeyManager {
         unregister(hotKey: hotKey)
     }
     
+    /// 这条热键当前属于谁。没有登记时返回 nil
+    public func owner(of hotKey: GlobalHotKey) -> (pluginID: String, commandID: String)? {
+        guard let entry = bindings[hotKey] else { return nil }
+        return (entry.pluginID, entry.commandID)
+    }
+
     /// 按插件 ID 批量注销其所有热键（用于插件退出/崩溃/停用时的清理）
     public func unregisterCommands(forPluginID pluginID: String) {
         let removed = bindings.filter { $0.value.pluginID == pluginID }.map(\.key)
@@ -275,7 +301,8 @@ public final class GlobalHotKeyManager {
             "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9,
             "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17,
             "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "9": 25, "7": 26, "8": 28, "0": 29,
-            "o": 31, "u": 32, "i": 34, "p": 35, "l": 37, "j": 38, "k": 40, "n": 45, "m": 46
+            "o": 31, "u": 32, "i": 34, "p": 35, "l": 37, "j": 38, "k": 40, "n": 45, "m": 46,
+            "space": UInt32(GlobalHotKey.SPACE_KEY_CODE)
         ]
         return map[key]
     }

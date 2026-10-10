@@ -17,6 +17,9 @@ public enum PluginCommandPresentation: String, Codable, Sendable {
 public enum PluginCommandContext: String, Codable, Sendable {
     /// 当前 Finder 窗口的目标路径，多项以换行分隔。有选中项时是选中的文件或目录，否则是窗口正在显示的目录
     case finderTargets
+
+    /// 访达目标读失败时，失败说明用的参数键。和路径键分开，空路径不会被当成成功。
+    public static let finderTargetsMessageKey = "finderTargetsMessage"
 }
 
 /// 插件命令描述

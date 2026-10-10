@@ -3,10 +3,19 @@ import AppKit
 import CoreGraphics
 import CanopyPluginSPI
 
+/// 正在录制的快捷键。启动器与某条命令共用同一条持键路径
+public enum ShortcutCaptureTarget: Equatable, Sendable {
+    case launcher
+    case command(pluginID: String, commandID: String)
+}
+
 /// 插件注册表与激活仲裁中心：多插件注册、优先级仲裁、生命周期派发与 XPC 进程生命周期的唯一事实来源
 @Observable
 @MainActor
 public final class PluginRegistry {
+    /// 启动器热键在热键表里的归属。它不是插件
+    public static let LAUNCHER_PLUGIN_ID = "com.canopydeck.host"
+    public static let LAUNCHER_COMMAND_ID = "launcher"
     public static let shared = PluginRegistry()
     
     /// 全部已注册托管的插件实例（始终按优先级升序排列）
@@ -14,6 +23,10 @@ public final class PluginRegistry {
     
     /// 当前处于展开态的屏幕计数（生命周期引用计数）
     private var expandedScreenCount = 0
+    /// 启动器或插件页可见时刷新常驻摘要。收起后取消。
+    private var launcherPresenceTask: Task<Void, Never>?
+    /// 同一次访达读取没结束时，不再叠一次。
+    private var launcherContextRefresh: Task<Void, Never>?
     /// 持有生命周期的插件实例（收起时向同一插件闭环派发 onCollapse，杜绝派发对象漂移）
     private var xpcLifecycleOwner: PluginProcessInstance?
     
@@ -29,8 +42,8 @@ public final class PluginRegistry {
     public var hasActiveIndicators: Bool {
         enabledPlugins.contains { $0.currentSnapshot?.indicatorContent != nil }
     }
-    
-    /// 按优先级从高到低排列的紧凑指示器。第一个进左耳翼，其余进右耳翼。
+
+    /// 紧凑态耳翼要画的指示器。优先级高的在前，同优先级保持启用列表里的原顺序。
     var indicatorsByPriority: [PluginIndicatorContent] {
         enabledPlugins
             .sorted { $0.effectivePriority > $1.effectivePriority }
@@ -47,6 +60,18 @@ public final class PluginRegistry {
     private(set) var toastModel: PluginToastModel?
     /// 上一条轻提示所在的屏。下一条落到别的屏时，把上一块屏的提示收掉。
     private var toastDisplayID: CGDirectDisplayID?
+    /// 用户打开的插件。空表示展开后的主槽是启动器。收起时清空，下次展开仍从启动器开始
+    public private(set) var openedPluginID: String?
+    /// 启动器搜索词
+    public var launcherQuery: String = ""
+    /// 搜索框已经点开或被启动器热键唤醒。悬停展开不置真
+    public private(set) var launcherFieldArmed: Bool = false
+    /// 每次要求聚焦搜索框都加一，视图据此把光标放进输入框
+    public private(set) var launcherFocusGeneration: Int = 0
+    /// 正在录制的快捷键。空表示不在录制
+    public private(set) var shortcutCapture: ShortcutCaptureTarget?
+    /// 各插件最近一条命令结果说明，供没有主槽声明的插件页显示
+    public private(set) var lastCommandMessages: [String: String] = [:]
 
     var pushedMainPages: [PluginContent] { pageStack.pages }
 
@@ -62,7 +87,7 @@ public final class PluginRegistry {
         if pageStack.isPresentingPushedPage, let ownerID = pageStack.ownerID {
             return plugin(forID: ownerID)
         }
-        return activePlugin
+        return openedPlugin ?? activePlugin
     }
 
     /// 带快照且属主就是当前页时写回。属主不同，或只有说明，压入新页。
@@ -70,9 +95,9 @@ public final class PluginRegistry {
         if let snapshot = pageStack.receive(
             result: result,
             pluginID: plugin?.id,
-            activePluginID: activePlugin?.id
+            activePluginID: openedPluginID ?? activePlugin?.id
         ) {
-            (plugin ?? activePlugin)?.applySnapshot(snapshot)
+            (plugin ?? openedPlugin ?? activePlugin)?.applySnapshot(snapshot)
         }
     }
 
@@ -177,12 +202,15 @@ public final class PluginRegistry {
         }
     }
     
-    /// 触发命令。页面命令先展开实况；轻提示和静默先取上下文，失败只弹提示，不调用插件。
+    /// 触发命令。页面命令先进入该插件再展开实况；轻提示和静默先取上下文，失败只弹提示，不调用插件。
     public func triggerCommand(pluginID: String, command: PluginCommand) {
         guard let instance = plugin(forID: pluginID) else { return }
         let displayID = targetDisplayID
-        if command.presentation == .page && command.contexts.isEmpty {
-            showLiveSurface()
+        if command.presentation == .page {
+            openPlugin(pluginID)
+            if command.contexts.isEmpty {
+                showLiveSurface()
+            }
         }
         Task {
             await self.runCommand(command, plugin: instance, displayID: displayID)
@@ -199,6 +227,7 @@ public final class PluginRegistry {
             do {
                 parameters = try await resolveContexts(command.contexts)
             } catch let failure as FinderTargetResolver.Failure {
+                rememberCommandMessage(failure.message, pluginID: instance.id)
                 presentToast(
                     message: failure.message,
                     iconSystemName: instance.manifest?.iconSystemName ?? command.iconSystemName,
@@ -248,6 +277,7 @@ public final class PluginRegistry {
         plugin: PluginProcessInstance,
         displayID: CGDirectDisplayID?
     ) {
+        rememberCommandMessage(result.message, pluginID: plugin.id)
         switch command.presentation {
         case .page:
             pushCommandResult(result, plugin: plugin)
@@ -272,6 +302,8 @@ public final class PluginRegistry {
         isFailure: Bool,
         on displayID: CGDirectDisplayID?
     ) {
+        launcherFieldArmed = false
+        IslandWindowCoordinator.shared.resignKeyboard()
         guard let displayID,
               let machine = IslandWindowCoordinator.shared.stateMachine(for: displayID) else {
             NSLog("CanopyDeck: 轻提示没有落屏，已丢弃")
@@ -332,6 +364,7 @@ public final class PluginRegistry {
             plugin.markDegraded()
         }
         let message = "命令执行失败: \(error.localizedDescription)"
+        rememberCommandMessage(message, pluginID: plugin.id)
         switch command.presentation {
         case .page:
             if let xpcError = error as? CanopyPluginXPCError, xpcError == .timeout {
@@ -402,6 +435,9 @@ public final class PluginRegistry {
             registerCommandChrome(for: instance)
             launchIfNeeded(instance)
         } else {
+            if openedPluginID == pluginID {
+                openedPluginID = nil
+            }
             unregisterCommandChrome(pluginID)
             instance.requestShutdown()
         }
@@ -414,8 +450,9 @@ public final class PluginRegistry {
     
     // MARK: - 激活仲裁
     
-    /// 当前激活的插件（零面孔铁律 docs 5.2 / AGENTS.md 2.8）：
-    /// 启用中非降级且 isEngaged 的最高优先级插件胜出；全部无实况时坚决返回 nil（自然回落空态占位）
+    /// 当前激活的插件（AGENTS.md 2.8）：
+    /// 启用中非降级且 isEngaged 的最高优先级插件胜出；全部无实况时坚决返回 nil。
+    /// 只服务生命周期派发，不挑选展开页。展开页是启动器或 `openedPluginID`。
     public var activePlugin: PluginProcessInstance? {
         let candidates = enabledPlugins
         let engaged = candidates.filter { $0.isEngaged }
@@ -431,6 +468,7 @@ public final class PluginRegistry {
     
     /// 扫描插件目录并加载有效 bundle（内置、用户与开发目录）
     public func scanAndLoadPlugins(searchURLs: [URL]? = nil) {
+        registerLauncherHotKey()
         let directories = searchURLs ?? defaultPluginDirectories()
         // 同一 ID 只装目录顺序里的第一份。内置、用户、开发依次排，后面的记日志跳过。
         var seenPluginIDs: Set<String> = []
@@ -659,7 +697,8 @@ public final class PluginRegistry {
         unregisterCommandChrome(instance.id)
         for cmd in descriptor.commands {
             // 命令不是面板。结果走实况返回栈或轻提示，不再登记空的命令面。
-            guard let shortcut = cmd.shortcut, !shortcut.isEmpty else { continue }
+            // 有用户覆盖时用覆盖，否则用插件声明。
+            guard let shortcut = effectiveShortcut(pluginID: instance.id, command: cmd), !shortcut.isEmpty else { continue }
             let normalized = GlobalHotKey(shortcut: shortcut)?.rawRepresentation ?? shortcut
             hotKeyConflicts.removeAll { conflict in
                 switch conflict {
@@ -687,6 +726,219 @@ public final class PluginRegistry {
     private func unregisterCommandChrome(_ pluginID: String) {
         GlobalHotKeyManager.shared.unregisterCommands(forPluginID: pluginID)
         IslandSurfaceResolver.shared.unregisterCommands(forPluginID: pluginID)
+    }
+
+    /// 当前打开的插件。未打开时展开主槽是启动器
+    public var openedPlugin: PluginProcessInstance? {
+        guard let openedPluginID else { return nil }
+        return plugin(forID: openedPluginID)
+    }
+
+    /// 进入插件页。不展开岛体，调用方按呈现方式自己决定要不要展开
+    public func openPlugin(_ pluginID: String) {
+        guard plugin(forID: pluginID) != nil else { return }
+        if let ownerID = pageStack.ownerID, ownerID != pluginID {
+            clearMainPageStack()
+        }
+        openedPluginID = pluginID
+        launcherFieldArmed = false
+        IslandWindowCoordinator.shared.resignKeyboard()
+        pokeLauncherPresence()
+    }
+
+    /// 从插件页回到启动器，岛体保持展开
+    public func closePlugin() {
+        openedPluginID = nil
+        clearMainPageStack()
+        launcherFieldArmed = false
+        IslandWindowCoordinator.shared.resignKeyboard()
+        pokeLauncherPresence()
+    }
+
+    /// 收起后回到启动器。下次悬停或点击展开的仍是搜索，不是上次打开的插件
+    public func noteIslandCollapsed() {
+        openedPluginID = nil
+        launcherQuery = ""
+        launcherFieldArmed = false
+        shortcutCapture = nil
+        IslandWindowCoordinator.shared.resignKeyboard()
+        stopLauncherPresence()
+    }
+
+    /// 启动器热键：展开到实况、清空当前插件，并让搜索框持键
+    public func presentLauncher() {
+        openedPluginID = nil
+        launcherQuery = ""
+        let displayID = targetDisplayID ?? IslandWindowCoordinator.shared.currentTargetDisplayID
+        IslandWindowCoordinator.shared.showSurface(.pluginLive, on: displayID)
+        armLauncherField()
+        pokeLauncherPresence()
+    }
+
+    /// 点搜索框。悬停展开不走这里
+    public func armLauncherField() {
+        launcherFieldArmed = true
+        launcherFocusGeneration += 1
+        let displayID = targetDisplayID ?? IslandWindowCoordinator.shared.currentTargetDisplayID
+        IslandWindowCoordinator.shared.requestKeyboard(on: displayID)
+    }
+
+    /// 搜索词命中的命令。空词返回全部已启用命令
+    func matchingLauncherCommands() -> [(PluginProcessInstance, PluginCommand)] {
+        let query = launcherQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return enabledPlugins.flatMap { plugin in
+            (plugin.descriptor?.commands ?? []).map { (plugin, $0) }
+        }
+        .filter { plugin, command in
+            guard !query.isEmpty else { return true }
+            let pluginName = plugin.manifest?.name ?? plugin.id
+            return command.name.lowercased().contains(query)
+                || command.description.lowercased().contains(query)
+                || pluginName.lowercased().contains(query)
+        }
+    }
+
+    /// 回车执行当前搜索的第一条命令
+    public func runLauncherSelection() {
+        guard let first = matchingLauncherCommands().first else { return }
+        triggerCommand(pluginID: first.0.id, command: first.1)
+    }
+
+    /// 启动器快捷键的键帽。搜索行只读这一份。
+    var launcherShortcutSymbols: [String] {
+        GlobalHotKey(shortcut: settingsStore.settings.launcherShortcut)?.keycapSymbols ?? []
+    }
+
+    /// 生效快捷键。有覆盖用覆盖，否则用声明。声明也没有时返回 nil
+    public func effectiveShortcut(pluginID: String, command: PluginCommand) -> String? {
+        let key = UserSettings.commandShortcutKey(pluginID: pluginID, commandID: command.id)
+        if let override = settingsStore.settings.commandShortcutOverrides[key] {
+            return override
+        }
+        return command.shortcut
+    }
+
+    public func hasShortcutOverride(pluginID: String, commandID: String) -> Bool {
+        let key = UserSettings.commandShortcutKey(pluginID: pluginID, commandID: commandID)
+        return settingsStore.settings.commandShortcutOverrides[key] != nil
+    }
+
+    public func beginShortcutCapture(_ target: ShortcutCaptureTarget) {
+        shortcutCapture = target
+        let displayID = targetDisplayID ?? IslandWindowCoordinator.shared.currentTargetDisplayID
+        IslandWindowCoordinator.shared.requestKeyboard(on: displayID)
+    }
+
+    public func cancelShortcutCapture() {
+        shortcutCapture = nil
+        IslandWindowCoordinator.shared.resignKeyboard()
+    }
+
+    /// 录制中的按键。返回 true 表示这次按键已经归录制，不要再当成 Esc 收起
+    public func consumeShortcutCapture(_ event: NSEvent) -> Bool {
+        guard shortcutCapture != nil else { return false }
+        if event.keyCode == 53 {
+            cancelShortcutCapture()
+            return true
+        }
+        guard let hotKey = GlobalHotKey(event: event) else { return true }
+        commitShortcutCapture(hotKey)
+        return true
+    }
+
+    public func clearShortcutOverride(pluginID: String, commandID: String) {
+        let key = UserSettings.commandShortcutKey(pluginID: pluginID, commandID: commandID)
+        settingsStore.update { settings in
+            settings.commandShortcutOverrides.removeValue(forKey: key)
+        }
+        if let instance = plugin(forID: pluginID) {
+            registerCommandChrome(for: instance)
+        }
+    }
+
+    public func resetLauncherShortcut() {
+        settingsStore.update { settings in
+            settings.launcherShortcut = UserSettings.DEFAULT_LAUNCHER_SHORTCUT
+        }
+        registerLauncherHotKey()
+    }
+
+    private func commitShortcutCapture(_ hotKey: GlobalHotKey) {
+        guard let capture = shortcutCapture else { return }
+        let pluginID: String
+        let commandID: String
+        switch capture {
+        case .launcher:
+            pluginID = Self.LAUNCHER_PLUGIN_ID
+            commandID = Self.LAUNCHER_COMMAND_ID
+        case .command(let capturedPluginID, let capturedCommandID):
+            pluginID = capturedPluginID
+            commandID = capturedCommandID
+        }
+        if let owner = GlobalHotKeyManager.shared.owner(of: hotKey),
+           owner.pluginID != pluginID || owner.commandID != commandID {
+            hotKeyConflicts.append(
+                .conflict(shortcut: hotKey.rawRepresentation, existingPluginID: owner.pluginID)
+            )
+            cancelShortcutCapture()
+            return
+        }
+        settingsStore.update { settings in
+            switch capture {
+            case .launcher:
+                settings.launcherShortcut = hotKey.rawRepresentation
+            case .command(let capturedPluginID, let capturedCommandID):
+                let key = UserSettings.commandShortcutKey(
+                    pluginID: capturedPluginID,
+                    commandID: capturedCommandID
+                )
+                settings.commandShortcutOverrides[key] = hotKey.rawRepresentation
+            }
+        }
+        switch capture {
+        case .launcher:
+            registerLauncherHotKey()
+        case .command(let capturedPluginID, _):
+            if let instance = plugin(forID: capturedPluginID) {
+                registerCommandChrome(for: instance)
+            }
+        }
+        cancelShortcutCapture()
+    }
+
+    private func registerLauncherHotKey() {
+        let shortcut = settingsStore.settings.launcherShortcut
+        let normalized = GlobalHotKey(shortcut: shortcut)?.rawRepresentation ?? shortcut
+        forgetHotKeyConflicts(matching: shortcut, also: normalized)
+        GlobalHotKeyManager.shared.unregisterCommands(forPluginID: Self.LAUNCHER_PLUGIN_ID)
+        do {
+            try GlobalHotKeyManager.shared.register(
+                shortcut: shortcut,
+                pluginID: Self.LAUNCHER_PLUGIN_ID,
+                commandID: Self.LAUNCHER_COMMAND_ID
+            ) { [weak self] in
+                self?.presentLauncher()
+            }
+        } catch let error as GlobalHotKeyError {
+            hotKeyConflicts.append(error)
+            onHotKeyConflict?(error)
+        } catch {
+            NSLog("CanopyDeck: 启动器热键注册失败 %@", error.localizedDescription)
+        }
+    }
+
+    private func forgetHotKeyConflicts(matching shortcut: String, also normalized: String) {
+        hotKeyConflicts.removeAll { conflict in
+            switch conflict {
+            case .conflict(let raw, _), .invalidFormat(let raw), .systemRegistrationFailed(let raw):
+                return raw == shortcut || raw == normalized
+            }
+        }
+    }
+
+    private func rememberCommandMessage(_ message: String?, pluginID: String) {
+        guard let message, !message.isEmpty else { return }
+        lastCommandMessages[pluginID] = message
     }
 
     private func deliverExpansionToCurrentFocus() {
@@ -718,12 +970,159 @@ public final class PluginRegistry {
             guard expandedScreenCount > 0 else { return }
             expandedScreenCount -= 1
             if expandedScreenCount == 0 {
+                stopLauncherPresence()
                 xpcLifecycleOwner?.onCollapse(displayID: displayID)
                 xpcLifecycleOwner = nil
                 for plugin in enabledPlugins where plugin.isIdle {
                     plugin.requestShutdown()
                 }
             }
+        }
+        if isExpanded {
+            pokeLauncherPresence()
+        }
+    }
+
+    /// 声明了启动器卡片、且当前启用的插件。优先级高的在前，同优先级按插件 ID 排序。
+    private func launcherCardPlugins() -> [PluginProcessInstance] {
+        enabledPlugins
+            .filter { $0.descriptor?.showsLauncherCard == true }
+            .sorted { lhs, rhs in
+                if lhs.effectivePriority != rhs.effectivePriority {
+                    return lhs.effectivePriority > rhs.effectivePriority
+                }
+                return lhs.id < rhs.id
+            }
+    }
+
+    /// 实际画在启动器上的常驻插件。没选过时取优先级靠前的若干个，选过之后只认名单，并且不超过上限。
+    public func residentPlugins() -> [PluginProcessInstance] {
+        let capable = launcherCardPlugins()
+        let limit = SettingsLimits.LAUNCHER_RESIDENT_LIMIT
+        if let chosen = settingsStore.settings.launcherResidentPluginIDs {
+            return Array(capable.filter { chosen.contains($0.id) }.prefix(limit))
+        }
+        return Array(capable.prefix(limit))
+    }
+
+    public func isLauncherResident(_ pluginID: String) -> Bool {
+        residentPlugins().contains { $0.id == pluginID }
+    }
+
+    /// 还没常驻、且名额已满时不能再打开。已经常驻的可以关掉。
+    public func canEditLauncherResident(_ pluginID: String) -> Bool {
+        if isLauncherResident(pluginID) { return true }
+        return residentPlugins().count < SettingsLimits.LAUNCHER_RESIDENT_LIMIT
+    }
+
+    public func launcherResidentHint(for pluginID: String) -> String? {
+        guard !isLauncherResident(pluginID),
+              residentPlugins().count >= SettingsLimits.LAUNCHER_RESIDENT_LIMIT else {
+            return nil
+        }
+        return "最多常驻 \(SettingsLimits.LAUNCHER_RESIDENT_LIMIT) 个"
+    }
+
+    public func setLauncherResident(_ isOn: Bool, pluginID: String) {
+        guard plugin(forID: pluginID)?.descriptor?.showsLauncherCard == true else { return }
+        var chosen = settingsStore.settings.launcherResidentPluginIDs
+            ?? Set(residentPlugins().map(\.id))
+        if isOn {
+            if !isLauncherResident(pluginID),
+               residentPlugins().count >= SettingsLimits.LAUNCHER_RESIDENT_LIMIT {
+                return
+            }
+            chosen.insert(pluginID)
+        } else {
+            chosen.remove(pluginID)
+        }
+        settingsStore.update { settings in
+            settings.launcherResidentPluginIDs = chosen
+        }
+        pokeLauncherPresence()
+    }
+
+    private func needsFinderContext(_ plugin: PluginProcessInstance) -> Bool {
+        plugin.descriptor?.commands.contains { $0.contexts.contains(.finderTargets) } == true
+    }
+
+    /// 启动器可见时刷新常驻插件。打开了需要访达路径的插件页时，只刷新那一个。
+    private func pokeLauncherPresence() {
+        guard expandedScreenCount > 0 else {
+            stopLauncherPresence()
+            return
+        }
+        let openedNeedsFinder = openedPlugin.map { needsFinderContext($0) } ?? false
+        let hasWork = openedPluginID == nil ? !residentPlugins().isEmpty : openedNeedsFinder
+        guard hasWork else {
+            stopLauncherPresence()
+            return
+        }
+        if launcherPresenceTask == nil {
+            launcherPresenceTask = Task { [weak self] in
+                while !Task.isCancelled {
+                    await self?.refreshLauncherPresence()
+                    let nanos = UInt64(FluidTheme.Timing.LAUNCHER_CONTEXT_INTERVAL * 1_000_000_000)
+                    try? await Task.sleep(nanoseconds: nanos)
+                }
+            }
+        } else {
+            Task { await self.refreshLauncherPresence() }
+        }
+    }
+
+    private func stopLauncherPresence() {
+        launcherPresenceTask?.cancel()
+        launcherPresenceTask = nil
+    }
+
+    private func refreshLauncherPresence() async {
+        if let existing = launcherContextRefresh {
+            await existing.value
+            return
+        }
+        let task = Task { @MainActor in
+            await self.refreshLauncherPresenceNow()
+        }
+        launcherContextRefresh = task
+        await task.value
+        launcherContextRefresh = nil
+    }
+
+    private func refreshLauncherPresenceNow() async {
+        guard expandedScreenCount > 0 else { return }
+        if openedPluginID == nil {
+            for plugin in residentPlugins() {
+                try? await ensureRunning(plugin)
+            }
+        }
+        let targets: [PluginProcessInstance]
+        if let opened = openedPlugin, needsFinderContext(opened) {
+            targets = [opened]
+        } else if openedPluginID == nil {
+            targets = residentPlugins().filter { needsFinderContext($0) }
+        } else {
+            targets = []
+        }
+        guard !targets.isEmpty else { return }
+        let parameters = await finderContextParameters()
+        for plugin in targets {
+            guard expandedScreenCount > 0, !Task.isCancelled else { return }
+            try? await ensureRunning(plugin)
+            guard expandedScreenCount > 0, !Task.isCancelled else { return }
+            guard plugin.isProcessRunning || plugin.executableURL == nil else { continue }
+            await plugin.deliverLauncherContext(parameters)
+        }
+    }
+
+    private func finderContextParameters() async -> [String: String] {
+        do {
+            let paths = try await FinderTargetResolver.resolve()
+            return [PluginCommandContext.finderTargets.rawValue: paths.joined(separator: "\n")]
+        } catch let failure as FinderTargetResolver.Failure {
+            return [PluginCommandContext.finderTargetsMessageKey: failure.message]
+        } catch {
+            return [PluginCommandContext.finderTargetsMessageKey: "无法读取 Finder 窗口"]
         }
     }
 }

@@ -8,12 +8,16 @@ import Foundation
 public struct PluginSnapshot: Codable, Sendable, Equatable {
     public let indicatorContent: PluginIndicatorContent?
     public let mainContent: PluginContent
+    /// 启动器搜索框下方的摘要。没有声明常驻、或用户没把它选进常驻名单时，宿主不画。
+    public let launcherContent: PluginContent?
     
     public init(
         indicatorContent: PluginIndicatorContent? = nil,
-        mainContent: PluginContent
+        mainContent: PluginContent,
+        launcherContent: PluginContent? = nil
     ) {
         self.indicatorContent = indicatorContent
         self.mainContent = mainContent
+        self.launcherContent = launcherContent
     }
 }

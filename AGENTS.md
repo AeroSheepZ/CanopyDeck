@@ -200,9 +200,13 @@ CanopyDeck/
 
 - **生命周期能耗闭环**：收起通知到达后，插件必须挂起为展开页准备的高频计时器与密集计算。宿主空闲态保持 0 CPU。通知的派发次数见下方引用计数条目；
 
-- **进程去留**：退出仅当同时满足两条：该插件没有紧凑指示内容，且全平台展开计数为 0。此时宿主派发 `shutdownRequest`，插件主动退出。展开计数大于 0，或该插件仍有紧凑指示内容时，进程保持运行。有指示内容而岛已收起时，只保留该指示所需的慢更新，节奏由插件自己保持。`isEngaged` 只参与展开焦点仲裁，不单独保留进程。用户关掉耳翼展示只影响绘制（3.1 `compactWingVisibility(settings:)`），不因此退出进程；
+- **进程去留**：退出仅当同时满足两条：该插件没有紧凑指示内容，且全平台展开计数为 0。此时宿主派发 `shutdownRequest`，插件主动退出。展开计数大于 0，或该插件仍有紧凑指示内容时，进程保持运行。有指示内容而岛已收起时，只保留该指示所需的慢更新，节奏由插件自己保持。`isEngaged` 不决定用户看见哪一页，也不单独保留进程。紧凑态怎么画这些指示器见 3.1。快照里的指示内容仍按本条留住进程；
 
-- **激活仲裁唯一事实**：多插件激活由 `PluginRegistry` 统一仲裁——持有实况内容（`isEngaged`）的插件中优先级最高者胜出，全部无实况时严格返回 nil（坚守零面孔铁律 docs §5.2，自然回落空态占位）。进程内对同一插件 ID 再次 `register` 一律 Fail-Fast。目录扫描同一 ID 只保留先遇到的一份，顺序为内置 `Resources/Plugins`、用户目录、开发目录 `Plugins-Dev`，后来的记日志跳过；
+- **展开第一页是启动器**：悬停、点击与托盘切换展开后，实况主槽是命令搜索。搜索为空时，命令列表上方先画常驻摘要卡片，高度不超过 `FluidTheme.Dimension.LAUNCHER_CARD_MAX_HEIGHT`；一开始输入就只留过滤后的命令。一行是一条命令。副标题是插件名，说明非空时接在插件名后面。`.toast` 与 `.silent` 就地执行，留在启动器；`.page` 和「打开插件」写入 `PluginRegistry.openedPluginID`。已打开插件有 `mainContent` 时主槽画它，没有时宿主按命令清单画一页。收起清空打开的插件，下次展开仍是启动器。启动器快捷键的默认值是 `UserSettings.DEFAULT_LAUNCHER_SHORTCUT`，设置里的覆盖存在 `UserSettings.launcherShortcut` 与 `UserSettings.commandShortcutOverrides`。右耳翼只放当前打开插件的命令和返回启动器；启动器的右耳翼只有设置入口。耳翼由宿主绘制，插件不提交耳翼内容树。启动器不是新的插槽填充者，状态机仍只认识已登记的面板；
+
+- **常驻摘要由用户决定**：插件用 `PluginDescriptor.showsLauncherCard` 声明可以出卡片，用快照的 `launcherContent` 提供摘要。谁真正常驻存在 `UserSettings.launcherResidentPluginIDs`。nil 表示还没选过，宿主按优先级取不超过 `SettingsLimits.LAUNCHER_RESIDENT_LIMIT` 个已声明卡片且当前启用的插件；空集合表示一张都不显示。名额已满时不能再打开，也不会挤掉已经常驻的。关掉一个才空出名额。没声明卡片的插件不出现这行开关。启动器可见时只为当前常驻插件拉起进程；打开了命令需要访达目标的插件时，只为那一个刷新路径。读取节奏是 `FluidTheme.Timing.LAUNCHER_CONTEXT_INTERVAL`，收起后停止，再按上面的进程去留决定是否退出。路径仍由宿主解析，插件不得自己向访达发 Apple Event；
+
+- **激活仲裁唯一事实**：`PluginRegistry.activePlugin` 仍是启用且 `isEngaged` 的最高优先级插件，全部无实况时严格返回 nil。它只服务生命周期派发，不挑选展开页。进程内对同一插件 ID 再次 `register` 一律 Fail-Fast。目录扫描同一 ID 只保留先遇到的一份，顺序为内置 `Resources/Plugins`、用户目录、开发目录 `Plugins-Dev`，后来的记日志跳过；
 
 - **多屏生命周期引用计数**：全平台一个展开计数。0→1 派发一次 `onExpand(displayID:)`，1→0 派发一次 `onCollapse(displayID:)`。`displayID` 只标识把计数推过该边界的那块屏，不表示当前展开中的屏集合。拔屏且该屏处于展开态时，由 `IslandWindowCoordinator.reconcilePanels` 补发收起，避免计数泄漏。v1 快照不按屏区分内容；
 
@@ -230,7 +234,7 @@ CanopyDeck/
 
 - **冷启动首帧硬件死区隐匿**：视口建立首帧，胶囊宽度必须严格钳制为物理刘海硬件宽度（`physicalNotchRect.width`），耳翼完全收拢于不可见硬件死区内，严禁首帧直接跳变为终态宽度导致视觉跳闪——该收敛目标与「紧凑态耳翼收拢」严格同值（见 3.1）；
 
-- **流体弹簧展翅唤醒**：在微延迟（常量见 `FluidTheme.Timing.WAKEUP_ANIMATION_DELAY`）后由流体弹簧（常量见 `FluidTheme.Animation.FLUID_SPRING`）平滑向两端拉伸长出耳翼，耳翼内容同步执行微缩放与淡入；
+- **流体弹簧展翅唤醒**：在微延迟（常量见 `FluidTheme.Timing.WAKEUP_ANIMATION_DELAY`）后由流体弹簧（常量见 `FluidTheme.Animation.FLUID_SPRING`）过渡到布局引擎给出的紧凑宽度。实况通道不报告紧凑内容时，这个宽度与物理刘海等宽，不往菜单栏伸出；
 
 - **非对称三区拓扑唯一事实**：胶囊内部所有交互与内容必须严格由 `IslandSpatialLayout` 空间拓扑网格驱动，禁止任何内容与物理刘海硬件死区（`hardwareNotchBounds`）产生重叠；展开态必须 100% 榨干利用刘海左右两翼空间（`leadingWingBounds` 与 `trailingWingBounds`），主视口安全下沉坐落于 `subNotchContentBounds`。
 
@@ -268,7 +272,9 @@ CanopyDeck/
 
   - 顶部保留硬件级平滑耳翼（半径常量见 `FluidTheme.CornerRadius.TOP_EAR`，上限常量见 `FluidTheme.CornerRadius.TOP_EAR_MAX`）；
 
-  - 紧凑态有效宽度唯一由 `IslandLayoutEngine.layout` 定夺，**左右耳翼各自独立伸缩**：每侧跨度 0 或 `FluidTheme.Dimension.EAR_WING_SPAN`，胶囊宽度 = 物理刘海宽 + 左跨度 + 右跨度；两侧全收拢时与物理刘海全等宽（屏上不可见）。该侧收拢判定 = 未完成冷启动唤醒（整体收拢）**或**该侧展示判定为假——展示判定唯一出处为 `IslandSurface.compactWingVisibility(settings:)`（= 总开关 `UserSettings.showWingContent` && 该侧子开关 `showLeadingWingContent` / `showTrailingWingContent` && 该侧存在紧凑内容）。耳翼是紧凑态插件内容的**唯一**落点，无内容可承载的一侧耳翼没有任何存在理由，冷启动隐匿与无内容收拢收敛到同一几何目标，判定唯一定夺于布局引擎入参，**严禁在渲染层或交互层另立同义判定**；
+  - 紧凑态有效宽度唯一由 `IslandLayoutEngine.layout` 定夺，**左右耳翼各自独立伸缩**：每侧跨度 0 或 `FluidTheme.Dimension.EAR_WING_SPAN`，胶囊宽度 = 物理刘海宽 + 左跨度 + 右跨度；两侧全收拢时与物理刘海全等宽（屏上不可见）。该侧收拢判定 = 未完成冷启动唤醒（整体收拢）**或**该侧展示判定为假——展示判定唯一出处为 `IslandSurface.compactWingVisibility(settings:)`（= 总开关 `UserSettings.showWingContent` && 该侧子开关 `showLeadingWingContent` / `showTrailingWingContent` && 该侧存在紧凑内容）。耳翼是紧凑态插件内容的**唯一**落点，无内容可承载的一侧耳翼没有任何存在理由。冷启动隐匿与无内容收拢收敛到同一几何目标，判定唯一定夺于布局引擎入参，**严禁在渲染层或交互层另立同义判定**；
+
+  - **实况通道的紧凑内容**：左耳翼画当前启用插件里优先级最高的一条 `indicatorContent`，右耳翼画其余指示器，数量上限 `FluidTheme.Chrome.INDICATOR_MAX_VISIBLE_COUNT`，放不下的截断。没有指示器的一侧不报告内容，该侧不伸出。设置页耳翼开关只在本屏 `NotchGeometry.hasPhysicalNotch` 为真时可改；
 
   - **耳翼收拢必须贯通三处同源消费方**：渲染层（`IslandHostView`）、Hit-Test 层（`IslandHostingView.currentIslandBounds`）与悬停感知层（`InteractionMonitor.isCursorInsideIsland`）必须以同一复合判定（`IslandSurface.compactWingVisibility(settings:)`，单一出处）调用同一布局引擎。任一处漏传，都会让某个消费方仍按耳翼延伸态计算，表现为「看不见的耳翼照样能唤起」或反之；因此 `showsLeadingWingContent` / `showsTrailingWingContent` 是**必填入参、不设默认值**，由编译器强制每个调用点显式表态；
 
@@ -334,7 +340,7 @@ CanopyDeck/
 
   - 点击与键盘**不得并入移动节流**：被 `FluidTheme.Timing.MOUSE_THROTTLE_INTERVAL` 吞掉的点击直接表现为「点了没反应」；岛外点击收起的判定必须**早于**屏幕下半部熔断短路，否则屏幕下半部的点击无法收起，收起通路随即残缺。
 
-  - **应用不在前台时的移动采样**：全局监视器收不到落在未激活面板上的移动。辅助功能已授权时，`InteractionMonitor` 用只听不改的事件钩补这一段 `mouseMoved`；应用已在前台时不与本地监视重复采样。`IslandPanel` 使用 `.nonactivatingPanel`，点击岛体不激活应用。
+  - **应用不在前台时的移动采样**：全局监视器收不到落在未激活面板上的移动。辅助功能已授权时，`InteractionMonitor` 用只听不改的事件钩补这一段 `mouseMoved`；应用已在前台时不与本地监视重复采样。`IslandPanel` 使用 `.nonactivatingPanel`，点击岛体不激活应用。悬停与点击展开不得 `makeKey()`。`canBecomeKey` 仅当本屏已被登记为持键屏时为真。点启动器搜索框、启动器热键、以及设置页录制快捷键才走 `IslandWindowCoordinator.requestKeyboard(on:)`。收起、离开搜索、结束录制时 `resignKeyboard()`。录制中的按键由 `PluginRegistry.consumeShortcutCapture` 处理：Esc 取消录制，不收起岛体；
 
   - **点击展开后的短窗口**：点击展开后、尚未确认光标在岛内之前，忽略尚未确认的悬停离开。已经确认在岛内的离开仍收起。窗口时长是 `FluidTheme.Timing.CLICK_EXPAND_SETTLE`。同一次点击不得连着展开又收起，间隔是 `FluidTheme.Timing.CLICK_TOGGLE_COALESCE`。
 

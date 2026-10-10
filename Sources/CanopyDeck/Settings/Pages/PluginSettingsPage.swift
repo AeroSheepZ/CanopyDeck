@@ -53,6 +53,7 @@ struct PluginSettingsPage: View {
     
     private var pluginList: some View {
         VStack(spacing: FluidTheme.Panel.SECTION_GAP) {
+            launcherShortcutCard
             hotKeyConflictsCard
             ForEach(installSession.blockOrder, id: \.self) { block in
                 switch block {
@@ -67,6 +68,53 @@ struct PluginSettingsPage: View {
         }
     }
     
+    private var launcherShortcutCard: some View {
+        SettingsCard("启动器") {
+            HStack(alignment: .center, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                    Text("搜索命令")
+                        .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
+                        .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+                    Text("展开后在主槽搜索。点快捷键后按下新的组合，Esc 取消。")
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                        .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                shortcutCaptureButton(
+                    shortcut: settingsStore.settings.launcherShortcut,
+                    isCapturing: pluginRegistry.shortcutCapture == .launcher
+                ) {
+                    pluginRegistry.beginShortcutCapture(.launcher)
+                }
+                if settingsStore.settings.launcherShortcut != UserSettings.DEFAULT_LAUNCHER_SHORTCUT {
+                    Button("默认") {
+                        pluginRegistry.resetLauncherShortcut()
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                    .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+                }
+            }
+        }
+    }
+
+    private func shortcutCaptureButton(
+        shortcut: String?,
+        isCapturing: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            if isCapturing {
+                Text("请按下快捷键")
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
+                    .foregroundStyle(FluidTheme.Panel.ACCENT_COLOR)
+            } else {
+                shortcutLabel(shortcut)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
     // MARK: - 快捷键冲突警示卡片 (Spec 5.3 裁决支持)
     
     @ViewBuilder
@@ -390,6 +438,18 @@ struct PluginSettingsPage: View {
                         .labelsHidden()
                         .disabled(instance.isDegraded)
                 }
+                if instance.descriptor?.showsLauncherCard == true {
+                    SettingsRowDivider()
+                    SettingsToggleRow(
+                        label: "在启动器常驻",
+                        hint: pluginRegistry.launcherResidentHint(for: instance.id),
+                        isEnabled: isEnabled && !instance.isDegraded && pluginRegistry.canEditLauncherResident(instance.id),
+                        isOn: Binding(
+                            get: { pluginRegistry.isLauncherResident(instance.id) },
+                            set: { pluginRegistry.setLauncherResident($0, pluginID: instance.id) }
+                        )
+                    )
+                }
                 if let detail = installSession.detail(for: instance.id), detail.offersUninstall {
                     SettingsRowDivider()
                     uninstallRow(pluginID: instance.id, operation: detail.operation)
@@ -429,7 +489,20 @@ struct PluginSettingsPage: View {
                     .foregroundColor(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
                     .lineLimit(1)
                 Spacer(minLength: FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
-                shortcutLabel(command.shortcut)
+                shortcutCaptureButton(
+                    shortcut: pluginRegistry.effectiveShortcut(pluginID: pluginID, command: command),
+                    isCapturing: pluginRegistry.shortcutCapture == .command(pluginID: pluginID, commandID: command.id)
+                ) {
+                    pluginRegistry.beginShortcutCapture(.command(pluginID: pluginID, commandID: command.id))
+                }
+                if pluginRegistry.hasShortcutOverride(pluginID: pluginID, commandID: command.id) {
+                    Button("默认") {
+                        pluginRegistry.clearShortcutOverride(pluginID: pluginID, commandID: command.id)
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                    .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+                }
             }
             if !command.description.isEmpty {
                 Text(command.description)
@@ -543,7 +616,10 @@ struct PluginSettingsPage: View {
     
     private func declaredShortcuts(of instance: PluginProcessInstance) -> [String] {
         (instance.descriptor?.commands ?? []).compactMap { command in
-            guard let shortcut = command.shortcut, !shortcut.isEmpty else { return nil }
+            guard let shortcut = pluginRegistry.effectiveShortcut(pluginID: instance.id, command: command),
+                  !shortcut.isEmpty else {
+                return nil
+            }
             return shortcut
         }
     }
@@ -571,7 +647,10 @@ struct PluginSettingsPage: View {
     
     /// 这条命令的快捷键没有注册成功时，返回要标在行上的原因。
     private func commandIssue(pluginID: String, command: PluginCommand) -> String? {
-        guard let shortcut = command.shortcut, !shortcut.isEmpty else { return nil }
+        guard let shortcut = pluginRegistry.effectiveShortcut(pluginID: pluginID, command: command),
+              !shortcut.isEmpty else {
+            return nil
+        }
         let normalized = GlobalHotKey(shortcut: shortcut)?.rawRepresentation ?? shortcut
         for conflict in pluginRegistry.hotKeyConflicts {
             let matches: Bool

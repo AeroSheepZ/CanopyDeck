@@ -199,8 +199,11 @@ struct IslandHostView: View {
             }
         }
         .onChange(of: stateMachine.currentState) { _, newState in
-            if !newState.isExpanded && stateMachine.consumeExplicitCollapse() {
-                pluginRegistry.clearMainPageStack()
+            if !newState.isExpanded {
+                pluginRegistry.noteIslandCollapsed()
+                if stateMachine.consumeExplicitCollapse() {
+                    pluginRegistry.clearMainPageStack()
+                }
             }
             // 展开态变化上报注册表：引用计数驱动激活插件的 onExpand/onCollapse 能耗闭环（携带 displayID）
             pluginRegistry.noteIslandExpansionDidChange(isExpanded: newState.isExpanded, displayID: displayID)

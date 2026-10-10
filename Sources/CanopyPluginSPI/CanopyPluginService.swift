@@ -22,8 +22,13 @@ public protocol CanopyPluginService: AnyObject, Sendable {
     
     /// 偏好值下发（握手后全量下发 + 设置面板变更增量推送）
     func applyPreferences(values: PluginPreferenceValues)
+
+    /// 启动器或本插件页面可见时，宿主把代取的上下文推过来。插件用它刷新常驻摘要。
+    func applyLauncherContext(_ parameters: [String: String])
 }
 
 public extension CanopyPluginService {
     func shutdownRequest() {}
+
+    func applyLauncherContext(_ parameters: [String: String]) {}
 }

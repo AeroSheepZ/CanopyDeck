@@ -4,8 +4,10 @@ import AppKit
 /// CanopyDeck 核心吸顶浮动 NSPanel
 /// 采用 StableViewport 模式：窗口 Frame 固定且常驻吸顶，杜绝频繁创建/销毁导致的渲染撕裂
 final class IslandPanel: NSPanel {
-    
-    init(contentRect: NSRect) {
+    let displayID: CGDirectDisplayID
+
+    init(contentRect: NSRect, displayID: CGDirectDisplayID) {
+        self.displayID = displayID
         super.init(
             contentRect: contentRect,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -38,7 +40,7 @@ final class IslandPanel: NSPanel {
             .ignoresCycle
         ]
         
-        // 4. 默认绝不抢占前台键盘焦点
+        // 4. 悬停展开不抢键盘。只有启动器搜索或快捷键录制把本屏登记为持键屏后，才能成为 key window
         self.hidesOnDeactivate = false
         // 面板为一次性生命周期：屏幕拔出即关闭释放，绝不复用已关闭窗口，杜绝悬挂
         self.isReleasedWhenClosed = true
@@ -46,7 +48,9 @@ final class IslandPanel: NSPanel {
     }
     
     override var canBecomeKey: Bool {
-        return false
+        MainActor.assumeIsolated {
+            IslandWindowCoordinator.shared.allowsKey(for: displayID)
+        }
     }
     
     override var canBecomeMain: Bool {

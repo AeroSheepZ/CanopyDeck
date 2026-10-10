@@ -15,6 +15,11 @@ final class OpenInTerminalService: CanopyPluginService, @unchecked Sendable {
     private static let OPEN_EDITOR = "openInEditor"
     private static let COPY_PATH = "copyPath"
     private static let SELECT_ONE = "请只选中一项"
+    private static let OPEN_TERMINAL_SHORTCUT = "ctrl+opt+t"
+    private static let OPEN_EDITOR_SHORTCUT = "ctrl+opt+e"
+    private static let COPY_PATH_SHORTCUT = "ctrl+opt+c"
+    private static let PAGE_WIDTH: Double = 440
+    private static let PAGE_HEIGHT: Double = 220
 
     private struct AppChoice {
         let bundleID: String
@@ -35,8 +40,15 @@ final class OpenInTerminalService: CanopyPluginService, @unchecked Sendable {
     private let lock = NSLock()
     private var terminalBundleID = DEFAULT_TERMINAL
     private var editorBundleID = DEFAULT_EDITOR
+    private var host: (any PluginHost)?
+    private var finderPaths: [String] = []
+    private var finderFailure: String?
 
-    func setHost(_ host: (any PluginHost)?) {}
+    func setHost(_ host: (any PluginHost)?) {
+        lock.lock()
+        self.host = host
+        lock.unlock()
+    }
 
     func descriptor(apiVersion: Int) async throws -> PluginDescriptor {
         guard apiVersion == CanopyPluginXPCConstants.currentAPIVersion else {
@@ -70,7 +82,7 @@ final class OpenInTerminalService: CanopyPluginService, @unchecked Sendable {
                     name: "在终端打开",
                     iconSystemName: "terminal",
                     description: "用所选终端打开当前访达目标",
-                    shortcut: "ctrl+opt+t",
+                    shortcut: Self.OPEN_TERMINAL_SHORTCUT,
                     presentation: .toast,
                     contexts: [.finderTargets]
                 ),
@@ -79,7 +91,7 @@ final class OpenInTerminalService: CanopyPluginService, @unchecked Sendable {
                     name: "在编辑器打开",
                     iconSystemName: "chevron.left.forwardslash.chevron.right",
                     description: "用所选编辑器打开当前访达目标",
-                    shortcut: "ctrl+opt+e",
+                    shortcut: Self.OPEN_EDITOR_SHORTCUT,
                     presentation: .toast,
                     contexts: [.finderTargets]
                 ),
@@ -88,12 +100,13 @@ final class OpenInTerminalService: CanopyPluginService, @unchecked Sendable {
                     name: "复制路径",
                     iconSystemName: "doc.on.doc",
                     description: "复制当前访达目标的路径",
-                    shortcut: "ctrl+opt+c",
+                    shortcut: Self.COPY_PATH_SHORTCUT,
                     presentation: .toast,
                     contexts: [.finderTargets]
                 )
             ],
-            preferredExpandedSize: PluginSize(width: 360, height: 80),
+            showsLauncherCard: true,
+            preferredExpandedSize: PluginSize(width: Self.PAGE_WIDTH, height: Self.PAGE_HEIGHT),
             apiVersion: CanopyPluginXPCConstants.currentAPIVersion
         )
     }
@@ -115,7 +128,34 @@ final class OpenInTerminalService: CanopyPluginService, @unchecked Sendable {
     }
 
     func perform(action: PluginAction) async throws -> PluginCommandResult {
-        throw CanopyPluginXPCError.invalidResponse
+        let stored = currentFinder()
+        if let failure = stored.failure {
+            return PluginCommandResult(message: failure)
+        }
+        switch action.actionID {
+        case Self.OPEN_TERMINAL:
+            return await openSingle(paths: stored.paths, choices: Self.terminals, bundleID: currentTerminal(), useParentOfFile: true)
+        case Self.OPEN_EDITOR:
+            return await openSingle(paths: stored.paths, choices: Self.editors, bundleID: currentEditor(), useParentOfFile: false)
+        case Self.COPY_PATH:
+            return copy(stored.paths)
+        default:
+            throw CanopyPluginXPCError.invalidResponse
+        }
+    }
+
+    func applyLauncherContext(_ parameters: [String: String]) {
+        let paths = (parameters[PluginCommandContext.finderTargets.rawValue] ?? "")
+            .split(whereSeparator: \.isNewline)
+            .map(String.init)
+        let failure = parameters[PluginCommandContext.finderTargetsMessageKey]
+        lock.lock()
+        finderPaths = paths
+        finderFailure = failure
+        let host = self.host
+        let snapshot = makeSnapshot(paths: paths, failure: failure)
+        lock.unlock()
+        host?.publish(snapshot: snapshot)
     }
 
     func onExpand(displayID: UInt32) {}
@@ -135,6 +175,45 @@ final class OpenInTerminalService: CanopyPluginService, @unchecked Sendable {
             editorBundleID = bundleID
         }
         lock.unlock()
+    }
+
+    private func currentFinder() -> (paths: [String], failure: String?) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (finderPaths, finderFailure)
+    }
+
+    private func makeSnapshot(paths: [String], failure: String?) -> PluginSnapshot {
+        let summary = pathSummary(paths: paths, failure: failure)
+        let launcher = PluginContent.text(
+            summary,
+            style: PluginTextStyle(fontScale: .small, isSecondary: failure != nil)
+        )
+        let page = PluginContent.stack([
+            .text(failure == nil ? "当前访达目标" : "访达", style: PluginTextStyle(fontScale: .small, isSecondary: true)),
+            .text(summary, style: PluginTextStyle(fontScale: .readout, isBold: failure == nil)),
+            commandLine(id: Self.OPEN_TERMINAL, title: "在终端打开", shortcut: Self.OPEN_TERMINAL_SHORTCUT),
+            commandLine(id: Self.OPEN_EDITOR, title: "在编辑器打开", shortcut: Self.OPEN_EDITOR_SHORTCUT),
+            commandLine(id: Self.COPY_PATH, title: "复制路径", shortcut: Self.COPY_PATH_SHORTCUT)
+        ], spacing: .compact)
+        return PluginSnapshot(mainContent: page, launcherContent: launcher)
+    }
+
+    private func pathSummary(paths: [String], failure: String?) -> String {
+        if let failure, !failure.isEmpty {
+            return failure
+        }
+        if paths.isEmpty {
+            return "正在读取访达目标"
+        }
+        return paths.joined(separator: "\n")
+    }
+
+    private func commandLine(id: String, title: String, shortcut: String) -> PluginContent {
+        .grid([[
+            .action(PluginActionButton(actionID: id, title: title, iconSystemName: nil)),
+            .text(shortcut, style: PluginTextStyle(fontScale: .small, isSecondary: true))
+        ]])
     }
 
     private func currentTerminal() -> String {

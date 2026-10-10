@@ -33,12 +33,13 @@ struct PreferencesSettingsPage: View {
     private var isFlatExternalScreen: Bool {
         screenManager.geometry(for: displayID)?.hasPhysicalNotch == false
     }
-    
-    /// 本屏是否有物理刘海。几何缺失按不适用处理，耳翼开关真实禁用。
+
+    /// 本屏是否有物理刘海。几何缺失按不适用处理，不把缺失猜成刘海屏。
     private var isNotchedScreen: Bool {
         screenManager.geometry(for: displayID)?.hasPhysicalNotch == true
     }
-    
+
+    /// 左右耳翼子开关：总开关关闭或本屏无刘海时一并失效
     private var isWingContentEditable: Bool {
         isNotchedScreen && settingsStore.settings.showWingContent
     }
@@ -143,7 +144,6 @@ struct PreferencesSettingsPage: View {
             
             SettingsRowDivider()
             
-            // 左右子开关：总开关关闭或本屏无刘海时一并失效（见 AGENTS.md 3.3）
             SettingsToggleRow(
                 label: "左耳翼",
                 hint: Self.NOTCH_ONLY_HINT,

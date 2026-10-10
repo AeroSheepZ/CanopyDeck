@@ -29,12 +29,9 @@ public struct UserSettings: Codable, Sendable, Equatable {
     /// `NotchGeometry.ESTIMATED_PHYSICAL_NOTCH_HEIGHT`，单一来源不断链），
     /// 而非菜单栏默认高度——热区高度须与紧凑态胶囊的「刘海高」语义一致。
     public var externalHotZoneDepth: CGFloat
-    /// 紧凑态是否在左右耳翼展示插件内容（总开关）
+    /// 紧凑态是否允许左右耳翼展示内容（总开关）
     ///
-    /// 耳翼是紧凑态插件内容的**唯一**落点：总开关关闭后耳翼没有任何存在理由，紧凑胶囊须整体收拢至物理刘海宽度
-    /// （与「未完成冷启动唤醒」共用同一几何目标，由 `IslandLayoutEngine.layout` 唯一定夺，见 AGENTS.md 3.1）。
-    /// 关闭后不影响展开态在耳翼展示面孔/chrome，也不影响灵动岛悬停展开等常规交互。
-    /// 每侧耳翼的最终展示判定 = 总开关 && 该侧子开关 && 该侧存在紧凑内容（见 `IslandSurface.compactWingVisibility(settings:)`）。
+    /// 展示判定仍是总开关 && 该侧子开关 && 该侧存在紧凑内容（`IslandSurface.compactWingVisibility(settings:)`）。
     public var showWingContent: Bool
     /// 紧凑态左侧耳翼是否允许展示内容（子开关）
     ///
@@ -48,6 +45,20 @@ public struct UserSettings: Codable, Sendable, Equatable {
     public var disabledPluginIDs: Set<String>
     /// 插件私有偏好设置（以插件 ID 为一级键的二级命名空间，对齐 docs 6.2）
     public var pluginPreferences: [String: PluginPreferenceValues]
+    /// 启动器全局快捷键。默认值是 `DEFAULT_LAUNCHER_SHORTCUT`，设置页可以改
+    public var launcherShortcut: String
+    /// 命令快捷键覆盖。键为 `commandShortcutKey(pluginID:commandID:)`，缺席表示沿用插件声明
+    public var commandShortcutOverrides: [String: String]
+    /// 用户选进启动器常驻的插件。nil 表示还没选过，宿主按优先级取不超过 `SettingsLimits.LAUNCHER_RESIDENT_LIMIT` 个已声明卡片的插件。空集合表示一张都不常驻。
+    public var launcherResidentPluginIDs: Set<String>?
+
+    /// 启动器热键的默认声明。设置页清空覆盖后回到这个值
+    public static let DEFAULT_LAUNCHER_SHORTCUT = "ctrl+opt+space"
+
+    /// 命令快捷键覆盖的存储键。插件 ID 与命令 ID 都不含斜杠
+    public static func commandShortcutKey(pluginID: String, commandID: String) -> String {
+        "\(pluginID)/\(commandID)"
+    }
     
     public init(
         hoverExpandDelayMs: Int = Int(FluidTheme.Timing.HOVER_EXPAND_DELAY * 1000),
@@ -62,7 +73,10 @@ public struct UserSettings: Codable, Sendable, Equatable {
         showLeadingWingContent: Bool = true,
         showTrailingWingContent: Bool = true,
         disabledPluginIDs: Set<String> = [],
-        pluginPreferences: [String: PluginPreferenceValues] = [:]
+        pluginPreferences: [String: PluginPreferenceValues] = [:],
+        launcherShortcut: String = DEFAULT_LAUNCHER_SHORTCUT,
+        commandShortcutOverrides: [String: String] = [:],
+        launcherResidentPluginIDs: Set<String>? = nil
     ) {
         self.hoverExpandDelayMs = hoverExpandDelayMs
         self.collapseDelayMs = collapseDelayMs
@@ -77,6 +91,9 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.showTrailingWingContent = showTrailingWingContent
         self.disabledPluginIDs = disabledPluginIDs
         self.pluginPreferences = pluginPreferences
+        self.launcherShortcut = launcherShortcut
+        self.commandShortcutOverrides = commandShortcutOverrides
+        self.launcherResidentPluginIDs = launcherResidentPluginIDs
     }
     
     private enum CodingKeys: String, CodingKey {
@@ -93,6 +110,9 @@ public struct UserSettings: Codable, Sendable, Equatable {
         case showTrailingWingContent
         case disabledPluginIDs
         case pluginPreferences
+        case launcherShortcut
+        case commandShortcutOverrides
+        case launcherResidentPluginIDs
     }
     
     /// 已废弃字段登记：仅供历史持久化载荷识别，解码时显式读取并丢弃，不参与任何运行时语义
@@ -129,6 +149,9 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.showTrailingWingContent = try container.decodeIfPresent(Bool.self, forKey: .showTrailingWingContent) ?? defaults.showTrailingWingContent
         self.disabledPluginIDs = try container.decodeIfPresent(Set<String>.self, forKey: .disabledPluginIDs) ?? defaults.disabledPluginIDs
         self.pluginPreferences = try container.decodeIfPresent([String: PluginPreferenceValues].self, forKey: .pluginPreferences) ?? defaults.pluginPreferences
+        self.launcherShortcut = try container.decodeIfPresent(String.self, forKey: .launcherShortcut) ?? defaults.launcherShortcut
+        self.commandShortcutOverrides = try container.decodeIfPresent([String: String].self, forKey: .commandShortcutOverrides) ?? defaults.commandShortcutOverrides
+        self.launcherResidentPluginIDs = try container.decodeIfPresent(Set<String>.self, forKey: .launcherResidentPluginIDs)
         
         // 已废弃字段的唯一消费者：显式声明「历史上存在该字段且此处有意忽略」
         _ = try deprecated.decodeIfPresent(Bool.self, forKey: .enableHoverToExpand)

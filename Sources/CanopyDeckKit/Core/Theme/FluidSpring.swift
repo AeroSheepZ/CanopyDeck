@@ -50,6 +50,12 @@ public enum FluidTheme {
         public static let TOAST_EXPANDED_WIDTH: CGFloat = 480.0
         /// 轻提示展开高度。要盖住状态栏带、刘海下方呼吸间距、一行正文和展开态底部内边距
         public static let TOAST_EXPANDED_HEIGHT: CGFloat = 112.0
+        /// 启动器与无主槽声明的插件页展开宽度。低于视口上限，并与常见插件主槽同宽，避免进出插件时岛体横跳
+        public static let LAUNCHER_EXPANDED_WIDTH: CGFloat = 440.0
+        /// 启动器展开高度。要放下搜索行和若干命令行，且不得大于 `VIEWPORT_HEIGHT`
+        public static let LAUNCHER_EXPANDED_HEIGHT: CGFloat = 320.0
+        /// 一张常驻摘要的高度上限。插件交来的内容更高时由宿主裁掉，避免一张卡片占满启动器。
+        public static let LAUNCHER_CARD_MAX_HEIGHT: CGFloat = 72.0
         /// 常驻吸顶视口最大宽度（充裕容纳展开态卡片与设置面板）
         public static let MAX_VIEWPORT_WIDTH: CGFloat = 640.0
         /// 常驻吸顶视口固定高度（充裕容纳展开态卡片与设置面板，并为弹簧形变预留过冲余量）
@@ -268,6 +274,8 @@ public enum FluidTheme {
         public static let ENGAGED_DEBOUNCE_INTERVAL: TimeInterval = 0.05
         /// 轻提示停留时长。按能读完一行路径来取
         public static let TOAST_DISPLAY_DURATION: TimeInterval = 2.0
+        /// 启动器常驻摘要所需上下文的刷新间隔。只在启动器或对应插件页可见时跑。
+        public static let LAUNCHER_CONTEXT_INTERVAL: TimeInterval = 2.0
     }
     
     /// 岛内面板通用视觉度量

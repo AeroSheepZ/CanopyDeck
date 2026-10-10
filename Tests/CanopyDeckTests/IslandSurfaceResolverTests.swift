@@ -156,18 +156,16 @@ struct IslandSurfaceResolverTests {
         #expect(resolver.surface(for: cmdB1) != nil)
     }
     
-    @Test("PluginLiveSurface 优先根据激活 XPC 插件声明解析展开画幅与指示器")
+    @Test("PluginLiveSurface 展开默认是启动器，打开插件后才采用该插件画幅")
     @MainActor
     func testPluginLiveSurfaceAdaptsXPCSizeAndIndicator() async throws {
         let registry = PluginRegistry(settingsStore: SettingsStore(userDefaults: UserDefaults(suiteName: "test.size.\(UUID().uuidString)")!))
         let surface = PluginLiveSurface(pluginRegistry: registry)
         
-        // 初始无插件：默认尺寸，无指示器
-        #expect(surface.preferredExpandedSize.width == FluidTheme.Dimension.DEFAULT_EXTENDED_WIDTH)
-        #expect(surface.preferredExpandedSize.height == FluidTheme.Dimension.DEFAULT_EXTENDED_HEIGHT)
+        #expect(surface.preferredExpandedSize.width == FluidTheme.Dimension.LAUNCHER_EXPANDED_WIDTH)
+        #expect(surface.preferredExpandedSize.height == FluidTheme.Dimension.LAUNCHER_EXPANDED_HEIGHT)
         #expect(surface.compactLeadingView() == nil)
         
-        // 注册带指示器与尺寸的 XPC 插件
         let desc = PluginDescriptor(
             manifest: PluginManifest(id: "xpc.ui", name: "UI Plugin", priority: .contextualMedia),
             preferredExpandedSize: PluginSize(width: 480, height: 260),
@@ -184,12 +182,17 @@ struct IslandSurfaceResolverTests {
         registry.register(instance)
         _ = try? await instance.handshake()
         
+        #expect(surface.preferredExpandedSize.width == FluidTheme.Dimension.LAUNCHER_EXPANDED_WIDTH)
+        #expect(surface.compactLeadingView() != nil)
+        #expect(surface.compactTrailingView() == nil)
+        
+        registry.openPlugin("xpc.ui")
         #expect(surface.preferredExpandedSize.width == 480)
         #expect(surface.preferredExpandedSize.height == 260)
         #expect(surface.compactLeadingView() != nil)
         
         let context = IslandSurfaceContext(displayID: 0, showSurface: { _ in })
         #expect(surface.expandedLeadingView(context: context) != nil)
-        #expect(surface.expandedMainView(context: context) != nil)
+        #expect(surface.expandedTrailingView(context: context) != nil)
     }
 }

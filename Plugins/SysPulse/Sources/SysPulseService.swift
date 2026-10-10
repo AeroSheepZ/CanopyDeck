@@ -88,7 +88,7 @@ public final class SysPulseService: CanopyPluginService, @unchecked Sendable {
                     step: Self.HIGH_LOAD_THRESHOLD_STEP,
                     defaultValue: Self.DEFAULT_HIGH_LOAD_THRESHOLD
                 ),
-                .picker(id: "primaryMetric", label: "紧凑耳翼首选指标", options: [
+                .picker(id: "primaryMetric", label: "启动器卡片主读数", options: [
                     PreferenceOption(value: PrimaryMetric.cpu.rawValue, label: "CPU 负载"),
                     PreferenceOption(value: PrimaryMetric.memory.rawValue, label: "内存占用")
                 ], defaultValue: PrimaryMetric.cpu.rawValue)
@@ -106,6 +106,7 @@ public final class SysPulseService: CanopyPluginService, @unchecked Sendable {
                 defaultIconSystemName: "cpu",
                 level: .normal
             ),
+            showsLauncherCard: true,
             preferredExpandedSize: PluginSize(width: Self.EXPANDED_WIDTH, height: Self.EXPANDED_HEIGHT),
             apiVersion: CanopyPluginXPCConstants.currentAPIVersion
         )
@@ -257,7 +258,14 @@ public final class SysPulseService: CanopyPluginService, @unchecked Sendable {
             cpuSamples: cpuSamples,
             memorySamples: memorySamples
         )
-        return PluginSnapshot(indicatorContent: indicator, mainContent: content)
+        return PluginSnapshot(
+            indicatorContent: indicator,
+            mainContent: content,
+            launcherContent: buildLauncherContent(
+                metrics: metrics,
+                isHighLoad: isHighLoad
+            )
+        )
     }
     
     private func recordWave(cpu: Double, memory: Double) {
@@ -356,6 +364,33 @@ public final class SysPulseService: CanopyPluginService, @unchecked Sendable {
         ] + pairedRows(secondary), spacing: .regular)
     }
     
+    /// 启动器卡片只放三项读数。主读数用大号，其余用小号。波形留在打开后的主槽。
+    private func buildLauncherContent(metrics: SystemMetrics, isHighLoad: Bool) -> PluginContent {
+        lock.lock()
+        let metric = primaryMetric
+        lock.unlock()
+        let cpuValue = String(format: "%.0f%%", metrics.cpuUsage * 100.0)
+        let memoryValue = String(format: "%.0f%%", metrics.memoryUsage * 100.0)
+        return .grid([[
+            launcherReadout("CPU", value: cpuValue, emphasized: metric == .cpu, warning: isHighLoad && metric == .cpu),
+            launcherReadout("内存", value: memoryValue, emphasized: metric == .memory, warning: false),
+            launcherReadout("已运行", value: formatUptime(metrics.uptime), emphasized: false, warning: false)
+        ]])
+    }
+
+    private func launcherReadout(_ title: String, value: String, emphasized: Bool, warning: Bool) -> PluginContent {
+        .stack([
+            .text(title, style: PluginTextStyle(fontScale: .small, isSecondary: true)),
+            .text(
+                value,
+                style: PluginTextStyle(
+                    fontScale: emphasized ? .readout : .small,
+                    isBold: emphasized || warning
+                )
+            )
+        ], spacing: .compact)
+    }
+
     /// 一格读数。带样本时在读数下画波形，明细落在波形下面。
     private func chartCell(
         title: String,

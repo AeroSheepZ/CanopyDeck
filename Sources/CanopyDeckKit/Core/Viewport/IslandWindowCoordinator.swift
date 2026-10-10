@@ -12,6 +12,8 @@ public final class IslandWindowCoordinator {
     private var panelsByDisplay: [CGDirectDisplayID: IslandPanel] = [:]
     /// 按 displayID 隔离的状态机字典
     private var machinesByDisplay: [CGDirectDisplayID: IslandStateMachine] = [:]
+    /// 允许成为 key window 的那块屏。悬停展开不写这里
+    private var keyboardDisplayID: CGDirectDisplayID?
     
     private let screenManager: ScreenManager
     private let interactionMonitor: InteractionMonitor
@@ -74,6 +76,26 @@ public final class IslandWindowCoordinator {
     func panel(for displayID: CGDirectDisplayID) -> IslandPanel? {
         return panelsByDisplay[displayID]
     }
+
+    /// 这块屏当前是否允许成为 key window
+    func allowsKey(for displayID: CGDirectDisplayID) -> Bool {
+        keyboardDisplayID == displayID
+    }
+
+    /// 点搜索框、启动器热键或快捷键录制时才调用。会激活应用并让该屏面板成为 key window
+    func requestKeyboard(on displayID: CGDirectDisplayID) {
+        keyboardDisplayID = displayID
+        NSApp.activate()
+        panelsByDisplay[displayID]?.makeKey()
+    }
+
+    /// 收起、离开搜索或结束录制时交还键盘
+    func resignKeyboard() {
+        if let displayID = keyboardDisplayID {
+            panelsByDisplay[displayID]?.resignKey()
+        }
+        keyboardDisplayID = nil
+    }
     
     /// 启动视口管理
     public func start() {
@@ -131,7 +153,7 @@ public final class IslandWindowCoordinator {
     /// 创建单个屏幕的吸顶面板
     private func createPanel(for geometry: NotchGeometry, machine: IslandStateMachine) -> IslandPanel {
         let frame = calculateViewportFrame(for: geometry)
-        let panel = IslandPanel(contentRect: frame)
+        let panel = IslandPanel(contentRect: frame, displayID: geometry.displayID)
         
         let rootView = IslandHostView(displayID: geometry.displayID, stateMachine: machine)
         let hostingView = IslandHostingView(rootView: rootView, displayID: geometry.displayID)

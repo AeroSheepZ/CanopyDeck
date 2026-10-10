@@ -2,6 +2,9 @@ import Foundation
 
 /// 用户偏好设置项的取值边界与步进（界面控件与偏好校验的唯一出处）
 public enum SettingsLimits {
+    /// 启动器同时展示的常驻摘要上限。搜索框下方放不下更多卡片。
+    public static let LAUNCHER_RESIDENT_LIMIT = 2
+
     /// 悬停展开延迟可调区间（毫秒）
     public static let HOVER_EXPAND_DELAY_MS: ClosedRange<Int> = 40...600
     /// 悬停展开延迟步进（毫秒）

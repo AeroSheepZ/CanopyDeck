@@ -10,7 +10,7 @@
 2. [快速上手：最小插件项目](#2-快速上手最小插件项目)
 3. [SPI 契约与服务实现](#3-spi-契约与服务实现)
 4. [声明式 UI 描述树 (PluginContent)](#4-声明式-ui-描述树-plugincontent)
-5. [两翼指示器与实况仲裁 (Indicator & Snapshot)](#5-两翼指示器与实况仲裁-indicator--snapshot)
+5. [主槽与快照 (Main Slot & Snapshot)](#5-主槽与快照-main-slot--snapshot)
 6. [命令层与全局快捷键 (Commands & HotKeys)](#6-命令层与全局快捷键-commands--hotkeys)
 7. [配置 Schema 与偏好体系 (Preferences)](#7-配置-schema-与偏好体系-preferences)
 8. [多屏生命周期与闲置退出 (Lifecycle & Power)](#8-多屏生命周期与闲置退出-lifecycle--power)
@@ -40,9 +40,9 @@ CanopyDeck 宿主进程 (Main Process)              插件子进程
 ### 核心铁律
 
 1. **渲染不跨进程**：以 `AGENTS.md` 2.8 为准，此处不复述。
-2. **零面孔铁律（岛随内容醒来）**：
-   - 耳翼是否画出以 `IslandSurface.compactWingVisibility(settings:)` 为准（`AGENTS.md` 3.1）；
-   - 插件推送指示内容后，耳翼按该判定长出。
+2. **展开第一页是启动器**：
+   - 紧凑态指示器的排布见 `AGENTS.md` 3.1；
+   - 插件只设计主槽。耳翼由宿主绘制，不要在快照里提交耳翼内容。
 3. **收起与退出**（何时收到通知以 `AGENTS.md` 2.8 为准，此处不另定条件）：
    - 收到 `onCollapse` 后挂起为展开页准备的高频计时器；耳翼指示还在时只保留慢更新；
    - 收到 `shutdownRequest()` 后主动退出进程。
@@ -229,7 +229,7 @@ let page = PluginContent.stack([
 
 ---
 
-## 5. 两翼指示器与实况仲裁 (Indicator & Snapshot)
+## 5. 主槽与快照 (Main Slot & Snapshot)
 
 ### 5.1 推送状态快照
 
@@ -246,19 +246,19 @@ let snapshot = PluginSnapshot(
 host?.publish(snapshot: snapshot)
 ```
 
-### 5.2 激活仲裁与 isEngaged
+### 5.2 主槽与 isEngaged
 
-- 当插件正在执行活跃任务（如播放中、计时中、下载中）时，调用 `host.update(engaged: true)`；
-- 仲裁规则：
-  - 持有实况（`isEngaged == true`）的插件中优先级最高者胜出占据灵动岛展开画幅；
-  - 优先级顺序：`physicalInteraction` > `contextualMedia` > `passiveStatus`；
-  - 全部无实况时，灵动岛遵循**零面孔铁律**（展开态呈现空态引导卡片，不伪造兜底面孔）。
+- 用户从启动器打开本插件后，宿主才把 `mainContent` 画进主槽。没有 `mainContent` 时，宿主按命令清单画一页。
+- 需要出现在启动器搜索框下方时，把 `PluginDescriptor.showsLauncherCard` 设为 true，并在快照里带上 `launcherContent`。这是摘要，不是把 `mainContent` 再贴一遍。谁真正常驻、名额和开关见 `AGENTS.md` 2.8。
+- `indicatorContent` 会画进紧凑态耳翼。排布见 `AGENTS.md` 3.1，是否留住进程见 `AGENTS.md` 2.8。
+- 当插件正在执行活跃任务（如播放中、计时中、下载中）时，调用 `host.update(engaged: true)`。`isEngaged` 不决定用户看见哪一页。
+- 优先级顺序：`physicalInteraction` > `contextualMedia` > `passiveStatus`。这个顺序决定紧凑态指示器的位置，也决定搜索结果和列表的稳定排序，不抢展开页。
 
 ---
 
 ## 6. 命令层与全局快捷键 (Commands & HotKeys)
 
-插件可声明多个离散命令。宿主把启用插件的命令注入右耳翼，并注册全局热键。命令不是面板。
+插件可声明多个离散命令。用户在启动器里搜索这些命令。打开本插件后，右耳翼只放本插件的命令。宿主注册全局热键。命令不是面板。插件不设计耳翼。
 
 ```swift
 PluginCommand(
@@ -272,8 +272,8 @@ PluginCommand(
 ```
 
 - **呈现**：`presentation` 取 `.page`、`.toast` 或 `.silent`。缺字段按 `.page`。三种的差别、定时驻留和返回栈见 `docs/PluginSystemDesign.md` 5.3，这里不复述。
-- **上下文**：`contexts` 列出执行前要宿主代取的数据。`finderTargets` 的路径语义只写在设计文档 5.3。插件不得自己向访达发 Apple Event。
-- **快捷键规范**：由修饰键（`cmd`, `shift`, `option`, `ctrl`）与字符键用 `+` 拼接，字母统一小写。快捷键写在命令声明里，设置页只展示，不能在面板里改键。
+- **上下文**：`contexts` 列出执行前要宿主代取的数据。`finderTargets` 的路径语义只写在设计文档 5.3。插件不得自己向访达发 Apple Event。宿主在启动器或本插件页面需要这份路径时，会调用 `applyLauncherContext`。插件只渲染宿主交来的路径或失败句。
+- **快捷键规范**：由修饰键（`cmd`, `shift`, `option`, `ctrl`）与字符键用 `+` 拼接，字母统一小写，空格写 `space`。声明值是默认快捷键。用户可以在插件设置里改，清空后回到声明。启动器自己的默认快捷键是 `UserSettings.DEFAULT_LAUNCHER_SHORTCUT`。
 - **冲突处理**：若快捷键已被其他插件优先占用，宿主阻断并在设置面板标出，供用户裁决。
 - **吞键**：热键由宿主在系统级注册，命中后前台应用收不到该键。返回按钮由宿主画在右耳翼，插件不提供关闭控件。
 

@@ -254,9 +254,10 @@ public final class PluginProcessInstance: Identifiable {
     }
     
     /// 请求插件闲置退出。发出之后的进程结束是正常退出，不计崩溃。
-    /// 进程已经不在时不再往旧管道写，避免对端关闭后的写入打断宿主。
+    /// 进程对象还在、但已经退出时，不再往旧管道写，避免对端关闭后的写入打断宿主。
+    /// 还没有进程时（进程内服务）照常通知，那里没有管道可写。
     public func requestShutdown() {
-        guard isProcessRunning else { return }
+        if let process, !process.isRunning { return }
         shutdownRequested = true
         service.shutdownRequest()
     }
@@ -355,6 +356,16 @@ public final class PluginProcessInstance: Identifiable {
             return
         }
         service.applyPreferences(values: values)
+    }
+
+    /// 写完启动器上下文再返回。插件用它刷新常驻摘要。
+    func deliverLauncherContext(_ parameters: [String: String]) async {
+        guard !isDegraded else { return }
+        if let pipe = service as? PluginPipeHostTransport {
+            await pipe.sendLauncherContext(parameters)
+            return
+        }
+        service.applyLauncherContext(parameters)
     }
     
     /// 终止与清理底层连接及进程资源

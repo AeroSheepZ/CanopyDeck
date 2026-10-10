@@ -18,6 +18,7 @@ public enum PluginPipeMessage: Codable, Sendable {
     case onCollapse(displayID: UInt32)
     case shutdownRequest
     case applyPreferences(values: PluginPreferenceValues)
+    case applyLauncherContext(parameters: [String: String])
     
     // 插件 -> 宿主应答
     case responseSuccess(requestId: String, response: PluginPipeResponse)
@@ -272,6 +273,17 @@ public final class PluginPipeHostTransport: CanopyPluginService, @unchecked Send
     public func sendPreferences(_ values: PluginPreferenceValues) async {
         try? await channel.send(message: .applyPreferences(values: values))
     }
+
+    public func applyLauncherContext(_ parameters: [String: String]) {
+        Task {
+            try? await channel.send(message: .applyLauncherContext(parameters: parameters))
+        }
+    }
+
+    /// 把上下文帧写完再返回，插件按帧顺序刷新常驻摘要。
+    public func sendLauncherContext(_ parameters: [String: String]) async {
+        try? await channel.send(message: .applyLauncherContext(parameters: parameters))
+    }
 }
 
 // MARK: - 插件服务端管道传输代理
@@ -364,6 +376,9 @@ public final class PluginPipeServiceTransport: @unchecked Sendable {
             
         case .applyPreferences(let values):
             service.applyPreferences(values: values)
+
+        case .applyLauncherContext(let parameters):
+            service.applyLauncherContext(parameters)
             
         default:
             break
