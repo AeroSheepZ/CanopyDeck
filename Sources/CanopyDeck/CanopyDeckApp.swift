@@ -32,8 +32,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 应用持久化的登录启动偏好
         LoginItemManager.applyCurrentSetting()
         
-        IslandSurfaceResolver.shared.registerBuiltin(SettingsIslandSurface(), for: .settings)
-
         let kernel = Kernel.shared
         kernel.installBuiltInTools()
         kernel.install(NotchShell.shared)
@@ -41,7 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.menuBar = menuBar
         kernel.install(menuBar)
         menuBar.ensureItem()
-        kernel.install(CommandPaletteShell())
+        ShellRouter.shared.attach(menuBar: menuBar)
         KernelMCPBridge.start()
     }
     

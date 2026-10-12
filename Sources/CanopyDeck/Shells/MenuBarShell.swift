@@ -2,29 +2,28 @@ import AppKit
 import CanopyDeckKit
 import SwiftUI
 
-/// 菜单栏外壳。状态一行画在图标旁边，命令放进菜单。关掉之后只留重新启用和退出。
+/// 菜单栏点按取消录制快捷键时用的 Esc 键码。与系统 `kVK_Escape` 相同。
+private let DECK_ESCAPE_KEY_CODE: UInt16 = 53
+
+/// 菜单栏外壳。图标旁是短指标。左键打开甲板，右键是设置和退出。
 @MainActor
-final class MenuBarShell: NSObject, CanopyPlugin, NSMenuDelegate, NSWindowDelegate, @unchecked Sendable {
+final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked Sendable {
     let id = ShellID.menuBar
     let displayName = "菜单栏"
 
     private var statusItem: NSStatusItem?
     private var refreshTimer: Timer?
-    /// 菜单正在跟踪时不能拆菜单项，也不能关岛窗口。
-    private var menuOpen = false
     private var settingsWindow: NSWindow?
-    private var contentPanel: NSPanel?
+    private var deckPanel: NSPanel?
+    private var deckMonitors: [Any] = []
 
     func activate(_ kernel: Kernel) {
-        kernel.addResultHandler(id: id) { [weak self] _, _, _ in
-            self?.rebuild()
-        }
         ensureItem()
         startRefresh()
     }
 
     func deactivate() {
-        Kernel.shared.removeResultHandler(id: id)
+        closeDeck()
         ensureItem()
     }
 
@@ -34,27 +33,13 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSMenuDelegate, NSWindowDelega
             if let button = item.button {
                 button.image = StatusItemIcon.statusImage
                 button.image?.accessibilityDescription = "CanopyDeck"
+                button.target = self
+                button.action = #selector(statusClicked(_:))
+                button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             }
-            let menu = NSMenu()
-            menu.delegate = self
-            item.menu = menu
             statusItem = item
         }
-        rebuild(force: true)
-    }
-
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        // 菜单已经打开后再拆掉条目，这次点击会丢，表现为开关要点两次。
-        guard !menuOpen else { return }
-        rebuild(force: true)
-    }
-
-    func menuWillOpen(_ menu: NSMenu) {
-        menuOpen = true
-    }
-
-    func menuDidClose(_ menu: NSMenu) {
-        menuOpen = false
+        refreshIndicator()
     }
 
     /// 菜单跟踪使用单独的 RunLoop 模式。默认模式要等这次点击结束才执行。
@@ -69,130 +54,193 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSMenuDelegate, NSWindowDelega
         guard refreshTimer == nil else { return }
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, !self.menuOpen else { return }
-                self.rebuild()
+                self?.refreshIndicator()
             }
         }
         RunLoop.main.add(timer, forMode: .common)
         refreshTimer = timer
     }
 
-    private func rebuild(force: Bool = false) {
-        guard force || !menuOpen else { return }
-        guard let menu = statusItem?.menu else { return }
-        menu.removeAllItems()
-        let kernel = Kernel.shared
-        let enabled = kernel.isEnabled(id)
-        if enabled {
-            let leading = kernel.assignedStatuses().leading
-            let indicator = leading?.indicator ?? ""
-            statusItem?.button?.title = indicator.isEmpty ? "" : " \(indicator)"
-            if kernel.statuses.isEmpty {
-                menu.addItem(disabledItem("没有正在登记的状态"))
-            } else {
-                for status in kernel.statuses {
-                    menu.addItem(disabledItem(statusMenuTitle(status)))
-                }
-            }
-            menu.addItem(.separator())
-            if kernel.commands.isEmpty {
-                menu.addItem(disabledItem("没有命令"))
-            } else {
-                for command in kernel.commands {
-                    let item = NSMenuItem(title: command.title, action: #selector(runCommand(_:)), keyEquivalent: "")
-                    item.target = self
-                    item.representedObject = command.id
-                    menu.addItem(item)
-                }
-            }
-            if !kernel.lastResultMessage.isEmpty {
-                menu.addItem(.separator())
-                menu.addItem(disabledItem(kernel.lastResultMessage))
-            }
-            if !kernel.panels.isEmpty {
-                menu.addItem(.separator())
-                menu.addItem(disabledItem("面板"))
-                for panel in kernel.panels {
-                    let item = NSMenuItem(title: panel.title, action: #selector(openPanel(_:)), keyEquivalent: "")
-                    item.target = self
-                    item.representedObject = panel.id
-                    menu.addItem(item)
-                }
-            }
-        } else {
+    private func refreshIndicator() {
+        guard Kernel.shared.isEnabled(id) else {
             statusItem?.button?.title = ""
-            let resume = NSMenuItem(title: "启用菜单栏", action: #selector(enableSelf), keyEquivalent: "")
-            resume.target = self
-            menu.addItem(resume)
+            return
         }
-        menu.addItem(.separator())
-        let notchOn = kernel.isEnabled(ShellID.notch)
-        let notch = NSMenuItem(
-            title: notchOn ? "关闭刘海" : "打开刘海",
-            action: #selector(toggleNotch),
-            keyEquivalent: ""
+        let indicator = Kernel.shared.assignedStatuses().leading?.indicator ?? ""
+        statusItem?.button?.title = indicator.isEmpty ? "" : " \(indicator)"
+    }
+
+    @objc private func statusClicked(_ sender: Any?) {
+        let event = NSApp.currentEvent
+        let isRight = event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true
+        if isRight || !Kernel.shared.isEnabled(id) {
+            popUpChromeMenu()
+            return
+        }
+        if deckPanel?.isVisible == true {
+            closeDeck()
+        } else {
+            ShellRouter.shared.userRequestedDeck()
+        }
+    }
+
+    func presentDeck() {
+        let width = FluidTheme.Dimension.LAUNCHER_EXPANDED_WIDTH
+        let height = FluidTheme.Dimension.DECK_PAGE_HEIGHT
+        let host = NSHostingView(rootView: DeckPanelView())
+        host.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        let panel = deckPanel ?? makeDeckPanel(content: host)
+        panel.contentView = host
+        panel.setContentSize(NSSize(width: width, height: height))
+        deckPanel = panel
+        placeDeck(panel)
+        panel.orderFrontRegardless()
+        panel.makeKey()
+        IslandWindowCoordinator.shared.setHoverExpandSuspended(true)
+        installDeckMonitors()
+    }
+
+    func closeDeck() {
+        removeDeckMonitors()
+        deckPanel?.orderOut(nil)
+        IslandWindowCoordinator.shared.setHoverExpandSuspended(false)
+    }
+
+    private func popUpChromeMenu() {
+        guard let button = statusItem?.button else { return }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let actions = ShellChromeCatalog.actions(menuBarEnabled: Kernel.shared.isEnabled(id))
+        for action in actions {
+            if action == .openSettings, actions.first == .resumeMenuBar {
+                menu.addItem(.separator())
+            }
+            if action == .quit {
+                menu.addItem(.separator())
+                let version = NSMenuItem(title: AppVersion.menuTitle, action: nil, keyEquivalent: "")
+                version.isEnabled = false
+                menu.addItem(version)
+            }
+            let item = NSMenuItem(
+                title: action.title,
+                action: #selector(performChromeAction(_:)),
+                keyEquivalent: menuKeyEquivalent(action)
+            )
+            item.target = self
+            item.representedObject = action.rawValue
+            menu.addItem(item)
+        }
+        let gap = FluidTheme.Panel.ROW_LABEL_SUB_SPACING
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + gap), in: button)
+    }
+
+    private func menuKeyEquivalent(_ action: ShellChromeAction) -> String {
+        switch action {
+        case .openSettings:
+            return ","
+        case .quit:
+            return "q"
+        case .resumeMenuBar:
+            return ""
+        }
+    }
+
+    @objc private func performChromeAction(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let action = ShellChromeAction(rawValue: raw) else {
+            return
+        }
+        performAfterMenuTracking {
+            ShellChromeCatalog.perform(action)
+        }
+    }
+
+    private func makeDeckPanel(content: NSView) -> NSPanel {
+        let panel = NSPanel(
+            contentRect: content.frame,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
         )
-        notch.target = self
-        menu.addItem(notch)
-        let settings = NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: ",")
-        settings.target = self
-        menu.addItem(settings)
-        menu.addItem(.separator())
-        let version = NSMenuItem(title: AppVersion.menuTitle, action: nil, keyEquivalent: "")
-        menu.addItem(version)
-        let quit = NSMenuItem(title: "退出 CanopyDeck", action: #selector(quitApp), keyEquivalent: "q")
-        quit.target = self
-        menu.addItem(quit)
+        panel.appearance = NSAppearance(named: .darkAqua)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .popUpMenu
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.isFloatingPanel = true
+        panel.hidesOnDeactivate = false
+        panel.isMovable = false
+        panel.contentView = content
+        return panel
     }
 
-    /// 菜单列表可以同时放下标题和指标。图标旁边只放指标。
-    private func statusMenuTitle(_ status: StatusContribution) -> String {
-        if status.indicator.isEmpty || status.indicator == status.text {
-            return status.text
+    private func placeDeck(_ panel: NSPanel) {
+        guard let button = statusItem?.button, let buttonWindow = button.window else {
+            panel.center()
+            return
         }
-        if status.text.isEmpty {
-            return status.indicator
+        let rect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
+        let size = panel.frame.size
+        guard let screen = buttonWindow.screen ?? NSScreen.main else {
+            panel.center()
+            return
         }
-        return "\(status.text) \(status.indicator)"
-    }
-
-    private func disabledItem(_ title: String) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        item.isEnabled = false
-        return item
-    }
-
-    @objc private func runCommand(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String else { return }
-        Task { await Kernel.shared.performCommand(id) }
-    }
-
-    @objc private func enableSelf() {
-        Kernel.shared.setEnabled(true, id: id)
-    }
-
-    @objc private func toggleNotch() {
-        let enable = !Kernel.shared.isEnabled(ShellID.notch)
-        performAfterMenuTracking {
-            Kernel.shared.setEnabled(enable, id: ShellID.notch)
-            self.rebuild()
+        var origin = NSPoint(x: rect.midX - size.width / 2, y: rect.minY - size.height)
+        let visible = screen.visibleFrame
+        origin.x = min(max(origin.x, visible.minX), visible.maxX - size.width)
+        if origin.y < visible.minY {
+            origin.y = rect.maxY
         }
+        panel.setFrameOrigin(origin)
     }
 
-    @objc private func openSettings() {
-        performAfterMenuTracking {
-            self.presentSettings()
+    private func installDeckMonitors() {
+        removeDeckMonitors()
+        let mouse = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            MainActor.assumeIsolated {
+                self?.closeDeckIfOutside()
+            }
+            return event
         }
+        let key = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard event.keyCode == DECK_ESCAPE_KEY_CODE else { return event }
+            var consumed = false
+            MainActor.assumeIsolated {
+                guard self?.deckPanel?.isKeyWindow == true else { return }
+                self?.closeDeck()
+                consumed = true
+            }
+            return consumed ? nil : event
+        }
+        let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.closeDeckIfOutside()
+            }
+        }
+        deckMonitors = [mouse, key, global].compactMap { $0 }
     }
 
-    @objc private func openPanel(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String else { return }
-        performAfterMenuTracking {
-            self.presentPanel(id: id)
+    private func removeDeckMonitors() {
+        for monitor in deckMonitors {
+            NSEvent.removeMonitor(monitor)
         }
+        deckMonitors.removeAll()
+    }
+
+    private func closeDeckIfOutside() {
+        guard let panel = deckPanel, panel.isVisible else { return }
+        let location = NSEvent.mouseLocation
+        if panel.frame.contains(location) { return }
+        if let button = statusItem?.button, let buttonWindow = button.window {
+            let rect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
+            if rect.contains(location) { return }
+        }
+        closeDeck()
     }
 
     func presentSettings() {
+        closeDeck()
         if settingsWindow == nil {
             settingsWindow = makeSettingsWindow()
         }
@@ -235,49 +283,13 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSMenuDelegate, NSWindowDelega
         window.center()
         return window
     }
+}
 
-    private func presentPanel(id: String) {
-        guard Kernel.shared.panels.contains(where: { $0.id == id }) else { return }
-        let title = Kernel.shared.panels.first { $0.id == id }?.title ?? ""
-        let host = NSHostingView(
-            rootView: PanelContentView(panelID: id, fillsContainer: true)
-                .frame(
-                    width: FluidTheme.Dimension.LAUNCHER_EXPANDED_WIDTH,
-                    height: FluidTheme.Dimension.LAUNCHER_EXPANDED_HEIGHT
-                )
-                .background(Color.black)
-        )
-        let panel = contentPanel ?? makeFloatingPanel(title: title, content: host)
-        panel.contentView = host
-        panel.title = title
-        contentPanel = panel
-        orderFront(panel)
-    }
-
-    private func makeFloatingPanel(title: String, content: NSView) -> NSPanel {
-        let panel = NSPanel(
-            contentRect: content.frame,
-            styleMask: [.titled, .closable, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
-        )
-        panel.title = title
-        panel.appearance = NSAppearance(named: .darkAqua)
-        panel.backgroundColor = .black
-        panel.level = .floating
-        panel.contentView = content
-        return panel
-    }
-
-    private func orderFront(_ panel: NSPanel) {
-        if !panel.isVisible {
-            panel.center()
-        }
-        panel.makeKeyAndOrderFront(nil)
-        NSApp.activate()
-    }
-
-    @objc private func quitApp() {
-        NSApp.terminate(nil)
+/// 贴在状态项下面的甲板。页面和岛的展开主槽是同一块，窗口本身再补圆角和黑底。
+private struct DeckPanelView: View {
+    var body: some View {
+        DeckPageView()
+            .background(Color.black)
+            .clipShape(RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous))
     }
 }

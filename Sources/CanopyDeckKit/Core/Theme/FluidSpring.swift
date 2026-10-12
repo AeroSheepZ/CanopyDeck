@@ -12,20 +12,6 @@ public enum FluidTheme {
         public static let COMPACT_MIN_WIDTH: CGFloat = 160.0
         /// 展开态默认宽度
         public static let DEFAULT_EXTENDED_WIDTH: CGFloat = 380.0
-        /// 展开态设置面板宽度
-        public static let SETTINGS_EXPANDED_WIDTH: CGFloat = 420.0
-        /// 展开态设置面板高度
-        /// 取值依据：偏好页滚动区起点(topInset + Picker + NAVIGATION_SPACING) + 三张分组卡片总高 + 底部内边距，
-        /// 使最长页面（偏好页）一屏放全、无需滚动。卡片总高随「交互时序 / 唤出与收起 / 外观」三卡的设置行
-        /// 增减而变（当前共 10 行，其中 5 行带副说明——副说明在行内额外占高，复核总高时必须计入；
-        /// 外观卡 3 行 = 总开关「紧凑态耳翼槽位」+ 左右耳翼子开关，三行都带适用范围副说明），
-        /// 故此处须与偏好页行数同步复核。
-        ///
-        /// **上限硬约束：本值不得大于 `VIEWPORT_HEIGHT`（560.0）**。视口底沿同时是 `InteractionMonitor`
-        /// 的 CPU 熔断阈值，而熔断阈值必须覆盖岛内最高展开面板（即本面板），否则光标在面板内下移会被
-        /// 误判为「移出」而收起、下半屏控件全部失效。该约束有用例钉死
-        /// （`IslandLayoutEngineTests.testFuseThresholdCoversTallestExpandedSurface`）。
-        public static let SETTINGS_EXPANDED_HEIGHT: CGFloat = 548.0
         /// 物理刘海硬件下方的呼吸间距（内容安全避让）
         public static let NOTCH_CONTENT_SPACING: CGFloat = 8.0
         /// 外接平直屏吸顶展开卡片顶部安全边距
@@ -52,13 +38,20 @@ public enum FluidTheme {
         public static let TOAST_EXPANDED_HEIGHT: CGFloat = 112.0
         /// 启动器与无主槽声明的插件页展开宽度。低于视口上限，并与常见插件主槽同宽，避免进出插件时岛体横跳
         public static let LAUNCHER_EXPANDED_WIDTH: CGFloat = 440.0
-        /// 启动器展开高度。要放下搜索行和若干命令行，且不得大于 `VIEWPORT_HEIGHT`
+        /// 启动器展开高度。实况滚动区用它，且不得大于 `VIEWPORT_HEIGHT`
         public static let LAUNCHER_EXPANDED_HEIGHT: CGFloat = 320.0
+        /// 实况页底栏高度。岛展开页和菜单栏甲板都有这一截
+        public static let DECK_FOOTER_HEIGHT: CGFloat = 44.0
+        /// 实况页总高，含底栏。岛展开胶囊和甲板窗口都取它
+        public static let DECK_PAGE_HEIGHT: CGFloat = LAUNCHER_EXPANDED_HEIGHT + DECK_FOOTER_HEIGHT
         /// 一张常驻摘要的高度上限。插件交来的内容更高时由宿主裁掉，避免一张卡片占满启动器。
         public static let LAUNCHER_CARD_MAX_HEIGHT: CGFloat = 72.0
-        /// 常驻吸顶视口最大宽度（充裕容纳展开态卡片与设置面板）
+        /// 常驻吸顶视口最大宽度（充裕容纳展开后的实况页）
         public static let MAX_VIEWPORT_WIDTH: CGFloat = 640.0
-        /// 常驻吸顶视口固定高度（充裕容纳展开态卡片与设置面板，并为弹簧形变预留过冲余量）
+        /// 常驻吸顶视口固定高度。要盖住展开后的实况页，并为弹簧形变预留过冲余量。
+        /// 视口底沿同时是 `InteractionMonitor` 的 CPU 熔断阈值，必须盖住岛内最高展开页
+        /// （`DECK_PAGE_HEIGHT`），否则光标在页内下移会被误判为移出而收起。
+        /// 该约束有用例钉死（`IslandLayoutEngineTests.testFuseThresholdCoversTallestExpandedSurface`）
         public static let VIEWPORT_HEIGHT: CGFloat = 560.0
         /// 岛体底座描边线宽
         public static let BORDER_LINE_WIDTH: CGFloat = 1.0

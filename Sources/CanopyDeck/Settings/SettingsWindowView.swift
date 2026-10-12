@@ -1,6 +1,11 @@
 import SwiftUI
 import CanopyDeckKit
 
+private struct PreferenceLink: Identifiable {
+    let id: String
+    let title: String
+}
+
 /// 独立设置窗口的尺寸。跟岛内面板的画幅无关。
 enum SettingsWindowMetrics {
     static let WIDTH: CGFloat = 760
@@ -44,6 +49,10 @@ struct SettingsWindowView: View {
                         Text(page.title)
                             .tag(SettingsWindowPane.plugin(page.pluginID))
                     }
+                    ForEach(commandOnlyPreferenceLinks) { link in
+                        Text(link.title)
+                            .tag(SettingsWindowPane.plugin(link.id))
+                    }
                 }
                 Label("系统", systemImage: "gearshape")
                     .tag(SettingsWindowPane.system)
@@ -70,6 +79,17 @@ struct SettingsWindowView: View {
         kernel.plugins.first { $0.id == ShellID.notch }?.displayName ?? "刘海"
     }
 
+    /// 没有偏好字段、但登记了命令的插件。快捷键设置需要能找到它们。
+    private var commandOnlyPreferenceLinks: [PreferenceLink] {
+        let known = Set(kernel.preferencePages.map(\.pluginID))
+        let owners = Set(kernel.commands.map(\.ownerID))
+        return kernel.plugins.compactMap { plugin in
+            guard owners.contains(plugin.id), !known.contains(plugin.id),
+                  plugin.id != ShellID.notch, plugin.id != ShellID.menuBar else { return nil }
+            return PreferenceLink(id: plugin.id, title: plugin.displayName)
+        }
+    }
+
     private var navigationTitle: String {
         switch selection {
         case .preferences:
@@ -81,7 +101,9 @@ struct SettingsWindowView: View {
         case .system:
             return "系统"
         case .plugin(let pluginID):
-            return kernel.preferencePages.first { $0.pluginID == pluginID }?.title ?? "插件"
+            return kernel.preferencePages.first { $0.pluginID == pluginID }?.title
+                ?? kernel.plugins.first { $0.id == pluginID }?.displayName
+                ?? "插件"
         }
     }
 
@@ -106,6 +128,7 @@ struct SettingsWindowView: View {
 @MainActor
 private struct SettingsPreferencesForm: View {
     var settingsStore = SettingsStore.shared
+    @State private var shortcutError: String?
 
     var body: some View {
         Form {
@@ -117,8 +140,39 @@ private struct SettingsPreferencesForm: View {
             } footer: {
                 Text("关闭隐藏后，图标常驻 Dock。打开后只在设置窗口显示期间出现，以便顶部菜单属于本应用。")
             }
+            Section {
+                HStack {
+                    Text("召唤快捷键")
+                    Spacer()
+                    ShortcutCaptureControl(shortcut: settingsStore.settings.launcherShortcut) { raw in
+                        commitLauncherShortcut(raw)
+                    }
+                    Button("默认") {
+                        shortcutError = nil
+                        settingsStore.set(\.launcherShortcut, to: UserSettings.DEFAULT_LAUNCHER_SHORTCUT)
+                    }
+                }
+                if let shortcutError {
+                    Text(shortcutError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+            } header: {
+                Text("召唤")
+            } footer: {
+                Text("有物理刘海并且刘海开着时，只展开岛。否则只打开状态项甲板。一次只打开一面。")
+            }
         }
         .formStyle(.grouped)
+    }
+
+    private func commitLauncherShortcut(_ raw: String) {
+        if let conflict = Kernel.shared.shortcutConflict(raw: raw, ignoringCommandID: nil) {
+            shortcutError = "已被\(conflict)占用"
+            return
+        }
+        shortcutError = nil
+        settingsStore.set(\.launcherShortcut, to: raw)
     }
 
     private var launchAtLoginBinding: Binding<Bool> {
@@ -142,111 +196,35 @@ private struct SettingsPreferencesForm: View {
     }
 }
 
-/// 刘海外壳自己的偏好。值仍写在用户设置里，岛内那一页改的是同一份。
+/// 设置窗口里的刘海偏好。行来自 `NotchPreferenceCatalog`，这里只负责系统分组表单。
 @MainActor
 private struct SettingsNotchPreferencesForm: View {
-    private static let EXTERNAL_ONLY_HINT = "仅对外接平直屏生效"
-    private static let NOTCH_ONLY_HINT = "仅对内建刘海屏生效"
-
     var kernel = Kernel.shared
     var settingsStore = SettingsStore.shared
     var screenManager = ScreenManager.shared
 
-    /// 窗口不跟某一块岛绑定。外接屏专属项按菜单栏所在主屏的几何判断。
+    /// 耳翼开关按菜单栏所在主屏判断。没有物理刘海时整行禁用。
     private var displayID: CGDirectDisplayID {
         NSScreen.main?.displayID ?? CGMainDisplayID()
     }
 
-    private var isFlatExternalScreen: Bool {
-        screenManager.geometry(for: displayID)?.hasPhysicalNotch == false
-    }
-
     private var isNotchedScreen: Bool {
-        screenManager.geometry(for: displayID)?.hasPhysicalNotch == true
-    }
-
-    private var isWingContentEditable: Bool {
-        isNotchedScreen && settingsStore.settings.showWingContent
-    }
-
-    private var isExternalHotZoneEditable: Bool {
-        isFlatExternalScreen && settingsStore.settings.enableExternalHotZone
+        NotchPreferenceCatalog.isNotchedScreen(displayID: displayID, screenManager: screenManager)
     }
 
     var body: some View {
         Form {
-            Section("交互时序") {
-                integerStepper(
-                    "悬停响应延迟",
-                    displayed: settingsStore.settings.hoverExpandDelayMs,
-                    value: settingsStore.binding(\.hoverExpandDelayMs),
-                    range: SettingsLimits.HOVER_EXPAND_DELAY_MS,
-                    step: SettingsLimits.HOVER_EXPAND_DELAY_STEP_MS,
-                    unit: "ms"
-                )
-                integerStepper(
-                    "收起宽限缓冲",
-                    displayed: settingsStore.settings.collapseDelayMs,
-                    value: settingsStore.binding(\.collapseDelayMs),
-                    range: SettingsLimits.COLLAPSE_DELAY_MS,
-                    step: SettingsLimits.COLLAPSE_DELAY_STEP_MS,
-                    unit: "ms"
-                )
-            }
-
-            Section("唤出与收起") {
-                Toggle("点击岛外收起", isOn: settingsStore.binding(\.enableClickOutsideToCollapse))
-                caption("仅展开态生效，只收起不打断底层点击")
-                Toggle("按 Esc 收起", isOn: settingsStore.binding(\.enableEscapeToCollapse))
-                Toggle("外接屏顶部唤出区", isOn: settingsStore.binding(\.enableExternalHotZone))
-                    .disabled(!isFlatExternalScreen)
-                caption(Self.EXTERNAL_ONLY_HINT + "，鼠标移到屏幕顶部中央即可唤出")
-                integerStepper(
-                    "外接屏唤出区跨度",
-                    displayed: settingsStore.integerBinding(
-                        \.externalHotZoneSpan,
-                        range: SettingsLimits.EXTERNAL_HOT_ZONE_SPAN
-                    ).wrappedValue,
-                    value: settingsStore.integerBinding(
-                        \.externalHotZoneSpan,
-                        range: SettingsLimits.EXTERNAL_HOT_ZONE_SPAN
-                    ),
-                    range: SettingsLimits.EXTERNAL_HOT_ZONE_SPAN,
-                    step: SettingsLimits.EXTERNAL_HOT_ZONE_SPAN_STEP,
-                    unit: "pt",
-                    isEnabled: isExternalHotZoneEditable
-                )
-                integerStepper(
-                    "外接屏唤出区高度",
-                    displayed: settingsStore.integerBinding(
-                        \.externalHotZoneDepth,
-                        range: SettingsLimits.EXTERNAL_HOT_ZONE_DEPTH
-                    ).wrappedValue,
-                    value: settingsStore.integerBinding(
-                        \.externalHotZoneDepth,
-                        range: SettingsLimits.EXTERNAL_HOT_ZONE_DEPTH
-                    ),
-                    range: SettingsLimits.EXTERNAL_HOT_ZONE_DEPTH,
-                    step: SettingsLimits.EXTERNAL_HOT_ZONE_DEPTH_STEP,
-                    unit: "pt",
-                    isEnabled: isExternalHotZoneEditable
-                )
-            }
-
-            Section("外观") {
-                Toggle("紧凑态耳翼槽位", isOn: settingsStore.binding(\.showWingContent))
-                    .disabled(!isNotchedScreen)
-                caption("开启后按内容自动伸缩，无内容一侧收拢至刘海宽。" + Self.NOTCH_ONLY_HINT)
-                Toggle("左耳翼", isOn: settingsStore.binding(\.showLeadingWingContent))
-                    .disabled(!isWingContentEditable)
-                Toggle("右耳翼", isOn: settingsStore.binding(\.showTrailingWingContent))
-                    .disabled(!isWingContentEditable)
-                caption(Self.NOTCH_ONLY_HINT)
+            ForEach(NotchPreferenceCatalog.sections()) { section in
+                Section(section.title) {
+                    ForEach(section.rows) { row in
+                        windowRow(row)
+                    }
+                }
             }
 
             if !kernel.isEnabled(ShellID.notch) {
                 Section {
-                    Text("刘海外壳已关闭。这些设置会保留，重新打开后生效。")
+                    Text(NotchPreferenceCatalog.SHELL_DISABLED_NOTE)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -255,25 +233,26 @@ private struct SettingsNotchPreferencesForm: View {
         .formStyle(.grouped)
     }
 
-    private func integerStepper(
-        _ title: String,
-        displayed: Int,
-        value: Binding<Int>,
-        range: ClosedRange<Int>,
-        step: Int,
-        unit: String,
-        isEnabled: Bool = true
-    ) -> some View {
-        Stepper(value: value, in: range, step: step) {
-            Text("\(title)：\(displayed) \(unit)")
+    @ViewBuilder
+    private func windowRow(_ row: NotchPreferenceCatalog.Row) -> some View {
+        switch row {
+        case .milliseconds(_, let title, let keyPath, let range, let step):
+            Stepper(value: settingsStore.binding(keyPath), in: range, step: step) {
+                Text("\(title)：\(settingsStore.settings[keyPath: keyPath]) \(NotchPreferenceCatalog.MILLISECONDS_UNIT)")
+            }
+        case .toggle(_, let title, let hint, let keyPath, let enablement):
+            Toggle(title, isOn: settingsStore.binding(keyPath))
+                .disabled(!NotchPreferenceCatalog.isEnabled(
+                    enablement,
+                    isNotchedScreen: isNotchedScreen,
+                    showWingContent: settingsStore.settings.showWingContent
+                ))
+            if let hint {
+                Text(hint)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
-        .disabled(!isEnabled)
-    }
-
-    private func caption(_ text: String) -> some View {
-        Text(text)
-            .font(.caption)
-            .foregroundStyle(.secondary)
     }
 }
 
@@ -319,7 +298,7 @@ private struct SettingsPluginsForm: View {
             } header: {
                 Text("对本地助手开放")
             } footer: {
-                Text("打开后本机助手可以调用。菜单栏和命令面板里的命令不受这个开关影响。")
+                Text("打开后本机助手可以调用。岛和状态项甲板里的命令不受这个开关影响。")
             }
         }
         .formStyle(.grouped)
@@ -376,17 +355,15 @@ private struct SettingsPluginsForm: View {
     }
 
     private func isShell(_ id: String) -> Bool {
-        id == ShellID.notch || id == ShellID.menuBar || id == ShellID.commands
+        id == ShellID.notch || id == ShellID.menuBar
     }
 
     private func shellHint(_ plugin: any CanopyPlugin) -> String? {
         switch plugin.id {
         case ShellID.notch:
-            return "关掉后岛从屏幕消失，状态和命令留在菜单栏"
+            return "关掉后岛从屏幕消失。有刘海时快捷键不再展开岛，改走状态项甲板"
         case ShellID.menuBar:
-            return "关掉后只留重新启用和退出"
-        case ShellID.commands:
-            return "关掉后不再响应召唤快捷键"
+            return "关掉后只留重新启用和退出。没有刘海时召唤快捷键不再打开甲板"
         default:
             return nil
         }
@@ -465,9 +442,14 @@ private struct SettingsPluginPreferenceForm: View {
     var pluginID: String
     var kernel = Kernel.shared
     var settingsStore = SettingsStore.shared
+    @State private var shortcutErrors: [String: String] = [:]
 
     private var page: PluginPreferencePage? {
         kernel.preferencePages.first { $0.pluginID == pluginID }
+    }
+
+    private var commands: [CommandContribution] {
+        kernel.commands.filter { $0.ownerID == pluginID }
     }
 
     private var isPluginEnabled: Bool {
@@ -487,12 +469,69 @@ private struct SettingsPluginPreferenceForm: View {
                         Text("这个插件已停用。重新启用后，这里的设置会交给它。")
                     }
                 }
-            } else {
+            }
+            Section {
+                if commands.isEmpty {
+                    Text(isPluginEnabled ? "这个插件没有命令" : "插件停用后命令会撤下。重新启用后可以改快捷键。")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(commands) { command in
+                        HStack {
+                            Text(command.title)
+                            Spacer()
+                            ShortcutCaptureControl(
+                                shortcut: kernel.effectiveShortcut(for: command) ?? "",
+                                placeholder: "无"
+                            ) { raw in
+                                commitShortcut(raw, command: command)
+                            }
+                            Button("关闭") {
+                                shortcutErrors[command.id] = nil
+                                setOverride("", command: command)
+                            }
+                            Button("默认") {
+                                shortcutErrors[command.id] = nil
+                                setOverride(nil, command: command)
+                            }
+                        }
+                        if let error = shortcutErrors[command.id] {
+                            Text(error)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+                    }
+                }
+            } header: {
+                Text("快捷键")
+            } footer: {
+                Text("按下后在当前这一面里执行：有刘海就展开岛，否则打开状态项甲板。关闭表示这条命令不响应快捷键。默认回到插件自己的声明。")
+            }
+            if page == nil && commands.isEmpty {
                 Text("这个插件没有自己的偏好")
                     .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func commitShortcut(_ raw: String, command: CommandContribution) {
+        if let conflict = kernel.shortcutConflict(raw: raw, ignoringCommandID: command.id) {
+            shortcutErrors[command.id] = "已被\(conflict)占用"
+            return
+        }
+        shortcutErrors[command.id] = nil
+        setOverride(raw, command: command)
+    }
+
+    private func setOverride(_ raw: String?, command: CommandContribution) {
+        let key = UserSettings.commandShortcutKey(pluginID: command.ownerID, commandID: command.id)
+        settingsStore.update { settings in
+            if let raw {
+                settings.commandShortcutOverrides[key] = raw
+            } else {
+                settings.commandShortcutOverrides.removeValue(forKey: key)
+            }
+        }
     }
 
     @ViewBuilder

@@ -5,7 +5,6 @@ import Observation
 public enum ShellID {
     public static let notch = "com.canopydeck.shell.notch"
     public static let menuBar = "com.canopydeck.shell.menubar"
-    public static let commands = "com.canopydeck.shell.commands"
 }
 
 /// 命令执行前，宿主服务代取的访达目标。
@@ -176,6 +175,8 @@ public final class Kernel {
     /// 有字段的插件才占一页。停用后保留，避免设置页跟着进程一起消失。
     public private(set) var preferencePages: [PluginPreferencePage] = []
     public var selectedStatusID: String?
+    /// 当前要在甲板里展开的插件。没有状态的插件也靠它被选中。
+    public var focusedOwnerID: String?
     public private(set) var lastResultTitle: String = ""
     public private(set) var lastResultMessage: String = ""
     public private(set) var lastResultIsFailure = false
@@ -185,6 +186,10 @@ public final class Kernel {
     public var resolveFinderTargets: (@MainActor () async -> FinderContext)?
     /// 偏好写入之后，外壳重绑自己的快捷键。
     public var onSettingsSaved: (@MainActor () -> Void)?
+    /// 命令快捷键执行完之后，由应用把对应插件送到当前该打开的那一面。点击和本地助手不走这里。
+    public var onCommandShortcut: (@MainActor (_ ownerID: String) -> Void)?
+    /// 实况页底栏和状态项菜单里的「设置…」。窗口属于菜单栏外壳，内核只转发。
+    public var onOpenSettings: (@MainActor () -> Void)?
     /// 条目或结果更新时加一。外壳读这个值来刷新列表，登记表本身不带窗口。
     public private(set) var resultGeneration = 0
     private var resultHandlers: [String: @MainActor (String, String, Bool) -> Void] = [:]
@@ -237,7 +242,7 @@ public final class Kernel {
 
     public func isEnabled(_ id: String) -> Bool {
         let settings = SettingsStore.shared.settings
-        if id == ShellID.notch || id == ShellID.menuBar || id == ShellID.commands {
+        if id == ShellID.notch || id == ShellID.menuBar {
             return !settings.disabledShellIDs.contains(id)
         }
         return !settings.disabledPluginIDs.contains(id)
@@ -245,7 +250,7 @@ public final class Kernel {
 
     public func setEnabled(_ enabled: Bool, id: String) {
         SettingsStore.shared.update { settings in
-            if id == ShellID.notch || id == ShellID.menuBar || id == ShellID.commands {
+            if id == ShellID.notch || id == ShellID.menuBar {
                 if enabled {
                     settings.disabledShellIDs.remove(id)
                 } else {
@@ -309,6 +314,58 @@ public final class Kernel {
         if selectedStatusID == nil {
             selectedStatusID = statuses.first?.id
         }
+        if focusedOwnerID == nil {
+            focusedOwnerID = statuses.first?.ownerID
+        }
+    }
+
+    /// 选中某个插件。它有状态时，甲板里的状态卡跟着切到第一条。
+    public func focus(ownerID: String) {
+        focusedOwnerID = ownerID
+        if selectedStatusID.flatMap({ status(id: $0) })?.ownerID != ownerID {
+            selectedStatusID = statuses.first { $0.ownerID == ownerID }?.id
+        }
+    }
+
+    /// 选中某一条状态，并把它所属的插件定为当前插件。
+    public func focus(statusID: String) {
+        guard let status = status(id: statusID) else { return }
+        selectedStatusID = statusID
+        focusedOwnerID = status.ownerID
+    }
+
+    /// 甲板和耳翼正在展示的插件。显式焦点优先，否则落到当前状态。
+    public func resolvedOwnerID() -> String? {
+        if let focusedOwnerID { return focusedOwnerID }
+        if let id = selectedStatusID, let status = status(id: id) { return status.ownerID }
+        return statuses.first?.ownerID ?? commands.first?.ownerID
+    }
+
+    /// 这条快捷键是否已经被召唤或其他命令占用。没有冲突时返回 nil。
+    public func shortcutConflict(raw: String, ignoringCommandID: String?) -> String? {
+        guard let hotKey = GlobalHotKey(shortcut: raw) else { return "格式无效" }
+        if ignoringCommandID != nil,
+           let launcher = GlobalHotKey(shortcut: SettingsStore.shared.settings.launcherShortcut),
+           launcher.rawRepresentation == hotKey.rawRepresentation {
+            return "召唤"
+        }
+        for command in commands {
+            if command.id == ignoringCommandID { continue }
+            guard let shortcut = effectiveShortcut(for: command),
+                  let existing = GlobalHotKey(shortcut: shortcut),
+                  existing.rawRepresentation == hotKey.rawRepresentation else { continue }
+            return command.title
+        }
+        return nil
+    }
+
+    /// 生效的命令快捷键。覆盖表缺席时用插件声明；空字符串表示用户关掉了它。
+    public func effectiveShortcut(for command: CommandContribution) -> String? {
+        let key = UserSettings.commandShortcutKey(pluginID: command.ownerID, commandID: command.id)
+        if let override = SettingsStore.shared.settings.commandShortcutOverrides[key] {
+            return override.isEmpty ? nil : override
+        }
+        return command.shortcut
     }
 
     public func replaceCommands(owner: String, with next: [CommandContribution]) {
@@ -430,11 +487,20 @@ public final class Kernel {
         GlobalHotKeyManager.shared.unregisterCommands(forPluginID: owner)
     }
 
+    public func rebindAllHotKeys() {
+        let owners = Set(commands.map(\.ownerID))
+        for owner in owners {
+            rebindHotKeys(for: owner)
+        }
+    }
+
     private func rebindHotKeys(for owner: String) {
         GlobalHotKeyManager.shared.unregisterCommands(forPluginID: owner)
         for command in commands where command.ownerID == owner {
-            guard let shortcut = command.shortcut, let hotKey = GlobalHotKey(shortcut: shortcut) else { continue }
+            guard let shortcut = effectiveShortcut(for: command),
+                  let hotKey = GlobalHotKey(shortcut: shortcut) else { continue }
             let commandID = command.id
+            let ownerID = command.ownerID
             do {
                 try GlobalHotKeyManager.shared.register(
                     hotKey: hotKey,
@@ -443,6 +509,7 @@ public final class Kernel {
                 ) {
                     Task { @MainActor in
                         await Kernel.shared.performCommand(commandID)
+                        Kernel.shared.onCommandShortcut?(ownerID)
                     }
                 }
             } catch {

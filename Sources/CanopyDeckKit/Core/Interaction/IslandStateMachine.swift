@@ -4,7 +4,7 @@ import CoreGraphics
 
 /// 灵动岛主交互状态
 public enum IslandState: Equatable, Sendable {
-    /// 紧凑胶囊态（贴合物理刘海或外接屏待命）
+    /// 紧凑胶囊态（贴合物理刘海）
     case compact
     /// 展开交互态（展示卡片面板）
     case extended
@@ -21,7 +21,16 @@ public enum IslandState: Equatable, Sendable {
 @Observable
 @MainActor
 public final class IslandStateMachine {
-    public private(set) var currentState: IslandState = .compact
+    /// 从紧凑进入展开时通知外壳。菜单栏甲板用它关掉自己，避免两面同时铺开
+    public var onBecameExpanded: (() -> Void)?
+    /// 甲板开着时挡住悬停展开。状态项就在顶边唤出区里，不挡的话甲板刚打开就会被岛盖掉。
+    public var suspendHoverExpand = false
+    public private(set) var currentState: IslandState = .compact {
+        didSet {
+            guard currentState.isExpanded, !oldValue.isExpanded else { return }
+            onBecameExpanded?()
+        }
+    }
     /// 当前激活的插槽填充者标识（默认回落插件实况通道）
     public private(set) var activeSurfaceID: IslandSurfaceID = .pluginLive
     /// 冷启动流体唤醒就绪标记（单一真实源：驱动首帧硬件刘海遮蔽与展翼拉伸，按屏持久记忆）
@@ -81,6 +90,7 @@ public final class IslandStateMachine {
         
         // 抑制态只挡悬停展开，不挡「光标在场」这一事实：光标仍在岛内时绝不收起
         guard !isHoverSuppressed else { return }
+        guard !suspendHoverExpand else { return }
         guard currentState == .compact else { return }
         
         expandWorkItem?.cancel()

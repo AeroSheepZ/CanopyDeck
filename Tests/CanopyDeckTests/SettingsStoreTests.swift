@@ -34,7 +34,7 @@ struct SettingsStoreTests {
         #expect(store.settings.hoverExpandDelayMs == expectedHoverMs)
         #expect(store.settings.collapseDelayMs == expectedCollapseMs)
         #expect(store.settings.launchAtLogin == false)
-        #expect(store.settings.enableExternalHotZone == true)
+        #expect(store.settings.enableClickOutsideToCollapse == true)
     }
     
     @Test("验证新增偏好字段默认值派生自常量与确定性初始值")
@@ -42,11 +42,7 @@ struct SettingsStoreTests {
     func testExtendedDefaultSettings() {
         let defaults = UserSettings()
         
-        // 热区跨度默认值必须派生自 NotchGeometry 常量，单一来源不断链
-        #expect(defaults.externalHotZoneSpan == NotchGeometry.EXTERNAL_CENTER_HOT_ZONE_SPAN)
-        // 热区高度默认值必须派生自估算物理刘海高常量（对标刘海高而非菜单栏默认高度）
-        #expect(defaults.externalHotZoneDepth == NotchGeometry.ESTIMATED_PHYSICAL_NOTCH_HEIGHT)
-        #expect(defaults.enableExternalHotZone == true)
+        #expect(defaults.launcherShortcut == UserSettings.DEFAULT_LAUNCHER_SHORTCUT)
         #expect(defaults.enableClickOutsideToCollapse == true)
         #expect(defaults.enableEscapeToCollapse == true)
         #expect(defaults.showWingContent == true)
@@ -67,14 +63,10 @@ struct SettingsStoreTests {
         #expect(decoded.hoverExpandDelayMs == 320)
         #expect(decoded.collapseDelayMs == 800)
         #expect(decoded.launchAtLogin == true)
-        #expect(decoded.enableExternalHotZone == false)
         
         // 新增字段各自回落至默认值
         #expect(decoded.enableClickOutsideToCollapse == defaults.enableClickOutsideToCollapse)
         #expect(decoded.enableEscapeToCollapse == defaults.enableEscapeToCollapse)
-        #expect(decoded.externalHotZoneSpan == defaults.externalHotZoneSpan)
-        // 历史载荷缺失热区高度字段时回落至默认值（对标估算物理刘海高）
-        #expect(decoded.externalHotZoneDepth == defaults.externalHotZoneDepth)
         #expect(decoded.showWingContent == defaults.showWingContent)
         // 历史载荷缺失左右子开关字段时各自回落至默认开启
         #expect(decoded.showLeadingWingContent == defaults.showLeadingWingContent)
@@ -106,8 +98,7 @@ struct SettingsStoreTests {
         #expect(decoded.hoverExpandDelayMs == 210)
         #expect(decoded.collapseDelayMs == 640)
         #expect(decoded.launchAtLogin == true)
-        #expect(decoded.externalHotZoneSpan == 320)
-        // 已废弃字段既不被读取也不影响其余字段
+        // 已废弃的外接屏热区字段既不被读取也不影响其余字段
         #expect(decoded.enableClickOutsideToCollapse == defaults.enableClickOutsideToCollapse)
         #expect(decoded.enableEscapeToCollapse == defaults.enableEscapeToCollapse)
         // 附带显示已废弃的 isMotionReduced 时按默认语义解码（该字段已无运行时含义）
@@ -118,6 +109,9 @@ struct SettingsStoreTests {
         let json = try #require(String(data: reencoded, encoding: .utf8))
         #expect(!json.contains("enableHoverToExpand"))
         #expect(!json.contains("isMotionReduced"))
+        #expect(!json.contains("enableExternalHotZone"))
+        #expect(!json.contains("externalHotZoneSpan"))
+        #expect(!json.contains("externalHotZoneDepth"))
     }
     
     @Test("验证仓储加载历史载荷时保留既有偏好而非整体回落默认")
@@ -132,7 +126,6 @@ struct SettingsStoreTests {
         #expect(store.settings.hoverExpandDelayMs == 320)
         #expect(store.settings.collapseDelayMs == 800)
         #expect(store.settings.launchAtLogin == true)
-        #expect(store.settings.enableExternalHotZone == false)
         #expect(store.settings.enableClickOutsideToCollapse == UserSettings().enableClickOutsideToCollapse)
     }
     
@@ -145,18 +138,18 @@ struct SettingsStoreTests {
         store.update { settings in
             settings.hoverExpandDelayMs = 250
             settings.launchAtLogin = true
-            settings.enableExternalHotZone = false
+            settings.enableEscapeToCollapse = false
         }
         
         #expect(store.settings.hoverExpandDelayMs == 250)
         #expect(store.settings.launchAtLogin == true)
-        #expect(store.settings.enableExternalHotZone == false)
+        #expect(store.settings.enableEscapeToCollapse == false)
         
         // 验证重载后的独立 store 能够反序列化得到新值
         let reloadedStore = SettingsStore(userDefaults: defaults)
         #expect(reloadedStore.settings.hoverExpandDelayMs == 250)
         #expect(reloadedStore.settings.launchAtLogin == true)
-        #expect(reloadedStore.settings.enableExternalHotZone == false)
+        #expect(reloadedStore.settings.enableEscapeToCollapse == false)
     }
     
     @Test("验证 set 单字段写入与新增字段持久化")
@@ -165,21 +158,18 @@ struct SettingsStoreTests {
         let defaults = makeIsolatedDefaults()
         let store = SettingsStore(userDefaults: defaults)
         
-        store.set(\.externalHotZoneSpan, to: 420)
-        store.set(\.externalHotZoneDepth, to: 36)
+        store.set(\.launcherShortcut, to: "ctrl+opt+k")
         store.set(\.showLeadingWingContent, to: false)
         store.set(\.showTrailingWingContent, to: false)
         store.set(\.disabledPluginIDs, to: ["com.canopydeck.core"])
         
-        #expect(store.settings.externalHotZoneSpan == 420)
-        #expect(store.settings.externalHotZoneDepth == 36)
+        #expect(store.settings.launcherShortcut == "ctrl+opt+k")
         #expect(store.settings.showLeadingWingContent == false)
         #expect(store.settings.showTrailingWingContent == false)
         #expect(store.settings.disabledPluginIDs == ["com.canopydeck.core"])
         
         let reloadedStore = SettingsStore(userDefaults: defaults)
-        #expect(reloadedStore.settings.externalHotZoneSpan == 420)
-        #expect(reloadedStore.settings.externalHotZoneDepth == 36)
+        #expect(reloadedStore.settings.launcherShortcut == "ctrl+opt+k")
         #expect(reloadedStore.settings.showLeadingWingContent == false)
         #expect(reloadedStore.settings.showTrailingWingContent == false)
         #expect(reloadedStore.settings.disabledPluginIDs == ["com.canopydeck.core"])
@@ -214,9 +204,6 @@ struct SettingsStoreTests {
         store.update { settings in
             settings.enableClickOutsideToCollapse = false
             settings.enableEscapeToCollapse = false
-            settings.enableExternalHotZone = false
-            settings.externalHotZoneSpan = 560
-            settings.externalHotZoneDepth = 40
             settings.showWingContent = false
             settings.showLeadingWingContent = false
             settings.showTrailingWingContent = false

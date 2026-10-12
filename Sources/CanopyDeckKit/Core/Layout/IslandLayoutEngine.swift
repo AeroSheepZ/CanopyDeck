@@ -9,7 +9,7 @@ public struct IslandSpatialLayout: Equatable, Sendable {
     public let hardwareNotchBounds: CGRect
     /// 左耳翼可用安全区域（紧凑态放置状态图标，展开态放置标题/返回/徽标）
     public let leadingWingBounds: CGRect
-    /// 右耳翼可用安全区域（紧凑态放置微型状态，展开态放置快捷操作/设置入口）
+    /// 右耳翼可用安全区域（紧凑态放置微型状态，展开态放置已登记的面板切换）
     public let trailingWingBounds: CGRect
     /// 刘海下方安全内容区（卡片主视口与展开面板安全停靠区）
     public let subNotchContentBounds: CGRect
@@ -276,9 +276,8 @@ enum IslandLayoutEngine {
             let hardwareNotchBounds = CGRect.zero
             
             if isExpanded {
-                // 平直屏顶部条带：虽然没有硬件刘海需要避让，但左右耳翼槽**必须存在**——
-                // 它是返回按钮、插件面孔与面板切换入口（设置齿轮）的唯一落点。
-                // 归零会让外接屏展开态彻底失去设置入口，属不可接受的不可达缺陷。
+                // 平直屏顶部条带留给展开态的插件名，以及已登记的面板切换。
+                // 产品不在平直屏建岛，这段几何只供既有测绘测试。
                 let headerHeight = FluidTheme.Dimension.FLAT_HEADER_HEIGHT
                 let contentPadding = FluidTheme.Dimension.WING_CONTENT_PADDING
                 let halfWidth = capsuleWidth / 2.0

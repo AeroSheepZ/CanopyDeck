@@ -14,6 +14,8 @@ public final class IslandWindowCoordinator {
     private var machinesByDisplay: [CGDirectDisplayID: IslandStateMachine] = [:]
     /// 允许成为 key window 的那块屏。悬停展开不写这里
     private var keyboardDisplayID: CGDirectDisplayID?
+    /// 岛从紧凑进入展开。菜单栏外壳用来关掉甲板
+    public var onIslandExpanded: (() -> Void)?
     
     private let screenManager: ScreenManager
     private let interactionMonitor: InteractionMonitor
@@ -123,11 +125,51 @@ public final class IslandWindowCoordinator {
     public func showToast() {
         showSurface(.pluginToast)
     }
+
+    /// 当前拓扑里是否有物理刘海屏。平直屏不建岛。
+    public var hasNotchScreen: Bool {
+        screenManager.allGeometries.contains(where: \.hasPhysicalNotch)
+    }
+
+    /// 快捷键要展开的那块刘海屏：光标正停在刘海屏上就用它，否则用第一块刘海屏。
+    public func preferredNotchDisplayID() -> CGDirectDisplayID? {
+        let notched = screenManager.allGeometries.filter(\.hasPhysicalNotch)
+        guard let first = notched.first else { return nil }
+        let mouseLocation = NSEvent.mouseLocation
+        if let screen = NSScreen.screens.first(where: { NSPointInRect(mouseLocation, $0.frame) }),
+           notched.contains(where: { $0.displayID == screen.displayID }) {
+            return screen.displayID
+        }
+        return first.displayID
+    }
+
+    /// 收起所有已经展开的岛。点状态项打开甲板时调用，避免两面同时铺开。
+    public func collapseExpandedIslands() {
+        for machine in machinesByDisplay.values where machine.currentState.isExpanded {
+            machine.collapseExplicitly()
+        }
+    }
+
+    /// 甲板打开时挡住悬停展开，关掉后恢复。已经排上的展开一并取消。
+    public func setHoverExpandSuspended(_ suspended: Bool) {
+        for machine in machinesByDisplay.values {
+            machine.suspendHoverExpand = suspended
+            if suspended {
+                machine.cancelPendingExpand()
+            }
+        }
+    }
+
+    /// 在刘海屏上展开实况。没有刘海屏时什么都不做。
+    public func expandLiveSurface() {
+        guard let displayID = preferredNotchDisplayID() else { return }
+        showSurface(.pluginLive, on: displayID)
+    }
     
     /// 对账已连接显示器的面板生命周期
     public func reconcilePanels() {
-        let activeGeometries = screenManager.allGeometries
-        let activeIDs = Set(activeGeometries.map { $0.displayID })
+        let notchGeometries = screenManager.allGeometries.filter(\.hasPhysicalNotch)
+        let activeIDs = Set(notchGeometries.map(\.displayID))
         
         // 1. 卸载已拔出的显示器面板
         for displayID in Array(panelsByDisplay.keys) {
@@ -144,14 +186,17 @@ public final class IslandWindowCoordinator {
             }
         }
         
-        // 2. 为新连入或现存显示器创建/更新面板
-        for geom in activeGeometries {
+        // 2. 只为物理刘海屏创建或更新面板。平直屏不建岛。
+        for geom in notchGeometries {
             let displayID = geom.displayID
             let machine = machinesByDisplay[displayID] ?? {
                 let m = IslandStateMachine(displayID: displayID)
                 machinesByDisplay[displayID] = m
                 return m
             }()
+            machine.onBecameExpanded = { [weak self] in
+                self?.onIslandExpanded?()
+            }
             if machine.onClickExpandSettled == nil {
                 machine.onClickExpandSettled = {
                     InteractionMonitor.shared.reevaluateHover()

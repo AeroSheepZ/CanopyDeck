@@ -1,0 +1,332 @@
+import AppKit
+import SwiftUI
+
+/// 实况甲板。刘海展开主槽和菜单栏窗口画的是同一块内容。
+public struct DeckContentView: View {
+    var kernel: Kernel
+    @State private var selectedPanelID: String?
+
+    public init(kernel: Kernel = .shared) {
+        self.kernel = kernel
+    }
+
+    private var ownerID: String? {
+        kernel.resolvedOwnerID()
+    }
+
+    private var selectedStatus: StatusContribution? {
+        guard let ownerID else { return nil }
+        if let id = kernel.selectedStatusID,
+           let status = kernel.status(id: id),
+           status.ownerID == ownerID {
+            return status
+        }
+        return kernel.statuses.first { $0.ownerID == ownerID }
+    }
+
+    public var body: some View {
+        let _ = kernel.resultGeneration
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
+                ownerSwitcher
+                if let selectedStatus {
+                    statusCard(selectedStatus)
+                } else if ownerID == nil {
+                    Text("没有正在登记的状态")
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                        .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+                }
+                if let ownerID {
+                    commandBlock(ownerID: ownerID)
+                    panelBlock(ownerID: ownerID)
+                    resultBlock(ownerID: ownerID)
+                }
+            }
+            .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+    }
+
+    @ViewBuilder
+    private var ownerSwitcher: some View {
+        let statuses = kernel.statuses
+        let extras = commandOnlyOwners
+        if statuses.count + extras.count > 1 {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
+                    ForEach(statuses) { status in
+                        ownerChip(
+                            title: status.indicator.isEmpty ? ownerName(status.ownerID) : status.indicator,
+                            systemImage: status.systemImage,
+                            warning: status.isWarning,
+                            selected: status.ownerID == ownerID && selectedStatus?.id == status.id
+                        ) {
+                            kernel.focus(statusID: status.id)
+                        }
+                    }
+                    ForEach(extras, id: \.self) { owner in
+                        let command = kernel.commands.first { $0.ownerID == owner }
+                        ownerChip(
+                            title: ownerName(owner),
+                            systemImage: command?.systemImage ?? "square.grid.2x2",
+                            warning: false,
+                            selected: ownerID == owner
+                        ) {
+                            kernel.focus(ownerID: owner)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var commandOnlyOwners: [String] {
+        let statusOwners = Set(kernel.statuses.map(\.ownerID))
+        var seen: [String] = []
+        for command in kernel.commands where !statusOwners.contains(command.ownerID) {
+            if !seen.contains(command.ownerID) {
+                seen.append(command.ownerID)
+            }
+        }
+        return seen
+    }
+
+    private func ownerChip(
+        title: String,
+        systemImage: String,
+        warning: Bool,
+        selected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+                Image(systemName: systemImage)
+                    .foregroundStyle(warning ? FluidTheme.ColorPalette.ACCENT : .white)
+                Text(title)
+                    .lineLimit(1)
+            }
+            .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE, weight: .medium))
+            .foregroundStyle(.white)
+            .padding(.horizontal, FluidTheme.Chrome.WING_STATUS_HORIZONTAL_PADDING)
+            .padding(.vertical, FluidTheme.Chrome.WING_STATUS_VERTICAL_PADDING)
+            .background(Color.white.opacity(
+                selected
+                    ? FluidTheme.Chrome.SWITCH_ICON_BACKGROUND_OPACITY
+                    : FluidTheme.Chrome.WING_STATUS_BACKGROUND_OPACITY
+            ))
+            .clipShape(Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func statusCard(_ status: StatusContribution) -> some View {
+        let owner = ownerName(status.ownerID)
+        return VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_ITEM_SPACING) {
+            Text(owner)
+                .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
+                .foregroundStyle(.white.opacity(FluidTheme.Chrome.FACE_CARD_CAPTION_OPACITY))
+            if !status.text.isEmpty && status.text != status.indicator {
+                Text(status.text)
+                    .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE, weight: .medium))
+                    .foregroundStyle(.white.opacity(FluidTheme.Chrome.FACE_CARD_CAPTION_OPACITY))
+                    .lineLimit(1)
+            }
+            if !status.indicator.isEmpty {
+                Text(status.indicator)
+                    .font(.system(size: FluidTheme.Chrome.FACE_CARD_TITLE_FONT_SIZE, weight: .semibold))
+                    .foregroundStyle(status.isWarning ? FluidTheme.ColorPalette.ACCENT : .white.opacity(FluidTheme.Chrome.FACE_CARD_TITLE_OPACITY))
+                    .lineLimit(1)
+            }
+            StatusDetailView(status: status)
+        }
+        .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white.opacity(FluidTheme.Chrome.FACE_CARD_BACKGROUND_OPACITY))
+        .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Chrome.FACE_CARD_CORNER_RADIUS, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func commandBlock(ownerID: String) -> some View {
+        let commands = kernel.commands.filter { $0.ownerID == ownerID }
+        if !commands.isEmpty {
+            VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_LINE_SPACING) {
+                ForEach(commands) { command in
+                    Button {
+                        let id = command.id
+                        Task { await kernel.performCommand(id) }
+                    } label: {
+                        HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+                            Image(systemName: command.systemImage)
+                            Text(command.title)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                            if let shortcut = kernel.effectiveShortcut(for: command),
+                               let hotKey = GlobalHotKey(shortcut: shortcut) {
+                                Text(hotKey.keycapSymbols.joined())
+                                    .foregroundStyle(.white.opacity(FluidTheme.Chrome.FACE_CARD_CAPTION_OPACITY))
+                            }
+                        }
+                        .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE, weight: .medium))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(FluidTheme.Chrome.FACE_CARD_BACKGROUND_OPACITY))
+            .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Chrome.FACE_CARD_CORNER_RADIUS, style: .continuous))
+        }
+    }
+
+    @ViewBuilder
+    private func panelBlock(ownerID: String) -> some View {
+        let panels = kernel.panels.filter { $0.ownerID == ownerID }
+        let shownID = panels.contains(where: { $0.id == selectedPanelID })
+            ? selectedPanelID
+            : (panels.count == 1 ? panels.first?.id : nil)
+        if !panels.isEmpty {
+            if panels.count > 1 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
+                        ForEach(panels) { panel in
+                            Button {
+                                selectedPanelID = panel.id
+                            } label: {
+                                HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+                                    Image(systemName: panel.systemImage)
+                                    Text(panel.title)
+                                        .lineLimit(1)
+                                }
+                                .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE, weight: .medium))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, FluidTheme.Chrome.WING_STATUS_HORIZONTAL_PADDING)
+                                .padding(.vertical, FluidTheme.Chrome.WING_STATUS_VERTICAL_PADDING)
+                                .background(Color.white.opacity(
+                                    shownID == panel.id
+                                        ? FluidTheme.Chrome.SWITCH_ICON_BACKGROUND_OPACITY
+                                        : FluidTheme.Chrome.WING_STATUS_BACKGROUND_OPACITY
+                                ))
+                                .clipShape(Capsule())
+                                .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            if let shownID, panels.contains(where: { $0.id == shownID }) {
+                PanelContentView(kernel: kernel, panelID: shownID)
+                    .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.white.opacity(FluidTheme.Chrome.FACE_CARD_BACKGROUND_OPACITY))
+                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Chrome.FACE_CARD_CORNER_RADIUS, style: .continuous))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func resultBlock(ownerID: String) -> some View {
+        if let commandID = kernel.activeResultCommandID,
+           kernel.commands.first(where: { $0.id == commandID })?.ownerID == ownerID {
+            let items = kernel.items(for: commandID)
+            if !kernel.lastResultMessage.isEmpty || !items.isEmpty {
+                VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_LINE_SPACING) {
+                    if !kernel.lastResultTitle.isEmpty {
+                        Text(kernel.lastResultTitle)
+                            .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
+                            .foregroundStyle(.white.opacity(FluidTheme.Chrome.FACE_CARD_CAPTION_OPACITY))
+                    }
+                    if !kernel.lastResultMessage.isEmpty {
+                        Text(kernel.lastResultMessage)
+                            .font(.system(size: FluidTheme.Chrome.FACE_CARD_TITLE_FONT_SIZE))
+                            .foregroundStyle(kernel.lastResultIsFailure ? FluidTheme.ColorPalette.ACCENT : .white)
+                            .lineLimit(2)
+                    }
+                    ForEach(items) { item in
+                        ResultItemRow(item: item)
+                    }
+                }
+                .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.white.opacity(FluidTheme.Chrome.FACE_CARD_BACKGROUND_OPACITY))
+                .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Chrome.FACE_CARD_CORNER_RADIUS, style: .continuous))
+            }
+        }
+    }
+
+    private func ownerName(_ id: String) -> String {
+        kernel.plugins.first { $0.id == id }?.displayName ?? id
+    }
+}
+
+struct StatusLineView: View {
+    let status: StatusContribution
+
+    var body: some View {
+        HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+            Image(systemName: status.systemImage)
+                .font(.system(size: FluidTheme.Chrome.SWITCH_ICON_FONT_SIZE, weight: .semibold))
+                .foregroundStyle(status.isWarning ? FluidTheme.ColorPalette.ACCENT : .white)
+            if !status.indicator.isEmpty {
+                Text(status.indicator)
+                    .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE, weight: .medium))
+                    .foregroundStyle(.white)
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
+    }
+}
+
+private struct StatusDetailView: View {
+    let status: StatusContribution
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+            if !status.samples.isEmpty {
+                StatusSparkline(samples: status.samples, warning: status.isWarning)
+                    .frame(height: FluidTheme.Dimension.LAUNCHER_CARD_MAX_HEIGHT)
+            }
+            ForEach(Array(status.readings.enumerated()), id: \.offset) { _, reading in
+                HStack {
+                    Text(reading.label)
+                        .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+                    Spacer(minLength: 0)
+                    Text(reading.value)
+                        .foregroundStyle(.white)
+                }
+                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+            }
+        }
+    }
+}
+
+private struct StatusSparkline: View {
+    let samples: [Double]
+    let warning: Bool
+
+    var body: some View {
+        GeometryReader { proxy in
+            Path { path in
+                guard samples.count > 1 else { return }
+                let width = proxy.size.width
+                let height = proxy.size.height
+                let step = width / CGFloat(samples.count - 1)
+                for (index, sample) in samples.enumerated() {
+                    let x = CGFloat(index) * step
+                    let y = height - CGFloat(min(max(sample, 0), 1)) * height
+                    if index == 0 {
+                        path.move(to: CGPoint(x: x, y: y))
+                    } else {
+                        path.addLine(to: CGPoint(x: x, y: y))
+                    }
+                }
+            }
+            .stroke(warning ? FluidTheme.ColorPalette.ACCENT : .white, lineWidth: 1.5)
+        }
+    }
+}

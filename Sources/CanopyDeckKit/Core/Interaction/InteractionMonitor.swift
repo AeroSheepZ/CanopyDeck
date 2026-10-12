@@ -259,12 +259,8 @@ public final class InteractionMonitor {
             machine: machine,
             preferences: preferences
         )
-        let isInSummonZone = geometry.isPointInTopHotZone(
-            location,
-            enableExternalHotZone: preferences.enableExternalHotZone,
-            externalHotZoneSpan: preferences.externalHotZoneSpan,
-            externalHotZoneDepth: preferences.externalHotZoneDepth
-        )
+        // 平直屏不建岛。唤出区只服务已经有面板的物理刘海屏。
+        let isInSummonZone = geometry.hasPhysicalNotch && geometry.isPointInTopHotZone(location)
         let isHovering = isInside || isInSummonZone
         
         if isHovering {

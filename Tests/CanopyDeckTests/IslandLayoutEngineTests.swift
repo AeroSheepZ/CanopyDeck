@@ -354,8 +354,8 @@ struct IslandLayoutEngineTests {
             let viewportFrame = IslandLayoutEngine.viewportFrame(for: geometry)
             // 熔断阈值即视口底沿（Cocoa 坐标），其下方不可能出现岛体任何形态
             let fuseThresholdY = viewportFrame.minY
-            // 岛内最高的内建展开面板：设置面板
-            let tallestPanelBottomY = viewportFrame.maxY - FluidTheme.Dimension.SETTINGS_EXPANDED_HEIGHT
+            // 岛内最高的展开页：实况页（含底栏）
+            let tallestPanelBottomY = viewportFrame.maxY - FluidTheme.Dimension.DECK_PAGE_HEIGHT
             #expect(fuseThresholdY <= tallestPanelBottomY)
             // 且熔断阈值必须仍在屏内，否则熔断形同虚设
             #expect(fuseThresholdY >= geometry.screenFrame.minY)
