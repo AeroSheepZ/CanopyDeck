@@ -17,13 +17,19 @@ enum SysPulseToolMain {
     static let DEFAULT_HIGH_LOAD_THRESHOLD: Double = 80
     static let PRIMARY_CPU = "cpu"
     static let PRIMARY_MEMORY = "memory"
+    static let BYTES_PER_GIBIBYTE: Double = 1_073_741_824
+    static let SECONDS_PER_MINUTE = 60
+    static let SECONDS_PER_HOUR = 3_600
+    static let SECONDS_PER_DAY = 86_400
+    static let THERMAL_SERIOUS = "严重"
+    static let THERMAL_CRITICAL = "危急"
 
     static func main() {
         let peer = ToolPeer.stdio()
         let state = SamplerState()
         peer.send(.hello(ToolManifest(
             id: pluginID,
-            name: "SysPulse",
+            name: "系统监控",
             preferences: [
                 .stepper(
                     id: "refreshInterval",
@@ -104,28 +110,61 @@ final class SamplerState: @unchecked Sendable {
 
     func publish(_ peer: ToolPeer) {
         guard let cpu = sampleCPU(), let memory = sampleMemory() else { return }
+        let load = sampleLoadAverage()
+        let disk = sampleDisk()
+        let thermal = thermalLabel()
         lock.lock()
         push(cpu, into: &cpuHistory)
-        push(memory, into: &memoryHistory)
+        push(memory.ratio, into: &memoryHistory)
         let cpuPercent = Int((cpu * 100).rounded())
-        let memoryPercent = Int((memory * 100).rounded())
+        let memoryPercent = Int((memory.ratio * 100).rounded())
         let warning = Double(cpuPercent) >= threshold
-        let title = primaryIsMemory ? "内存" : "CPU"
+            || thermal == SysPulseToolMain.THERMAL_SERIOUS
+            || thermal == SysPulseToolMain.THERMAL_CRITICAL
         let indicator = "\(primaryIsMemory ? memoryPercent : cpuPercent)%"
         let samples = primaryIsMemory ? memoryHistory : cpuHistory
         lock.unlock()
+        var readings = [
+            ToolReading(label: "CPU", value: "\(cpuPercent)%"),
+            ToolReading(label: "内存", value: "\(Self.gigabytes(memory.used)) / \(Self.gigabytes(memory.total)) GB"),
+            ToolReading(label: "核心", value: "\(ProcessInfo.processInfo.processorCount)")
+        ]
+        if let load {
+            readings.append(ToolReading(label: "负载", value: String(format: "%.2f", load)))
+        }
+        readings.append(ToolReading(label: "运行", value: Self.uptimeText(ProcessInfo.processInfo.systemUptime)))
+        if let disk {
+            readings.append(ToolReading(
+                label: "磁盘",
+                value: "\(Self.gigabytes(disk.used)) / \(Self.gigabytes(disk.total)) GB"
+            ))
+        }
+        if let thermal {
+            readings.append(ToolReading(label: "热状态", value: thermal))
+        }
         peer.send(.status(ToolStatusLine(
             id: SysPulseToolMain.statusID,
-            text: title,
+            text: "系统监控",
             systemImage: primaryIsMemory ? "memorychip" : "cpu",
             isWarning: warning,
-            readings: [
-                ToolReading(label: "CPU", value: "\(cpuPercent)%"),
-                ToolReading(label: "内存", value: "\(memoryPercent)%")
-            ],
+            readings: readings,
             samples: samples,
             indicator: indicator
         )))
+    }
+
+    private static func gigabytes(_ bytes: UInt64) -> String {
+        String(format: "%.1f", Double(bytes) / SysPulseToolMain.BYTES_PER_GIBIBYTE)
+    }
+
+    private static func uptimeText(_ seconds: TimeInterval) -> String {
+        let total = Int(seconds)
+        let days = total / SysPulseToolMain.SECONDS_PER_DAY
+        let hours = (total % SysPulseToolMain.SECONDS_PER_DAY) / SysPulseToolMain.SECONDS_PER_HOUR
+        let minutes = (total % SysPulseToolMain.SECONDS_PER_HOUR) / SysPulseToolMain.SECONDS_PER_MINUTE
+        if days > 0 { return "\(days) 天 \(hours) 小时" }
+        if hours > 0 { return "\(hours) 小时 \(minutes) 分" }
+        return "\(max(minutes, 1)) 分"
     }
 
     private func push(_ value: Double, into history: inout [Double]) {
@@ -166,7 +205,46 @@ final class SamplerState: @unchecked Sendable {
         return usage
     }
 
-    private func sampleMemory() -> Double? {
+    private func sampleLoadAverage() -> Double? {
+        var samples = [Double](repeating: 0, count: 1)
+        guard getloadavg(&samples, 1) == 1 else { return nil }
+        let value = samples[0]
+        guard value.isFinite else { return nil }
+        return value
+    }
+
+    private func sampleDisk() -> (used: UInt64, total: UInt64)? {
+        let url = URL(fileURLWithPath: "/")
+        guard let values = try? url.resourceValues(forKeys: [
+            .volumeTotalCapacityKey,
+            .volumeAvailableCapacityKey
+        ]),
+              let total = values.volumeTotalCapacity,
+              let available = values.volumeAvailableCapacity,
+              total > 0,
+              available >= 0,
+              available <= total else {
+            return nil
+        }
+        return (used: UInt64(total - available), total: UInt64(total))
+    }
+
+    private func thermalLabel() -> String? {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal:
+            return "正常"
+        case .fair:
+            return "偏热"
+        case .serious:
+            return SysPulseToolMain.THERMAL_SERIOUS
+        case .critical:
+            return SysPulseToolMain.THERMAL_CRITICAL
+        @unknown default:
+            return nil
+        }
+    }
+
+    private func sampleMemory() -> (used: UInt64, total: UInt64, ratio: Double)? {
         var size = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.size / MemoryLayout<integer_t>.size)
         var stats = vm_statistics64()
         let result = withUnsafeMutablePointer(to: &stats) {
@@ -181,7 +259,7 @@ final class SamplerState: @unchecked Sendable {
         let used = (UInt64(stats.active_count) + UInt64(stats.wire_count) + UInt64(stats.compressor_page_count)) * UInt64(pageSize)
         let ratio = Double(used) / Double(total)
         guard ratio.isFinite, (0...1).contains(ratio) else { return nil }
-        return ratio
+        return (used, total, ratio)
     }
 }
 

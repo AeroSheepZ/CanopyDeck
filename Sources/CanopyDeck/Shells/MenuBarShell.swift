@@ -16,14 +16,21 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
     private var settingsWindow: NSWindow?
     private var deckPanel: NSPanel?
     private var deckMonitors: [Any] = []
+    private var resultPanel: NSPanel?
+    private var resultTimer: Timer?
 
     func activate(_ kernel: Kernel) {
         ensureItem()
         startRefresh()
+        kernel.addResultHandler(id: id) { [weak self] title, message, isFailure in
+            self?.presentDirectResult(title: title, message: message, isFailure: isFailure)
+        }
     }
 
     func deactivate() {
         closeDeck()
+        closeDirectResult()
+        Kernel.shared.removeResultHandler(id: id)
         ensureItem()
     }
 
@@ -104,6 +111,35 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         removeDeckMonitors()
         deckPanel?.orderOut(nil)
         IslandWindowCoordinator.shared.setHoverExpandSuspended(false)
+    }
+
+    /// 刘海开着时结果由刘海的轻提示画。这里只在刘海关掉时，在状态项下短暂显示。
+    private func presentDirectResult(title: String, message: String, isFailure: Bool) {
+        guard !Kernel.shared.isEnabled(ShellID.notch), !message.isEmpty else { return }
+        let width = FluidTheme.Dimension.TOAST_EXPANDED_WIDTH
+        let height = FluidTheme.Dimension.TOAST_EXPANDED_HEIGHT
+        let host = NSHostingView(rootView: DirectResultView(title: title, message: message, isFailure: isFailure))
+        host.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        let panel = resultPanel ?? makeDeckPanel(content: host)
+        panel.contentView = host
+        panel.setContentSize(NSSize(width: width, height: height))
+        resultPanel = panel
+        placeDeck(panel)
+        panel.orderFrontRegardless()
+        resultTimer?.invalidate()
+        let timer = Timer(timeInterval: FluidTheme.Timing.TOAST_DISPLAY_DURATION, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.closeDirectResult()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        resultTimer = timer
+    }
+
+    private func closeDirectResult() {
+        resultTimer?.invalidate()
+        resultTimer = nil
+        resultPanel?.orderOut(nil)
     }
 
     private func popUpChromeMenu() {
@@ -292,5 +328,28 @@ private struct DeckPanelView: View {
         DeckPageView()
             .background(Color.black)
             .clipShape(RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous))
+    }
+}
+
+/// 刘海关掉时，直接执行的结果贴在状态项下面。
+private struct DirectResultView: View {
+    let title: String
+    let message: String
+    let isFailure: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+            Text(title)
+                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
+                .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+            Text(message)
+                .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
+                .foregroundStyle(isFailure ? FluidTheme.ColorPalette.ACCENT : .white)
+                .lineLimit(2)
+        }
+        .padding(FluidTheme.Panel.CARD_PADDING)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(FluidTheme.ColorPalette.BACKGROUND)
+        .clipShape(RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous))
     }
 }

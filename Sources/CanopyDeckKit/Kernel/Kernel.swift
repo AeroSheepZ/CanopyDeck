@@ -102,13 +102,23 @@ public struct PanelContribution: Identifiable {
     public var title: String
     public var systemImage: String
     public var pageURL: String?
+    /// 点一条时要执行的命令。参数是这条的标识。
+    public var itemCommandID: String?
 
-    public init(id: String, ownerID: String, title: String, systemImage: String, pageURL: String? = nil) {
+    public init(
+        id: String,
+        ownerID: String,
+        title: String,
+        systemImage: String,
+        pageURL: String? = nil,
+        itemCommandID: String? = nil
+    ) {
         self.id = id
         self.ownerID = ownerID
         self.title = title
         self.systemImage = systemImage
         self.pageURL = pageURL
+        self.itemCommandID = itemCommandID
     }
 }
 

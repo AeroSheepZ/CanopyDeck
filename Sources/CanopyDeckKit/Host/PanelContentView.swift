@@ -40,8 +40,24 @@ public struct PanelContentView: View {
                     .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
             } else {
                 VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
+                    if panel.itemCommandID != nil {
+                        Text("点按一条即可用")
+                            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                            .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+                    }
                     ForEach(items) { item in
-                        ResultItemRow(item: item)
+                        if let commandID = panel.itemCommandID {
+                            Button {
+                                Task { await kernel.performCommand(commandID, paths: [item.id]) }
+                            } label: {
+                                ResultItemRow(item: item)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            ResultItemRow(item: item)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)

@@ -99,7 +99,8 @@ public final class ExternalToolPlugin: CanopyPlugin {
                     ownerID: id,
                     title: spec.title,
                     systemImage: spec.systemImage,
-                    pageURL: spec.pageURL
+                    pageURL: spec.pageURL,
+                    itemCommandID: spec.itemCommandID
                 )
             })
             kernel.replacePreferenceFields(

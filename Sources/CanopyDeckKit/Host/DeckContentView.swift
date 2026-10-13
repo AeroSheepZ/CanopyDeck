@@ -5,6 +5,7 @@ import SwiftUI
 public struct DeckContentView: View {
     var kernel: Kernel
     @State private var selectedPanelID: String?
+    @State private var finderTargetLine = ""
 
     public init(kernel: Kernel = .shared) {
         self.kernel = kernel
@@ -37,6 +38,15 @@ public struct DeckContentView: View {
                         .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
                 }
                 if let ownerID {
+                    if kernel.commands.contains(where: { $0.ownerID == ownerID && $0.needsFinderTargets }) {
+                        Text(finderTargetLine.isEmpty ? "正在读取访达里选中的项目" : finderTargetLine)
+                            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                            .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+                            .lineLimit(2)
+                            .task(id: ownerID) {
+                                await refreshFinderTarget()
+                            }
+                    }
                     commandBlock(ownerID: ownerID)
                     panelBlock(ownerID: ownerID)
                     resultBlock(ownerID: ownerID)
@@ -261,6 +271,37 @@ public struct DeckContentView: View {
 
     private func ownerName(_ id: String) -> String {
         kernel.plugins.first { $0.id == id }?.displayName ?? id
+    }
+
+    private func refreshFinderTarget() async {
+        let context = await kernel.resolveFinderTargets?() ?? FinderContext(paths: [], failure: "访达服务未安装")
+        if let failure = context.failure, !failure.isEmpty {
+            finderTargetLine = failure
+            return
+        }
+        guard context.paths.count == 1, let path = context.paths.first else {
+            finderTargetLine = context.paths.isEmpty
+                ? "访达里没有选中的项目"
+                : "访达里选中了 \(context.paths.count) 项。这三条都只要一项"
+            return
+        }
+        var isDirectory: ObjCBool = false
+        let exists = FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
+        let selected = Self.displayPath(path)
+        let terminalTarget = exists && !isDirectory.boolValue
+            ? Self.displayPath(URL(fileURLWithPath: path).deletingLastPathComponent().path)
+            : selected
+        finderTargetLine = "终端打开 \(terminalTarget)，编辑器打开 \(selected)"
+    }
+
+    private static func displayPath(_ path: String) -> String {
+        let home = NSHomeDirectory()
+        if path == home { return "~" }
+        let prefix = home + "/"
+        if path.hasPrefix(prefix) {
+            return "~/" + path.dropFirst(prefix.count)
+        }
+        return path
     }
 }
 

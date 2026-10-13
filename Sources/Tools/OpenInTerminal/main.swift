@@ -51,7 +51,7 @@ enum OpenInTerminalToolMain {
         let state = ChoiceState()
         peer.send(.hello(ToolManifest(
             id: pluginID,
-            name: "OpenInTerminal",
+            name: "在终端打开",
             commands: [
                 ToolCommandSpec(id: "\(pluginID).openInTerminal", title: "在终端打开", systemImage: "terminal", shortcut: "ctrl+opt+t", needsFinderTargets: true),
                 ToolCommandSpec(id: "\(pluginID).openInEditor", title: "在编辑器打开", systemImage: "chevron.left.forwardslash.chevron.right", shortcut: "ctrl+opt+e", needsFinderTargets: true),

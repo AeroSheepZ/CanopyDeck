@@ -266,6 +266,18 @@ private struct SettingsPluginsForm: View {
         SettingsPage {
             SettingsCard("界面") {
                 pluginToggles(kernel.plugins.filter { isShell($0.id) }, hint: shellHint)
+                if !kernel.statuses.isEmpty {
+                    SettingsRow("菜单栏图标和左耳翼", hint: "没选时用登记的第一条") {
+                        Picker("", selection: leadingStatusBinding) {
+                            Text("按登记顺序").tag(String?.none)
+                            ForEach(kernel.statuses) { status in
+                                Text(statusChoiceTitle(status)).tag(Optional(status.id))
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                    }
+                }
             }
             let services = kernel.plugins.filter { $0.isService }
             if !services.isEmpty {
@@ -352,6 +364,25 @@ private struct SettingsPluginsForm: View {
             CommandGroup(ownerID: ownerID, ownerName: ownerID, commands: owners[ownerID] ?? [])
         }
         return known + rest
+    }
+
+    private var leadingStatusBinding: Binding<String?> {
+        Binding(
+            get: {
+                guard let id = SettingsStore.shared.settings.leadingStatusID,
+                      kernel.statuses.contains(where: { $0.id == id }) else {
+                    return nil
+                }
+                return id
+            },
+            set: { SettingsStore.shared.set(\.leadingStatusID, to: $0) }
+        )
+    }
+
+    private func statusChoiceTitle(_ status: StatusContribution) -> String {
+        let name = kernel.plugins.first { $0.id == status.ownerID }?.displayName ?? status.ownerID
+        let detail = status.indicator.isEmpty ? status.text : status.indicator
+        return detail.isEmpty ? name : "\(name) · \(detail)"
     }
 
     private func isShell(_ id: String) -> Bool {

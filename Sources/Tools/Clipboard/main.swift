@@ -25,7 +25,12 @@ enum ClipboardToolMain {
                 )
             ],
             panels: [
-                ToolPanelSpec(id: panelID, title: "剪贴板", systemImage: "doc.on.clipboard")
+                ToolPanelSpec(
+                    id: panelID,
+                    title: "剪贴板",
+                    systemImage: "doc.on.clipboard",
+                    itemCommandID: commandID
+                )
             ]
         )))
         let watcher = Thread {
@@ -40,10 +45,17 @@ enum ClipboardToolMain {
             }
         }
         watcher.start()
+        store.capture(NSPasteboard.general, peer: peer)
         while let message = peer.next() {
             switch message {
-            case .perform(let requestID, let commandID, _) where commandID == Self.commandID:
-                peer.send(.result(requestID: requestID, message: store.summary(), items: store.items()))
+            case .perform(let requestID, let commandID, let paths) where commandID == Self.commandID:
+                if let itemID = paths.first {
+                    let message = store.restore(itemID)
+                    store.publish(peer)
+                    peer.send(.result(requestID: requestID, message: message, items: store.items()))
+                } else {
+                    peer.send(.result(requestID: requestID, message: store.summary(), items: store.items()))
+                }
             case .shutdown:
                 exit(0)
             default:
@@ -56,8 +68,14 @@ enum ClipboardToolMain {
 final class ClipboardStore: @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [ToolListItem] = []
+    private var skipNextCapture = false
 
     func capture(_ pasteboard: NSPasteboard, peer: ToolPeer) {
+        lock.lock()
+        let skipping = skipNextCapture
+        skipNextCapture = false
+        lock.unlock()
+        if skipping { return }
         let text = pasteboard.string(forType: .string) ?? ""
         var imagePath: String?
         if let image = NSImage(pasteboard: pasteboard),
@@ -78,17 +96,52 @@ final class ClipboardStore: @unchecked Sendable {
         }
         let item = ToolListItem(id: UUID().uuidString, title: title, subtitle: text, imagePath: imagePath)
         lock.lock()
-        entries.insert(item, at: 0)
-        if entries.count > ClipboardToolMain.historyLimit {
-            entries.removeLast(entries.count - ClipboardToolMain.historyLimit)
+        if let index = entries.firstIndex(where: { $0.title == item.title && $0.subtitle == item.subtitle && ($0.imagePath != nil) == (item.imagePath != nil) }) {
+            let existing = entries.remove(at: index)
+            entries.insert(existing, at: 0)
+        } else {
+            entries.insert(item, at: 0)
+            if entries.count > ClipboardToolMain.historyLimit {
+                entries.removeLast(entries.count - ClipboardToolMain.historyLimit)
+            }
         }
-        let count = entries.count
         lock.unlock()
+        publish(peer)
+    }
+
+    func restore(_ id: String) -> String {
+        lock.lock()
+        guard let item = entries.first(where: { $0.id == id }) else {
+            lock.unlock()
+            return "这条记录已经不在"
+        }
+        skipNextCapture = true
+        if let index = entries.firstIndex(where: { $0.id == id }) {
+            entries.remove(at: index)
+            entries.insert(item, at: 0)
+        }
+        lock.unlock()
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        var objects: [NSPasteboardWriting] = []
+        if let path = item.imagePath, let image = NSImage(contentsOfFile: path) {
+            objects.append(image)
+        }
+        if !item.subtitle.isEmpty {
+            objects.append(item.subtitle as NSString)
+        } else if objects.isEmpty {
+            objects.append(item.title as NSString)
+        }
+        pasteboard.writeObjects(objects)
+        return "已拷回"
+    }
+
+    func publish(_ peer: ToolPeer) {
         peer.send(.status(ToolStatusLine(
             id: ClipboardToolMain.statusID,
             text: "剪贴板",
             systemImage: "doc.on.clipboard",
-            indicator: "\(count)"
+            indicator: "\(items().count)"
         )))
         peer.send(.panelItems(panelID: ClipboardToolMain.panelID, items: items()))
     }

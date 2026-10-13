@@ -6,12 +6,12 @@ extension Kernel {
         install(FinderServicePlugin())
         install(ExternalToolPlugin(
             id: "com.canopydeck.plugin.syspulse",
-            displayName: "SysPulse",
+            displayName: "系统监控",
             executableName: "CanopySysPulse"
         ))
         install(ExternalToolPlugin(
             id: "com.canopydeck.plugin.openinterminal",
-            displayName: "OpenInTerminal",
+            displayName: "在终端打开",
             executableName: "CanopyOpenInTerminal",
             serviceDependencies: ["com.canopydeck.service.finder"]
         ))
