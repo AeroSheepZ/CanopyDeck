@@ -17,7 +17,12 @@ enum ClipboardToolMain {
             id: pluginID,
             name: "剪贴板",
             commands: [
-                ToolCommandSpec(id: commandID, title: "剪贴板历史", systemImage: "doc.on.clipboard")
+                ToolCommandSpec(
+                    id: commandID,
+                    title: "剪贴板历史",
+                    systemImage: "doc.on.clipboard",
+                    showsPage: true
+                )
             ],
             panels: [
                 ToolPanelSpec(id: panelID, title: "剪贴板", systemImage: "doc.on.clipboard")

@@ -1,7 +1,7 @@
 import AppKit
 import CanopyDeckKit
 
-/// 召唤快捷键和命令快捷键的落点。有刘海就只展开岛，否则只打开菜单栏甲板。
+/// 召唤、打开插件、要看页面的命令，都落到当前这一面。直接执行的命令不经过这里。
 @MainActor
 final class ShellRouter {
     static let shared = ShellRouter()
@@ -17,6 +17,9 @@ final class ShellRouter {
             self?.menuBar?.closeDeck()
         }
         Kernel.shared.onCommandShortcut = { [weak self] ownerID in
+            self?.present(ownerID: ownerID)
+        }
+        Kernel.shared.onPluginOpen = { [weak self] ownerID in
             self?.present(ownerID: ownerID)
         }
         Kernel.shared.onSettingsSaved = { [weak self] in

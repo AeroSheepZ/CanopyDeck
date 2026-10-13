@@ -44,19 +44,52 @@ public struct ToolCommandSpec: Codable, Sendable, Equatable {
     public var systemImage: String
     public var shortcut: String?
     public var needsFinderTargets: Bool
+    /// 为真时快捷键只展开这个插件的页面。为假时立刻执行。旧帧缺这个字段时按直接执行。
+    public var showsPage: Bool
 
     public init(
         id: String,
         title: String,
         systemImage: String,
         shortcut: String? = nil,
-        needsFinderTargets: Bool = false
+        needsFinderTargets: Bool = false,
+        showsPage: Bool = false
     ) {
         self.id = id
         self.title = title
         self.systemImage = systemImage
         self.shortcut = shortcut
         self.needsFinderTargets = needsFinderTargets
+        self.showsPage = showsPage
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case title
+        case systemImage
+        case shortcut
+        case needsFinderTargets
+        case showsPage
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        systemImage = try container.decode(String.self, forKey: .systemImage)
+        shortcut = try container.decodeIfPresent(String.self, forKey: .shortcut)
+        needsFinderTargets = try container.decodeIfPresent(Bool.self, forKey: .needsFinderTargets) ?? false
+        showsPage = try container.decodeIfPresent(Bool.self, forKey: .showsPage) ?? false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(title, forKey: .title)
+        try container.encode(systemImage, forKey: .systemImage)
+        try container.encodeIfPresent(shortcut, forKey: .shortcut)
+        try container.encode(needsFinderTargets, forKey: .needsFinderTargets)
+        try container.encode(showsPage, forKey: .showsPage)
     }
 }
 

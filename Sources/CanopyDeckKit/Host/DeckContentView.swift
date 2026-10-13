@@ -150,21 +150,22 @@ public struct DeckContentView: View {
     private func commandBlock(ownerID: String) -> some View {
         let commands = kernel.commands.filter { $0.ownerID == ownerID }
         if !commands.isEmpty {
-            VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_LINE_SPACING) {
+            VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
                 ForEach(commands) { command in
                     Button {
                         let id = command.id
                         Task { await kernel.performCommand(id) }
                     } label: {
-                        HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+                        HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                             Image(systemName: command.systemImage)
+                                .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
+                                .foregroundStyle(FluidTheme.Panel.ACCENT_COLOR)
                             Text(command.title)
                                 .lineLimit(1)
                             Spacer(minLength: 0)
                             if let shortcut = kernel.effectiveShortcut(for: command),
                                let hotKey = GlobalHotKey(shortcut: shortcut) {
-                                Text(hotKey.keycapSymbols.joined())
-                                    .foregroundStyle(.white.opacity(FluidTheme.Chrome.FACE_CARD_CAPTION_OPACITY))
+                                CommandKeycaps(symbols: hotKey.keycapSymbols)
                             }
                         }
                         .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE, weight: .medium))
@@ -260,6 +261,25 @@ public struct DeckContentView: View {
 
     private func ownerName(_ id: String) -> String {
         kernel.plugins.first { $0.id == id }?.displayName ?? id
+    }
+}
+
+/// 命令行上的快捷键键帽。度量与设置窗口同一套。
+private struct CommandKeycaps: View {
+    let symbols: [String]
+
+    var body: some View {
+        HStack(spacing: FluidTheme.Panel.KEYCAP_SPACING) {
+            ForEach(symbols, id: \.self) { symbol in
+                Text(symbol)
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
+                    .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+                    .padding(.horizontal, FluidTheme.Panel.KEYCAP_HORIZONTAL_PADDING)
+                    .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
+                    .background(Color.white.opacity(FluidTheme.Panel.ACTION_BACKGROUND_OPACITY))
+                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+            }
+        }
     }
 }
 

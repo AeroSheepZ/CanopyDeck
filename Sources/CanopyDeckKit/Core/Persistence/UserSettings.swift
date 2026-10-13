@@ -47,6 +47,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
     /// 命令快捷键覆盖。键为 `commandShortcutKey(pluginID:commandID:)`。
     /// 缺席表示沿用插件声明；空字符串表示用户明确关掉这条快捷键。
     public var commandShortcutOverrides: [String: String]
+    /// 每个插件的打开快捷键。键是插件标识。缺席表示没有。空字符串表示用户关掉了。
+    public var pluginOpenShortcuts: [String: String]
     /// 不对本地助手开放的命令。空集合表示全部开放。
     public var mcpHiddenCommandIDs: Set<String>
     /// 召唤快捷键的默认声明。设置页恢复默认后回到这个值
@@ -76,6 +78,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         pluginPreferences: [String: PluginPreferenceValues] = [:],
         launcherShortcut: String = DEFAULT_LAUNCHER_SHORTCUT,
         commandShortcutOverrides: [String: String] = [:],
+        pluginOpenShortcuts: [String: String] = [:],
         mcpHiddenCommandIDs: Set<String> = []
     ) {
         self.hoverExpandDelayMs = hoverExpandDelayMs
@@ -94,6 +97,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.pluginPreferences = pluginPreferences
         self.launcherShortcut = launcherShortcut
         self.commandShortcutOverrides = commandShortcutOverrides
+        self.pluginOpenShortcuts = pluginOpenShortcuts
         self.mcpHiddenCommandIDs = mcpHiddenCommandIDs
     }
     
@@ -114,6 +118,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         case pluginPreferences
         case launcherShortcut
         case commandShortcutOverrides
+        case pluginOpenShortcuts
         case mcpHiddenCommandIDs
     }
     
@@ -160,6 +165,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.pluginPreferences = try container.decodeIfPresent([String: PluginPreferenceValues].self, forKey: .pluginPreferences) ?? defaults.pluginPreferences
         self.launcherShortcut = try container.decodeIfPresent(String.self, forKey: .launcherShortcut) ?? defaults.launcherShortcut
         self.commandShortcutOverrides = try container.decodeIfPresent([String: String].self, forKey: .commandShortcutOverrides) ?? defaults.commandShortcutOverrides
+        self.pluginOpenShortcuts = try container.decodeIfPresent([String: String].self, forKey: .pluginOpenShortcuts) ?? defaults.pluginOpenShortcuts
         self.mcpHiddenCommandIDs = try container.decodeIfPresent(Set<String>.self, forKey: .mcpHiddenCommandIDs) ?? defaults.mcpHiddenCommandIDs
 
         _ = try deprecated.decodeIfPresent(Bool.self, forKey: .enableHoverToExpand)
@@ -188,6 +194,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         try container.encode(pluginPreferences, forKey: .pluginPreferences)
         try container.encode(launcherShortcut, forKey: .launcherShortcut)
         try container.encode(commandShortcutOverrides, forKey: .commandShortcutOverrides)
+        try container.encode(pluginOpenShortcuts, forKey: .pluginOpenShortcuts)
         try container.encode(mcpHiddenCommandIDs, forKey: .mcpHiddenCommandIDs)
     }
 }

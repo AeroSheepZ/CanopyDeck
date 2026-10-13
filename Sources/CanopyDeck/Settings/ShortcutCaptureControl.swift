@@ -15,18 +15,30 @@ struct ShortcutCaptureControl: View {
     @State private var monitor: Any?
 
     var body: some View {
-        Button(recording ? "请按快捷键" : displayed) {
-            begin()
+        Button(action: begin) {
+            if recording {
+                Text("请按快捷键")
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
+                    .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+                    .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
+                    .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
+                    .background(Color.white.opacity(FluidTheme.Panel.ACTION_PROMINENT_BACKGROUND_OPACITY))
+                    .clipShape(Capsule())
+            } else if symbols.isEmpty {
+                Text(placeholder)
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                    .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+            } else {
+                SettingsKeycaps(symbols: symbols)
+            }
         }
+        .buttonStyle(.plain)
         .onDisappear { end() }
     }
 
-    private var displayed: String {
-        if shortcut.isEmpty { return placeholder }
-        if let hotKey = GlobalHotKey(shortcut: shortcut) {
-            return hotKey.keycapSymbols.joined()
-        }
-        return shortcut
+    private var symbols: [String] {
+        guard !shortcut.isEmpty, let hotKey = GlobalHotKey(shortcut: shortcut) else { return [] }
+        return hotKey.keycapSymbols
     }
 
     private func begin() {

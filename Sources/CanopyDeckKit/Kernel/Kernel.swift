@@ -70,6 +70,8 @@ public struct CommandContribution: Identifiable {
     public var systemImage: String
     public var shortcut: String?
     public var needsFinderTargets: Bool
+    /// 为真时快捷键只展开这个插件。为假时快捷键只执行。
+    public var showsPage: Bool
     public var perform: @MainActor (FinderContext) async -> String
 
     public init(
@@ -79,6 +81,7 @@ public struct CommandContribution: Identifiable {
         systemImage: String,
         shortcut: String? = nil,
         needsFinderTargets: Bool = false,
+        showsPage: Bool = false,
         perform: @escaping @MainActor (FinderContext) async -> String
     ) {
         self.id = id
@@ -87,6 +90,7 @@ public struct CommandContribution: Identifiable {
         self.systemImage = systemImage
         self.shortcut = shortcut
         self.needsFinderTargets = needsFinderTargets
+        self.showsPage = showsPage
         self.perform = perform
     }
 }
@@ -186,8 +190,10 @@ public final class Kernel {
     public var resolveFinderTargets: (@MainActor () async -> FinderContext)?
     /// 偏好写入之后，外壳重绑自己的快捷键。
     public var onSettingsSaved: (@MainActor () -> Void)?
-    /// 命令快捷键执行完之后，由应用把对应插件送到当前该打开的那一面。点击和本地助手不走这里。
+    /// 要看页面的命令快捷键。由应用把这个插件展开到当前这一面，不执行命令。
     public var onCommandShortcut: (@MainActor (_ ownerID: String) -> Void)?
+    /// 插件的打开快捷键。只展开，不执行命令。
+    public var onPluginOpen: (@MainActor (_ ownerID: String) -> Void)?
     /// 实况页底栏和状态项菜单里的「设置…」。窗口属于菜单栏外壳，内核只转发。
     public var onOpenSettings: (@MainActor () -> Void)?
     /// 条目或结果更新时加一。外壳读这个值来刷新列表，登记表本身不带窗口。
@@ -218,6 +224,9 @@ public final class Kernel {
             plugin.activate(self)
         } else if isEnabled(plugin.id) {
             heldForService.insert(plugin.id)
+        }
+        if !commands.contains(where: { $0.ownerID == plugin.id }) {
+            registerOpenShortcut(for: plugin.id)
         }
     }
 
@@ -341,13 +350,28 @@ public final class Kernel {
         return statuses.first?.ownerID ?? commands.first?.ownerID
     }
 
-    /// 这条快捷键是否已经被召唤或其他命令占用。没有冲突时返回 nil。
-    public func shortcutConflict(raw: String, ignoringCommandID: String?) -> String? {
+    /// 这条快捷键是否已经被召唤、插件打开或其他命令占用。没有冲突时返回 nil。
+    /// 改召唤时两个忽略参数都留空，避免和自己冲突。改打开时传入该插件标识。改命令时传入该命令标识。
+    public func shortcutConflict(
+        raw: String,
+        ignoringCommandID: String? = nil,
+        ignoringPluginOpenID: String? = nil
+    ) -> String? {
         guard let hotKey = GlobalHotKey(shortcut: raw) else { return "格式无效" }
-        if ignoringCommandID != nil,
-           let launcher = GlobalHotKey(shortcut: SettingsStore.shared.settings.launcherShortcut),
+        let settings = SettingsStore.shared.settings
+        let editingLauncher = ignoringCommandID == nil && ignoringPluginOpenID == nil
+        if !editingLauncher,
+           let launcher = GlobalHotKey(shortcut: settings.launcherShortcut),
            launcher.rawRepresentation == hotKey.rawRepresentation {
             return "召唤"
+        }
+        for (pluginID, shortcut) in settings.pluginOpenShortcuts {
+            if pluginID == ignoringPluginOpenID { continue }
+            guard !shortcut.isEmpty,
+                  let existing = GlobalHotKey(shortcut: shortcut),
+                  existing.rawRepresentation == hotKey.rawRepresentation else { continue }
+            let name = plugins.first { $0.id == pluginID }?.displayName ?? pluginID
+            return "\(name) 的打开"
         }
         for command in commands {
             if command.id == ignoringCommandID { continue }
@@ -492,7 +516,13 @@ public final class Kernel {
         for owner in owners {
             rebindHotKeys(for: owner)
         }
+        for plugin in plugins where !owners.contains(plugin.id) {
+            GlobalHotKeyManager.shared.unregisterCommands(forPluginID: plugin.id)
+            registerOpenShortcut(for: plugin.id)
+        }
     }
+
+    private static let pluginOpenCommandID = "open"
 
     private func rebindHotKeys(for owner: String) {
         GlobalHotKeyManager.shared.unregisterCommands(forPluginID: owner)
@@ -501,6 +531,7 @@ public final class Kernel {
                   let hotKey = GlobalHotKey(shortcut: shortcut) else { continue }
             let commandID = command.id
             let ownerID = command.ownerID
+            let showsPage = command.showsPage
             do {
                 try GlobalHotKeyManager.shared.register(
                     hotKey: hotKey,
@@ -508,13 +539,37 @@ public final class Kernel {
                     commandID: commandID
                 ) {
                     Task { @MainActor in
-                        await Kernel.shared.performCommand(commandID)
-                        Kernel.shared.onCommandShortcut?(ownerID)
+                        if showsPage {
+                            Kernel.shared.onCommandShortcut?(ownerID)
+                        } else {
+                            await Kernel.shared.performCommand(commandID)
+                        }
                     }
                 }
             } catch {
                 log("快捷键未注册 \(shortcut)")
             }
+        }
+        registerOpenShortcut(for: owner)
+    }
+
+    /// 打开快捷键跟命令快捷键共用插件标识，必须在 `unregisterCommands(forPluginID:)` 之后登记。
+    private func registerOpenShortcut(for owner: String) {
+        guard owner != ShellID.notch, owner != ShellID.menuBar, isEnabled(owner) else { return }
+        let raw = SettingsStore.shared.settings.pluginOpenShortcuts[owner] ?? ""
+        guard !raw.isEmpty, let hotKey = GlobalHotKey(shortcut: raw) else { return }
+        do {
+            try GlobalHotKeyManager.shared.register(
+                hotKey: hotKey,
+                pluginID: owner,
+                commandID: Self.pluginOpenCommandID
+            ) {
+                Task { @MainActor in
+                    Kernel.shared.onPluginOpen?(owner)
+                }
+            }
+        } catch {
+            log("打开快捷键未注册 \(raw)")
         }
     }
 }
