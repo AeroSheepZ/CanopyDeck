@@ -317,7 +317,7 @@ CanopyDeck/
 
   - 紧凑态有效宽度唯一由 `IslandLayoutEngine.layout` 定夺，**左右耳翼各自独立伸缩**：每侧跨度 0 或 `FluidTheme.Dimension.EAR_WING_SPAN`，胶囊宽度 = 物理刘海宽 + 左跨度 + 右跨度；两侧全收拢时与物理刘海全等宽（屏上不可见）。该侧收拢判定 = 未完成冷启动唤醒（整体收拢）**或**该侧展示判定为假——展示判定唯一出处为 `IslandSurface.compactWingVisibility(settings:)`（= 总开关 `UserSettings.showWingContent` && 该侧子开关 `showLeadingWingContent` / `showTrailingWingContent` && 该侧存在紧凑内容）。耳翼是紧凑态插件内容的**唯一**落点，无内容可承载的一侧耳翼没有任何存在理由。冷启动隐匿与无内容收拢收敛到同一几何目标，判定唯一定夺于布局引擎入参，**严禁在渲染层或交互层另立同义判定**；
 
-  - **实况通道的紧凑内容**：左耳翼画 `assignedStatuses().leading` 的短指标，右耳翼画其余状态的短指标，数量上限 `FluidTheme.Chrome.INDICATOR_MAX_VISIBLE_COUNT`，放不下的截断。短指标是登记里的 `indicator`，标题 `text` 不进紧凑态。没有短指标的一侧不报告内容，该侧不伸出。状态顺序按插件安装顺序保持，更新不改变位置。未指定 `UserSettings.leadingStatusID` 时取登记表第一条。设置页耳翼开关只在本屏 `NotchGeometry.hasPhysicalNotch` 为真时可改；
+  - **实况通道的紧凑内容**：左耳翼和菜单栏图标画 `leadingStatus()` 的短指标。右耳翼只画 `StatusLevel` 里会提醒的状态（`notice`、`warning`、`critical`），已经出现在左边的那一条不重复；排序按 `StatusLevel.alertRank`，数量上限 `FluidTheme.Chrome.INDICATOR_MAX_VISIBLE_COUNT`，放不下的截断。`quiet` 不占右耳翼。短指标是登记里的 `indicator`，标题 `text` 不进紧凑态。没有内容的一侧不伸出。状态在登记表里的位置按插件安装顺序保持，更新不改变位置；同一提醒级别内也保持这个顺序。未指定 `UserSettings.leadingStatusID` 时取登记表第一条。设置页耳翼开关只在本屏 `NotchGeometry.hasPhysicalNotch` 为真时可改；
 
   - **耳翼收拢必须贯通三处同源消费方**：渲染层（`IslandHostView`）、Hit-Test 层（`IslandHostingView.currentIslandBounds`）与悬停感知层（`InteractionMonitor.isCursorInsideIsland`）必须以同一复合判定（`IslandSurface.compactWingVisibility(settings:)`，单一出处）调用同一布局引擎。任一处漏传，都会让某个消费方仍按耳翼延伸态计算，表现为「看不见的耳翼照样能唤起」或反之；因此 `showsLeadingWingContent` / `showsTrailingWingContent` 是**必填入参、不设默认值**，由编译器强制每个调用点显式表态；
 

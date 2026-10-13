@@ -46,9 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidBecomeActive(_ notification: Notification) {
         // 用户在系统设置完成授权回到应用时，刷新权限状态并补齐全局监听
         PermissionManager.shared.refreshStatus()
-        if Kernel.shared.isEnabled(ShellID.notch) {
-            InteractionMonitor.shared.start()
-        }
+        NotchShell.shared.resumeMonitoring()
     }
     
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

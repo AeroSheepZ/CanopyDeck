@@ -3,6 +3,7 @@ import Foundation
 extension Kernel {
     /// 装上与窗口无关的服务和工具进程。外壳由应用入口安装。
     public func installBuiltInTools() {
+        install(HotKeyServicePlugin())
         install(FinderServicePlugin())
         install(ExternalToolPlugin(
             id: "com.canopydeck.plugin.syspulse",

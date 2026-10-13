@@ -73,7 +73,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
             statusItem?.button?.title = ""
             return
         }
-        let indicator = Kernel.shared.assignedStatuses().leading?.indicator ?? ""
+        let indicator = Kernel.shared.leadingStatus()?.indicator ?? ""
         statusItem?.button?.title = indicator.isEmpty ? "" : " \(indicator)"
     }
 
@@ -103,14 +103,14 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         placeDeck(panel)
         panel.orderFrontRegardless()
         panel.makeKey()
-        IslandWindowCoordinator.shared.setHoverExpandSuspended(true)
+        NotchShell.shared.setHoverExpandSuspended(true)
         installDeckMonitors()
     }
 
     func closeDeck() {
         removeDeckMonitors()
         deckPanel?.orderOut(nil)
-        IslandWindowCoordinator.shared.setHoverExpandSuspended(false)
+        NotchShell.shared.setHoverExpandSuspended(false)
     }
 
     /// 刘海开着时结果由刘海的轻提示画。这里只在刘海关掉时，在状态项下短暂显示。

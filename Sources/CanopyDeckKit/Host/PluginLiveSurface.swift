@@ -1,4 +1,5 @@
 import AppKit
+import CanopyToolWire
 import SwiftUI
 
 /// 刘海外壳看到的实况。状态来自内核登记表，展开主槽与菜单栏甲板是同一块内容。
@@ -33,12 +34,12 @@ final class PluginLiveSurface: IslandSurface {
     }
 
     func compactLeadingView() -> AnyView? {
-        guard let status = kernel.assignedStatuses().leading else { return nil }
+        guard let status = kernel.leadingStatus() else { return nil }
         return AnyView(StatusLineView(status: status))
     }
 
     func compactTrailingView() -> AnyView? {
-        let statuses = compactTrailingStatuses()
+        let statuses = alertStatuses()
         guard !statuses.isEmpty else { return nil }
         return AnyView(
             HStack(spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
@@ -50,24 +51,25 @@ final class PluginLiveSurface: IslandSurface {
     }
 
     var hasCompactLeadingContent: Bool {
-        kernel.assignedStatuses().leading != nil
+        kernel.leadingStatus() != nil
     }
 
     var hasCompactTrailingContent: Bool {
-        !compactTrailingStatuses().isEmpty
+        !alertStatuses().isEmpty
     }
 
-    /// 左耳翼那一条之外的状态。指定了右耳翼时把它排在前面，数量上限见 `INDICATOR_MAX_VISIBLE_COUNT`。
-    private func compactTrailingStatuses() -> [StatusContribution] {
-        let assigned = kernel.assignedStatuses()
-        let leadingID = assigned.leading?.id
-        var rest = kernel.statuses.filter { $0.id != leadingID }
-        if let preferred = assigned.trailing?.id,
-           let index = rest.firstIndex(where: { $0.id == preferred }) {
-            let item = rest.remove(at: index)
-            rest.insert(item, at: 0)
+    /// 提示、告警、严重。已经钉在常驻短指标上的那一条不重复。严重在前。
+    private func alertStatuses() -> [StatusContribution] {
+        let leadingID = kernel.leadingStatus()?.id
+        let ranked = kernel.statuses.enumerated().filter { _, status in
+            status.id != leadingID && status.level.raisesAlert
+        }.sorted { lhs, rhs in
+            let leftRank = lhs.element.level.alertRank
+            let rightRank = rhs.element.level.alertRank
+            if leftRank != rightRank { return leftRank < rightRank }
+            return lhs.offset < rhs.offset
         }
-        return Array(rest.prefix(FluidTheme.Chrome.INDICATOR_MAX_VISIBLE_COUNT))
+        return ranked.prefix(FluidTheme.Chrome.INDICATOR_MAX_VISIBLE_COUNT).map(\.element)
     }
 
     private func wingIdentity(icon: String, name: String) -> some View {

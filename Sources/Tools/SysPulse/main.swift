@@ -120,7 +120,14 @@ final class SamplerState: @unchecked Sendable {
         let memoryPercent = Int((memory.ratio * 100).rounded())
         let warning = Double(cpuPercent) >= threshold
             || thermal == SysPulseToolMain.THERMAL_SERIOUS
-            || thermal == SysPulseToolMain.THERMAL_CRITICAL
+        let level: StatusLevel
+        if thermal == SysPulseToolMain.THERMAL_CRITICAL {
+            level = .critical
+        } else if warning {
+            level = .warning
+        } else {
+            level = .quiet
+        }
         let indicator = "\(primaryIsMemory ? memoryPercent : cpuPercent)%"
         let samples = primaryIsMemory ? memoryHistory : cpuHistory
         lock.unlock()
@@ -146,7 +153,7 @@ final class SamplerState: @unchecked Sendable {
             id: SysPulseToolMain.statusID,
             text: "系统监控",
             systemImage: primaryIsMemory ? "memorychip" : "cpu",
-            isWarning: warning,
+            level: level,
             readings: readings,
             samples: samples,
             indicator: indicator

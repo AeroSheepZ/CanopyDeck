@@ -7,6 +7,11 @@ public final class NotchShell: CanopyPlugin {
 
     public let id = ShellID.notch
     public let displayName = "刘海"
+    /// 岛从紧凑进入展开。菜单栏外壳用来关掉甲板。
+    public var onExpanded: (() -> Void)? {
+        didSet { forwardExpanded() }
+    }
+
     private var running = false
 
     public func activate(_ kernel: Kernel) {
@@ -16,6 +21,7 @@ public final class NotchShell: CanopyPlugin {
             self?.present(title: title, message: message, isFailure: isFailure)
         }
         running = true
+        forwardExpanded()
         IslandWindowCoordinator.shared.start()
     }
 
@@ -27,6 +33,35 @@ public final class NotchShell: CanopyPlugin {
         IslandWindowCoordinator.shared.stop()
     }
 
+    /// 当前拓扑里是否有物理刘海屏。
+    public var hasNotchScreen: Bool {
+        IslandWindowCoordinator.shared.hasNotchScreen
+    }
+
+    /// 在刘海屏上展开实况。外壳没在跑时什么都不做。
+    public func expand() {
+        guard running else { return }
+        IslandWindowCoordinator.shared.expandLiveSurface()
+    }
+
+    /// 收起已经展开的岛。外壳没在跑时什么都不做。
+    public func collapse() {
+        guard running else { return }
+        IslandWindowCoordinator.shared.collapseExpandedIslands()
+    }
+
+    /// 甲板打开时挡住悬停展开，关掉后恢复。
+    public func setHoverExpandSuspended(_ suspended: Bool) {
+        guard running else { return }
+        IslandWindowCoordinator.shared.setHoverExpandSuspended(suspended)
+    }
+
+    /// 辅助功能授权回来之后，补齐光标监听。外壳没在跑时什么都不做。
+    public func resumeMonitoring() {
+        guard running else { return }
+        InteractionMonitor.shared.start()
+    }
+
     private func present(title: String, message: String, isFailure: Bool) {
         guard running else { return }
         PluginToastSurface.current = PluginToastModel(
@@ -36,5 +71,11 @@ public final class NotchShell: CanopyPlugin {
             isFailure: isFailure
         )
         IslandWindowCoordinator.shared.showToast()
+    }
+
+    private func forwardExpanded() {
+        IslandWindowCoordinator.shared.onIslandExpanded = { [weak self] in
+            self?.onExpanded?()
+        }
     }
 }

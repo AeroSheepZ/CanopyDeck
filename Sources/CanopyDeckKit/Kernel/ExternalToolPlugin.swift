@@ -116,7 +116,7 @@ public final class ExternalToolPlugin: CanopyPlugin {
                     ownerID: id,
                     text: line.text,
                     systemImage: line.systemImage,
-                    isWarning: line.isWarning,
+                    level: line.level,
                     readings: line.readings.map { ($0.label, $0.value) },
                     samples: line.samples,
                     indicator: line.indicator

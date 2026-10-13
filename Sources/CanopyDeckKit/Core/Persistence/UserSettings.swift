@@ -36,10 +36,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
     public var disabledPluginIDs: Set<String>
     /// 被关掉的外壳。空集合表示刘海和菜单栏都开着。
     public var disabledShellIDs: Set<String>
-    /// 左耳翼要显示的状态标识。nil 表示按登记顺序取第一条。
+    /// 左耳翼和菜单栏图标要显示的状态标识。nil 表示按登记顺序取第一条。
     public var leadingStatusID: String?
-    /// 右耳翼要显示的状态标识。nil 表示按登记顺序取第二条。
-    public var trailingStatusID: String?
     /// 插件私有偏好设置（以插件 ID 为一级键的二级命名空间，对齐 docs 6.2）
     public var pluginPreferences: [String: PluginPreferenceValues]
     /// 召唤快捷键。有物理刘海且刘海外壳开着时只展开岛，否则只打开菜单栏甲板。
@@ -74,7 +72,6 @@ public struct UserSettings: Codable, Sendable, Equatable {
         disabledPluginIDs: Set<String> = [],
         disabledShellIDs: Set<String> = [],
         leadingStatusID: String? = nil,
-        trailingStatusID: String? = nil,
         pluginPreferences: [String: PluginPreferenceValues] = [:],
         launcherShortcut: String = DEFAULT_LAUNCHER_SHORTCUT,
         commandShortcutOverrides: [String: String] = [:],
@@ -93,7 +90,6 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.disabledPluginIDs = disabledPluginIDs
         self.disabledShellIDs = disabledShellIDs
         self.leadingStatusID = leadingStatusID
-        self.trailingStatusID = trailingStatusID
         self.pluginPreferences = pluginPreferences
         self.launcherShortcut = launcherShortcut
         self.commandShortcutOverrides = commandShortcutOverrides
@@ -114,7 +110,6 @@ public struct UserSettings: Codable, Sendable, Equatable {
         case disabledPluginIDs
         case disabledShellIDs
         case leadingStatusID
-        case trailingStatusID
         case pluginPreferences
         case launcherShortcut
         case commandShortcutOverrides
@@ -130,6 +125,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
     ///   单一开关造成「开则全瞬切、关则全弹簧」的粗暴二分，删去后动画语义更简单确定。
     /// - `enableExternalHotZone`、`externalHotZoneSpan`、`externalHotZoneDepth` 于岛只保留物理刘海屏时移除。
     ///   平直屏不再建岛，这三项不再参与运行时判定。
+    /// - `trailingStatusID` 于右耳翼改为按 `StatusLevel` 提醒时移除。右耳翼不再由用户指定一条状态。
     ///
     /// 旧载荷中的上述字段在此**显式登记为已废弃并忽略**：既不留无出处的字段，
     /// 也不因它们影响其余偏好的解码。
@@ -140,6 +136,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         case enableExternalHotZone
         case externalHotZoneSpan
         case externalHotZoneDepth
+        case trailingStatusID
     }
     
     /// 逐字段容错解码：设置 schema 演进后，旧版本持久化 JSON 中缺失的新字段回落至各自默认值，
@@ -161,7 +158,6 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.disabledPluginIDs = try container.decodeIfPresent(Set<String>.self, forKey: .disabledPluginIDs) ?? defaults.disabledPluginIDs
         self.disabledShellIDs = try container.decodeIfPresent(Set<String>.self, forKey: .disabledShellIDs) ?? defaults.disabledShellIDs
         self.leadingStatusID = try container.decodeIfPresent(String.self, forKey: .leadingStatusID)
-        self.trailingStatusID = try container.decodeIfPresent(String.self, forKey: .trailingStatusID)
         self.pluginPreferences = try container.decodeIfPresent([String: PluginPreferenceValues].self, forKey: .pluginPreferences) ?? defaults.pluginPreferences
         self.launcherShortcut = try container.decodeIfPresent(String.self, forKey: .launcherShortcut) ?? defaults.launcherShortcut
         self.commandShortcutOverrides = try container.decodeIfPresent([String: String].self, forKey: .commandShortcutOverrides) ?? defaults.commandShortcutOverrides
@@ -174,6 +170,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         _ = try deprecated.decodeIfPresent(Bool.self, forKey: .enableExternalHotZone)
         _ = try deprecated.decodeIfPresent(CGFloat.self, forKey: .externalHotZoneSpan)
         _ = try deprecated.decodeIfPresent(CGFloat.self, forKey: .externalHotZoneDepth)
+        _ = try deprecated.decodeIfPresent(String.self, forKey: .trailingStatusID)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -190,7 +187,6 @@ public struct UserSettings: Codable, Sendable, Equatable {
         try container.encode(disabledPluginIDs, forKey: .disabledPluginIDs)
         try container.encode(disabledShellIDs, forKey: .disabledShellIDs)
         try container.encodeIfPresent(leadingStatusID, forKey: .leadingStatusID)
-        try container.encodeIfPresent(trailingStatusID, forKey: .trailingStatusID)
         try container.encode(pluginPreferences, forKey: .pluginPreferences)
         try container.encode(launcherShortcut, forKey: .launcherShortcut)
         try container.encode(commandShortcutOverrides, forKey: .commandShortcutOverrides)

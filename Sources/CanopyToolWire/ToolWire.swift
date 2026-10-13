@@ -162,14 +162,44 @@ public struct ToolReading: Codable, Sendable, Equatable {
     }
 }
 
+/// 一条状态要不要占用提醒位，以及提醒有多急。
+public enum StatusLevel: String, Codable, Sendable, Equatable {
+    /// 只是读数。可以钉在常驻短指标上，不单独提醒。
+    case quiet
+    /// 值得看一眼，不是坏事。
+    case notice
+    /// 偏离了。
+    case warning
+    /// 要马上看。
+    case critical
+
+    /// 提醒排序。数值小的排前面。
+    public var alertRank: Int {
+        switch self {
+        case .critical: return 0
+        case .warning: return 1
+        case .notice: return 2
+        case .quiet: return 3
+        }
+    }
+
+    /// 静默不进提醒位。
+    public var raisesAlert: Bool { self != .quiet }
+
+    /// 告警和严重用强调色。提示保持普通前景。
+    public var usesAccent: Bool {
+        self == .warning || self == .critical
+    }
+}
+
 public struct ToolStatusLine: Codable, Sendable, Equatable {
     public var id: String
     /// 展开后和菜单列表里的标题。不把指标写进这里。
     public var text: String
-    /// 紧凑态耳翼和菜单栏图标旁边的短指标。
+    /// 紧凑位置和菜单栏图标旁边的短指标。
     public var indicator: String
     public var systemImage: String
-    public var isWarning: Bool
+    public var level: StatusLevel
     public var readings: [ToolReading]
     public var samples: [Double]
 
@@ -177,7 +207,7 @@ public struct ToolStatusLine: Codable, Sendable, Equatable {
         id: String,
         text: String,
         systemImage: String,
-        isWarning: Bool = false,
+        level: StatusLevel = .quiet,
         readings: [ToolReading] = [],
         samples: [Double] = [],
         indicator: String = ""
@@ -186,9 +216,52 @@ public struct ToolStatusLine: Codable, Sendable, Equatable {
         self.text = text
         self.indicator = indicator
         self.systemImage = systemImage
-        self.isWarning = isWarning
+        self.level = level
         self.readings = readings
         self.samples = samples
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case text
+        case indicator
+        case systemImage
+        case level
+        case readings
+        case samples
+    }
+
+    /// 旧帧只有 `isWarning`。真当作告警，假当作静默。有 `level` 时以它为准。
+    private enum DeprecatedCodingKeys: String, CodingKey {
+        case isWarning
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let deprecated = try decoder.container(keyedBy: DeprecatedCodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        text = try container.decode(String.self, forKey: .text)
+        indicator = try container.decodeIfPresent(String.self, forKey: .indicator) ?? ""
+        systemImage = try container.decode(String.self, forKey: .systemImage)
+        readings = try container.decodeIfPresent([ToolReading].self, forKey: .readings) ?? []
+        samples = try container.decodeIfPresent([Double].self, forKey: .samples) ?? []
+        let legacyWarning = try deprecated.decodeIfPresent(Bool.self, forKey: .isWarning)
+        if let level = try container.decodeIfPresent(StatusLevel.self, forKey: .level) {
+            self.level = level
+        } else {
+            self.level = (legacyWarning ?? false) ? .warning : .quiet
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(text, forKey: .text)
+        try container.encode(indicator, forKey: .indicator)
+        try container.encode(systemImage, forKey: .systemImage)
+        try container.encode(level, forKey: .level)
+        try container.encode(readings, forKey: .readings)
+        try container.encode(samples, forKey: .samples)
     }
 }
 

@@ -158,6 +158,7 @@ public final class ScriptFolderPlugin: CanopyPlugin {
                         ownerID: id,
                         text: output.status,
                         systemImage: "text.alignleft",
+                        level: .notice,
                         indicator: output.status
                     ))
                     for (index, item) in output.items.enumerated() {
@@ -204,6 +205,7 @@ public final class ScriptFolderPlugin: CanopyPlugin {
                     ownerID: self.id,
                     text: status,
                     systemImage: "text.alignleft",
+                    level: .notice,
                     indicator: status
                 ))
                 kernel.replaceStatuses(owner: self.id, with: next)

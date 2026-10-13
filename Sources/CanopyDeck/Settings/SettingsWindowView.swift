@@ -267,7 +267,7 @@ private struct SettingsPluginsForm: View {
             SettingsCard("界面") {
                 pluginToggles(kernel.plugins.filter { isShell($0.id) }, hint: shellHint)
                 if !kernel.statuses.isEmpty {
-                    SettingsRow("菜单栏图标和左耳翼", hint: "没选时用登记的第一条") {
+                    SettingsRow("菜单栏图标和左耳翼", hint: "没选时用登记的第一条。右边出现提示、告警和严重") {
                         Picker("", selection: leadingStatusBinding) {
                             Text("按登记顺序").tag(String?.none)
                             ForEach(kernel.statuses) { status in

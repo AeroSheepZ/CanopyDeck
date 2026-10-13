@@ -1,3 +1,4 @@
+import CanopyToolWire
 import Foundation
 import Observation
 
@@ -24,10 +25,10 @@ public struct StatusContribution: Identifiable, Equatable, Sendable {
     public let ownerID: String
     /// 展开后和菜单列表里的标题。
     public var text: String
-    /// 紧凑态耳翼和菜单栏图标旁边的短指标。空字符串表示该处不写文字。
+    /// 外壳紧凑位置和菜单栏图标旁边的短指标。空字符串表示该处不写文字。
     public var indicator: String
     public var systemImage: String
-    public var isWarning: Bool
+    public var level: StatusLevel
     public var readings: [(label: String, value: String)]
     public var samples: [Double]
 
@@ -36,7 +37,7 @@ public struct StatusContribution: Identifiable, Equatable, Sendable {
         ownerID: String,
         text: String,
         systemImage: String,
-        isWarning: Bool = false,
+        level: StatusLevel = .quiet,
         readings: [(label: String, value: String)] = [],
         samples: [Double] = [],
         indicator: String = ""
@@ -46,7 +47,7 @@ public struct StatusContribution: Identifiable, Equatable, Sendable {
         self.text = text
         self.indicator = indicator
         self.systemImage = systemImage
-        self.isWarning = isWarning
+        self.level = level
         self.readings = readings
         self.samples = samples
     }
@@ -55,7 +56,7 @@ public struct StatusContribution: Identifiable, Equatable, Sendable {
         lhs.id == rhs.id
             && lhs.text == rhs.text
             && lhs.indicator == rhs.indicator
-            && lhs.isWarning == rhs.isWarning
+            && lhs.level == rhs.level
             && lhs.samples == rhs.samples
             && lhs.readings.map(\.label) == rhs.readings.map(\.label)
             && lhs.readings.map(\.value) == rhs.readings.map(\.value)
@@ -158,6 +159,36 @@ public struct ResultItem: Identifiable, Equatable, Sendable {
     }
 }
 
+/// 一条待登记的快捷键。内核只保留这张表；真正向系统注册的是热键服务。
+public struct HotKeyBinding: Equatable, Sendable {
+    public static let summonOwnerID = "com.canopydeck.summon"
+    public static let summonCommandID = "show"
+    public static let openCommandID = "open"
+
+    public var ownerID: String
+    public var commandID: String
+    public var shortcut: String
+    public var action: HotKeyAction
+
+    public init(ownerID: String, commandID: String, shortcut: String, action: HotKeyAction) {
+        self.ownerID = ownerID
+        self.commandID = commandID
+        self.shortcut = shortcut
+        self.action = action
+    }
+}
+
+public enum HotKeyAction: Equatable, Sendable {
+    /// 要看页面。不执行命令。
+    case showPage
+    /// 直接执行命令。
+    case perform
+    /// 只展开这个插件。
+    case openPlugin
+    /// 召唤当前这一面。不切换插件。
+    case summon
+}
+
 /// 装进内核的插件。外壳、服务、工具都是这一个协议。
 @MainActor
 public protocol CanopyPlugin: AnyObject {
@@ -198,12 +229,18 @@ public final class Kernel {
 
     /// 命令需要访达路径时由服务插件填上。
     public var resolveFinderTargets: (@MainActor () async -> FinderContext)?
-    /// 偏好写入之后，外壳重绑自己的快捷键。
+    /// 偏好写入、绑定表更新之后通知外壳。
     public var onSettingsSaved: (@MainActor () -> Void)?
     /// 要看页面的命令快捷键。由应用把这个插件展开到当前这一面，不执行命令。
     public var onCommandShortcut: (@MainActor (_ ownerID: String) -> Void)?
     /// 插件的打开快捷键。只展开，不执行命令。
     public var onPluginOpen: (@MainActor (_ ownerID: String) -> Void)?
+    /// 召唤快捷键。不切换插件。
+    public var onSummon: (@MainActor () -> Void)?
+    /// 当前应该登记的快捷键。热键服务据此向系统注册。
+    public private(set) var hotKeyBindings: [HotKeyBinding] = []
+    /// 绑定表变化时由热键服务接上。服务卸下后清空。
+    var syncHotKeys: (@MainActor ([HotKeyBinding]) -> Void)?
     /// 实况页底栏和状态项菜单里的「设置…」。窗口属于菜单栏外壳，内核只转发。
     public var onOpenSettings: (@MainActor () -> Void)?
     /// 条目或结果更新时加一。外壳读这个值来刷新列表，登记表本身不带窗口。
@@ -235,15 +272,14 @@ public final class Kernel {
         } else if isEnabled(plugin.id) {
             heldForService.insert(plugin.id)
         }
-        if !commands.contains(where: { $0.ownerID == plugin.id }) {
-            registerOpenShortcut(for: plugin.id)
-        }
+        publishHotKeyBindings()
     }
 
     public func refreshToolPreferences() {
         for plugin in plugins {
             (plugin as? ExternalToolPlugin)?.pushPreferences()
         }
+        publishHotKeyBindings()
         onSettingsSaved?()
     }
 
@@ -353,7 +389,7 @@ public final class Kernel {
         focusedOwnerID = status.ownerID
     }
 
-    /// 甲板和耳翼正在展示的插件。显式焦点优先，否则落到当前状态。
+    /// 当前正在展示的插件。显式焦点优先，否则落到当前状态。
     public func resolvedOwnerID() -> String? {
         if let focusedOwnerID { return focusedOwnerID }
         if let id = selectedStatusID, let status = status(id: id) { return status.ownerID }
@@ -368,7 +404,7 @@ public final class Kernel {
         ignoringPluginOpenID: String? = nil
     ) -> String? {
         guard let hotKey = GlobalHotKey(shortcut: raw) else { return "格式无效" }
-        let settings = SettingsStore.shared.settings
+        let settings = settingsProvider()
         let editingLauncher = ignoringCommandID == nil && ignoringPluginOpenID == nil
         if !editingLauncher,
            let launcher = GlobalHotKey(shortcut: settings.launcherShortcut),
@@ -395,8 +431,12 @@ public final class Kernel {
 
     /// 生效的命令快捷键。覆盖表缺席时用插件声明；空字符串表示用户关掉了它。
     public func effectiveShortcut(for command: CommandContribution) -> String? {
+        resolvedShortcut(for: command, settings: settingsProvider())
+    }
+
+    private func resolvedShortcut(for command: CommandContribution, settings: UserSettings) -> String? {
         let key = UserSettings.commandShortcutKey(pluginID: command.ownerID, commandID: command.id)
-        if let override = SettingsStore.shared.settings.commandShortcutOverrides[key] {
+        if let override = settings.commandShortcutOverrides[key] {
             return override.isEmpty ? nil : override
         }
         return command.shortcut
@@ -405,7 +445,7 @@ public final class Kernel {
     public func replaceCommands(owner: String, with next: [CommandContribution]) {
         commands.removeAll { $0.ownerID == owner }
         commands.append(contentsOf: next)
-        rebindHotKeys(for: owner)
+        publishHotKeyBindings()
     }
 
     public func replacePanels(owner: String, with next: [PanelContribution]) {
@@ -433,16 +473,10 @@ public final class Kernel {
         statuses.first { $0.id == id }
     }
 
-    /// 左右两格由设置指定。没指定时按登记顺序取前两条。
-    public func assignedStatuses() -> (leading: StatusContribution?, trailing: StatusContribution?) {
+    /// 菜单栏图标和外壳常驻短指标上的那一条。没指定时取登记表第一条。
+    public func leadingStatus() -> StatusContribution? {
         let settings = SettingsStore.shared.settings
-        let leading = settings.leadingStatusID.flatMap { status(id: $0) } ?? statuses.first
-        let trailingCandidate = settings.trailingStatusID.flatMap { status(id: $0) }
-        let trailing = trailingCandidate ?? statuses.dropFirst().first
-        if leading?.id == trailing?.id {
-            return (leading, nil)
-        }
-        return (leading, trailing)
+        return settings.leadingStatusID.flatMap { status(id: $0) } ?? statuses.first
     }
 
     public func performCommand(_ id: String, paths: [String]? = nil) async {
@@ -518,68 +552,88 @@ public final class Kernel {
         commands.removeAll { $0.ownerID == owner }
         panels.removeAll { $0.ownerID == owner }
         drops.removeAll { $0.ownerID == owner }
-        GlobalHotKeyManager.shared.unregisterCommands(forPluginID: owner)
+        publishHotKeyBindings()
     }
 
-    public func rebindAllHotKeys() {
-        let owners = Set(commands.map(\.ownerID))
-        for owner in owners {
-            rebindHotKeys(for: owner)
+    /// 按当前命令、打开快捷键和召唤快捷键重写绑定表，并交给热键服务。
+    private func publishHotKeyBindings() {
+        publishHotKeyBindings(using: settingsProvider())
+    }
+
+    func publishHotKeyBindings(using settings: UserSettings) {
+        hotKeyBindings = makeHotKeyBindings(settings: settings)
+        syncHotKeys?(hotKeyBindings)
+    }
+
+    func makeHotKeyBindings(settings: UserSettings) -> [HotKeyBinding] {
+        var bindings: [HotKeyBinding] = []
+        var seenOwners = Set<String>()
+        for plugin in plugins {
+            seenOwners.insert(plugin.id)
+            appendCommandBindings(owner: plugin.id, settings: settings, to: &bindings)
+            appendOpenShortcut(owner: plugin.id, settings: settings, to: &bindings)
         }
-        for plugin in plugins where !owners.contains(plugin.id) {
-            GlobalHotKeyManager.shared.unregisterCommands(forPluginID: plugin.id)
-            registerOpenShortcut(for: plugin.id)
+        let strayOwners = commands.map(\.ownerID).filter { !seenOwners.contains($0) }
+        for owner in strayOwners where seenOwners.insert(owner).inserted {
+            appendCommandBindings(owner: owner, settings: settings, to: &bindings)
+        }
+        if let hotKey = GlobalHotKey(shortcut: settings.launcherShortcut) {
+            bindings.append(HotKeyBinding(
+                ownerID: HotKeyBinding.summonOwnerID,
+                commandID: HotKeyBinding.summonCommandID,
+                shortcut: hotKey.rawRepresentation,
+                action: .summon
+            ))
+        }
+        return bindings
+    }
+
+    /// 热键服务在系统热键触发后调用。打开页面和直接执行都从这里分出去。
+    public func dispatchHotKey(_ binding: HotKeyBinding) async {
+        switch binding.action {
+        case .showPage:
+            onCommandShortcut?(binding.ownerID)
+        case .perform:
+            await performCommand(binding.commandID)
+        case .openPlugin:
+            onPluginOpen?(binding.ownerID)
+        case .summon:
+            onSummon?()
         }
     }
 
-    private static let pluginOpenCommandID = "open"
+    /// 测试注入一份偏好，避免读到本机已经保存的快捷键。
+    var settingsProvider: @MainActor () -> UserSettings = { SettingsStore.shared.settings }
 
-    private func rebindHotKeys(for owner: String) {
-        GlobalHotKeyManager.shared.unregisterCommands(forPluginID: owner)
+    private func appendCommandBindings(owner: String, settings: UserSettings, to bindings: inout [HotKeyBinding]) {
         for command in commands where command.ownerID == owner {
-            guard let shortcut = effectiveShortcut(for: command),
+            guard let shortcut = resolvedShortcut(for: command, settings: settings),
                   let hotKey = GlobalHotKey(shortcut: shortcut) else { continue }
-            let commandID = command.id
-            let ownerID = command.ownerID
-            let showsPage = command.showsPage
-            do {
-                try GlobalHotKeyManager.shared.register(
-                    hotKey: hotKey,
-                    pluginID: owner,
-                    commandID: commandID
-                ) {
-                    Task { @MainActor in
-                        if showsPage {
-                            Kernel.shared.onCommandShortcut?(ownerID)
-                        } else {
-                            await Kernel.shared.performCommand(commandID)
-                        }
-                    }
-                }
-            } catch {
-                log("快捷键未注册 \(shortcut)")
-            }
+            bindings.append(HotKeyBinding(
+                ownerID: command.ownerID,
+                commandID: command.id,
+                shortcut: hotKey.rawRepresentation,
+                action: command.showsPage ? .showPage : .perform
+            ))
         }
-        registerOpenShortcut(for: owner)
     }
 
-    /// 打开快捷键跟命令快捷键共用插件标识，必须在 `unregisterCommands(forPluginID:)` 之后登记。
-    private func registerOpenShortcut(for owner: String) {
-        guard owner != ShellID.notch, owner != ShellID.menuBar, isEnabled(owner) else { return }
-        let raw = SettingsStore.shared.settings.pluginOpenShortcuts[owner] ?? ""
-        guard !raw.isEmpty, let hotKey = GlobalHotKey(shortcut: raw) else { return }
-        do {
-            try GlobalHotKeyManager.shared.register(
-                hotKey: hotKey,
-                pluginID: owner,
-                commandID: Self.pluginOpenCommandID
-            ) {
-                Task { @MainActor in
-                    Kernel.shared.onPluginOpen?(owner)
-                }
-            }
-        } catch {
-            log("打开快捷键未注册 \(raw)")
+    private func appendOpenShortcut(owner: String, settings: UserSettings, to bindings: inout [HotKeyBinding]) {
+        guard owner != ShellID.notch, owner != ShellID.menuBar, isEnabled(owner, in: settings) else { return }
+        let raw = settings.pluginOpenShortcuts[owner] ?? ""
+        guard let hotKey = GlobalHotKey(shortcut: raw) else { return }
+        bindings.append(HotKeyBinding(
+            ownerID: owner,
+            commandID: HotKeyBinding.openCommandID,
+            shortcut: hotKey.rawRepresentation,
+            action: .openPlugin
+        ))
+    }
+
+    private func isEnabled(_ id: String, in settings: UserSettings) -> Bool {
+        if id == ShellID.notch || id == ShellID.menuBar {
+            return !settings.disabledShellIDs.contains(id)
         }
+        return !settings.disabledPluginIDs.contains(id)
     }
 }

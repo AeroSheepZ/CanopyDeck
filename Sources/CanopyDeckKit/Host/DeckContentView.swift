@@ -1,4 +1,5 @@
 import AppKit
+import CanopyToolWire
 import SwiftUI
 
 /// 实况甲板。刘海展开主槽和菜单栏窗口画的是同一块内容。
@@ -68,7 +69,7 @@ public struct DeckContentView: View {
                         ownerChip(
                             title: status.indicator.isEmpty ? ownerName(status.ownerID) : status.indicator,
                             systemImage: status.systemImage,
-                            warning: status.isWarning,
+                            warning: status.level.usesAccent,
                             selected: status.ownerID == ownerID && selectedStatus?.id == status.id
                         ) {
                             kernel.focus(statusID: status.id)
@@ -145,7 +146,7 @@ public struct DeckContentView: View {
             if !status.indicator.isEmpty {
                 Text(status.indicator)
                     .font(.system(size: FluidTheme.Chrome.FACE_CARD_TITLE_FONT_SIZE, weight: .semibold))
-                    .foregroundStyle(status.isWarning ? FluidTheme.ColorPalette.ACCENT : .white.opacity(FluidTheme.Chrome.FACE_CARD_TITLE_OPACITY))
+                    .foregroundStyle(status.level.usesAccent ? FluidTheme.ColorPalette.ACCENT : .white.opacity(FluidTheme.Chrome.FACE_CARD_TITLE_OPACITY))
                     .lineLimit(1)
             }
             StatusDetailView(status: status)
@@ -331,7 +332,7 @@ struct StatusLineView: View {
         HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
             Image(systemName: status.systemImage)
                 .font(.system(size: FluidTheme.Chrome.SWITCH_ICON_FONT_SIZE, weight: .semibold))
-                .foregroundStyle(status.isWarning ? FluidTheme.ColorPalette.ACCENT : .white)
+                .foregroundStyle(status.level.usesAccent ? FluidTheme.ColorPalette.ACCENT : .white)
             if !status.indicator.isEmpty {
                 Text(status.indicator)
                     .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE, weight: .medium))
@@ -349,7 +350,7 @@ private struct StatusDetailView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
             if !status.samples.isEmpty {
-                StatusSparkline(samples: status.samples, warning: status.isWarning)
+                StatusSparkline(samples: status.samples, warning: status.level.usesAccent)
                     .frame(height: FluidTheme.Dimension.LAUNCHER_CARD_MAX_HEIGHT)
             }
             ForEach(Array(status.readings.enumerated()), id: \.offset) { _, reading in
