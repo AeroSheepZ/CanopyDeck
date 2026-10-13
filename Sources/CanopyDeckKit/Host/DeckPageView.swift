@@ -10,7 +10,7 @@ public enum ShellChromeAction: String, Hashable {
     public var title: String {
         switch self {
         case .resumeMenuBar:
-            return "启用菜单栏"
+            return "启用指标和甲板"
         case .openSettings:
             return "设置…"
         case .quit:

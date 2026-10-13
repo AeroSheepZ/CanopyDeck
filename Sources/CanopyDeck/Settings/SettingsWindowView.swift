@@ -42,7 +42,7 @@ struct SettingsWindowView: View {
                     .tag(SettingsWindowPane.preferences)
                 Label("插件", systemImage: "puzzlepiece.extension")
                     .tag(SettingsWindowPane.plugins)
-                Section("外壳") {
+                Section("刘海") {
                     Text(notchTitle)
                         .tag(SettingsWindowPane.notch)
                 }
@@ -139,7 +139,7 @@ private struct SettingsPreferencesForm: View {
                 settingsToggle("登录时自动启动", isOn: launchAtLoginBinding)
                 settingsToggle("隐藏 Dock 图标", isOn: hideDockIconBinding)
             }
-            SettingsFootnote(text: "关闭隐藏后，图标常驻 Dock。打开后只在设置窗口显示期间出现，以便顶部菜单属于本应用。")
+            SettingsFootnote(text: "打开后，平时不在 Dock 显示。设置窗口打开时会暂时出现，方便使用顶部菜单。")
             SettingsCard("召唤") {
                 SettingsRow("召唤快捷键") {
                     HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
@@ -158,7 +158,7 @@ private struct SettingsPreferencesForm: View {
                         .foregroundStyle(.red)
                 }
             }
-            SettingsFootnote(text: "有物理刘海并且刘海开着时，只展开岛。否则只打开状态项甲板。一次只打开一面。")
+            SettingsFootnote(text: "刘海开着时，召唤只展开刘海。否则只打开甲板。一次只打开一面。")
         }
     }
 
@@ -264,7 +264,7 @@ private struct SettingsPluginsForm: View {
 
     var body: some View {
         SettingsPage {
-            SettingsCard("外壳") {
+            SettingsCard("界面") {
                 pluginToggles(kernel.plugins.filter { isShell($0.id) }, hint: shellHint)
             }
             let services = kernel.plugins.filter { $0.isService }
@@ -297,7 +297,7 @@ private struct SettingsPluginsForm: View {
                     }
                 }
             }
-            SettingsFootnote(text: "打开后本机助手可以调用。岛和状态项甲板里的命令不受这个开关影响。")
+            SettingsFootnote(text: "打开后本机助手可以调用。刘海和甲板里的命令不受这个开关影响。")
         }
     }
 
@@ -361,9 +361,9 @@ private struct SettingsPluginsForm: View {
     private func shellHint(_ plugin: any CanopyPlugin) -> String? {
         switch plugin.id {
         case ShellID.notch:
-            return "关掉后岛从屏幕消失。有刘海时快捷键不再展开岛，改走状态项甲板"
+            return "关掉后，屏幕上不再显示刘海。召唤快捷键改去打开甲板。"
         case ShellID.menuBar:
-            return "关掉后只留重新启用和退出。没有刘海时召唤快捷键不再打开甲板"
+            return "不关掉菜单栏图标。关掉后，图标旁不再显示指标，左键不再打开甲板。没有刘海时，召唤也不再打开甲板。右键可以重新启用。"
         default:
             return nil
         }
@@ -524,7 +524,7 @@ private struct SettingsPluginPreferenceForm: View {
                     }
                 }
             }
-            SettingsFootnote(text: "打开和「打开页面」只把插件展开到岛或甲板，不执行指令。直接执行只跑这条指令，不打开这一面。关闭表示不响应。命令的「默认」回到插件自己的声明。")
+            SettingsFootnote(text: "打开和「打开页面」只把插件展开到刘海或甲板，不执行指令。直接执行只跑这条指令，不打开刘海或甲板。关闭表示不响应。命令的「默认」回到插件自己的声明。")
             if page == nil && commands.isEmpty {
                 SettingsFootnote(text: "这个插件没有自己的偏好")
             }

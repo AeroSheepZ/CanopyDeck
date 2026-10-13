@@ -9,7 +9,7 @@ private let DECK_ESCAPE_KEY_CODE: UInt16 = 53
 @MainActor
 final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked Sendable {
     let id = ShellID.menuBar
-    let displayName = "菜单栏"
+    let displayName = "指标和甲板"
 
     private var statusItem: NSStatusItem?
     private var refreshTimer: Timer?

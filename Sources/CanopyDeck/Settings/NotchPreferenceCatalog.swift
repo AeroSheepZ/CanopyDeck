@@ -7,7 +7,7 @@ enum NotchPreferenceCatalog {
     /// 只在物理刘海屏上生效的说明
     static let NOTCH_ONLY_HINT = "仅对内建刘海屏生效"
     /// 刘海外壳关掉时，设置窗口在这一页底下补的一句。
-    static let SHELL_DISABLED_NOTE = "刘海外壳已关闭。这些设置会保留，重新打开后生效。"
+    static let SHELL_DISABLED_NOTE = "刘海已关闭。这些设置会保留，重新打开后生效。"
     /// 毫秒步进的单位。
     static let MILLISECONDS_UNIT = "ms"
 
@@ -65,7 +65,7 @@ enum NotchPreferenceCatalog {
             ),
             .milliseconds(
                 id: "collapseDelayMs",
-                title: "收起宽限缓冲",
+                title: "移出后多久收起",
                 keyPath: \.collapseDelayMs,
                 range: SettingsLimits.COLLAPSE_DELAY_MS,
                 step: SettingsLimits.COLLAPSE_DELAY_STEP_MS
