@@ -151,6 +151,20 @@ public struct DropContribution: Identifiable {
     }
 }
 
+/// 展开页上的一格。有状态的插件一格对应一条状态；只有命令或面板的插件占一格。
+public struct PluginPageSlot: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let ownerID: String
+    /// 这一格对应的状态。没有状态的插件为 nil。
+    public let statusID: String?
+
+    public init(id: String, ownerID: String, statusID: String?) {
+        self.id = id
+        self.ownerID = ownerID
+        self.statusID = statusID
+    }
+}
+
 /// 结果条目。命令面板和剪贴板历史共用。
 public struct ResultItem: Identifiable, Equatable, Sendable {
     public let id: String
@@ -230,7 +244,7 @@ public final class Kernel {
     public var selectedStatusID: String?
     /// 当前要在甲板里展开的插件。没有状态的插件也靠它被选中。
     public var focusedOwnerID: String?
-    /// 用户点过芯片或用快捷键打开过某个插件。在此之前，展开页跟着紧凑指标走。
+    /// 用户点过芯片或用快捷键打开过某个插件。在此之前，展开页跟着插件顺序里的第一页走。
     private var didChooseFocus = false
     public private(set) var lastResultTitle: String = ""
     public private(set) var lastResultMessage: String = ""
@@ -259,6 +273,8 @@ public final class Kernel {
 
     private var commandResults: [String: [ResultItem]] = [:]
     private var heldForService: Set<String> = []
+    /// 还会登记状态、但第一条还没到的插件。常驻短指标不能越过它们。
+    private var statusExpectedOwners: Set<String> = []
     public private(set) var activeResultCommandID: String?
 
     public func items(for commandID: String) -> [ResultItem] {
@@ -363,22 +379,72 @@ public final class Kernel {
         }
     }
 
-    /// 已有插件留在原位更新。新插件按安装顺序插入，避免后更新的状态挤到菜单栏图标上。
+    /// 已有插件留在自己的位置上更新。位置来自插件显示顺序，不看来谁先登记。
     public func replaceStatuses(owner: String, with next: [StatusContribution]) {
-        if let previousIndex = statuses.firstIndex(where: { $0.ownerID == owner }) {
-            statuses.removeAll { $0.ownerID == owner }
-            statuses.insert(contentsOf: next, at: min(previousIndex, statuses.count))
-        } else if !next.isEmpty {
-            let order = plugins.map(\.id)
-            let ownerRank = order.firstIndex(of: owner) ?? order.count
-            let insertAt = statuses.firstIndex { existing in
-                (order.firstIndex(of: existing.ownerID) ?? order.count) > ownerRank
-            } ?? statuses.count
-            statuses.insert(contentsOf: next, at: insertAt)
-        }
+        replaceOwned(&statuses, owner: owner, with: next, ownerID: \.ownerID)
         if !didChooseFocus {
-            followLeadingStatus()
+            followPluginOrder()
         }
+    }
+
+    /// 显示顺序。`pluginOrder` 里记下的标识在前，其余插件按安装顺序接在后面。
+    public func orderedPlugins() -> [any CanopyPlugin] {
+        let saved = settingsProvider().pluginOrder
+        var seen = Set<String>()
+        var result: [any CanopyPlugin] = []
+        for id in saved {
+            guard seen.insert(id).inserted, let plugin = plugins.first(where: { $0.id == id }) else { continue }
+            result.append(plugin)
+        }
+        for plugin in plugins where !seen.contains(plugin.id) {
+            result.append(plugin)
+        }
+        return result
+    }
+
+    /// 展开页的格子，顺序与 `orderedPlugins()` 一致。外壳和没有页面的插件不出现。
+    public func pageSlots() -> [PluginPageSlot] {
+        var slots: [PluginPageSlot] = []
+        for plugin in orderedPlugins() {
+            if pluginGroup(plugin) != .tool || !isEnabled(plugin.id) { continue }
+            let owned = statuses.filter { $0.ownerID == plugin.id }
+            if !owned.isEmpty {
+                for status in owned {
+                    slots.append(PluginPageSlot(id: status.id, ownerID: plugin.id, statusID: status.id))
+                }
+                continue
+            }
+            let hasPage = commands.contains { $0.ownerID == plugin.id } || panels.contains { $0.ownerID == plugin.id }
+            if hasPage {
+                slots.append(PluginPageSlot(id: plugin.id, ownerID: plugin.id, statusID: nil))
+            }
+        }
+        return slots
+    }
+
+    /// 在工具里与相邻的一个交换，并记下工具顺序。外壳和服务保持安装顺序。换位后展开页改到新的第一页。
+    public func movePlugin(_ id: String, earlier: Bool) {
+        let ordered = orderedPlugins()
+        guard let plugin = ordered.first(where: { $0.id == id }), pluginGroup(plugin) == .tool else { return }
+        let peers = ordered.enumerated().filter { pluginGroup($0.element) == .tool }
+        guard let peerIndex = peers.firstIndex(where: { $0.element.id == id }) else { return }
+        let targetPeer = earlier ? peerIndex - 1 : peerIndex + 1
+        guard peers.indices.contains(targetPeer) else { return }
+        var ids = peers.map(\.element.id)
+        ids.swapAt(peerIndex, targetPeer)
+        SettingsStore.shared.set(\.pluginOrder, to: ids)
+        didChooseFocus = false
+        applyDisplayOrder()
+    }
+
+    /// 工具里还能不能往该方向移动。外壳和服务不能调顺序。
+    public func canMovePlugin(_ id: String, earlier: Bool) -> Bool {
+        let ordered = orderedPlugins()
+        guard let plugin = ordered.first(where: { $0.id == id }), pluginGroup(plugin) == .tool else { return false }
+        let peers = ordered.filter { pluginGroup($0) == .tool }
+        guard let index = peers.firstIndex(where: { $0.id == id }) else { return false }
+        let target = earlier ? index - 1 : index + 1
+        return peers.indices.contains(target)
     }
 
     /// 选中某个插件。它有状态时，甲板里的状态卡跟着切到第一条。
@@ -398,11 +464,11 @@ public final class Kernel {
         focusedOwnerID = status.ownerID
     }
 
-    /// 当前正在展示的插件。显式焦点优先，否则落到当前状态。
+    /// 当前正在展示的插件。显式焦点优先，否则落到显示顺序里的第一页。
     public func resolvedOwnerID() -> String? {
         if let focusedOwnerID { return focusedOwnerID }
         if let id = selectedStatusID, let status = status(id: id) { return status.ownerID }
-        return statuses.first?.ownerID ?? commands.first?.ownerID
+        return pageSlots().first?.ownerID
     }
 
     /// 这条快捷键是否已经被召唤、插件打开或其他命令占用。没有冲突时返回 nil。
@@ -452,38 +518,39 @@ public final class Kernel {
     }
 
     public func replaceCommands(owner: String, with next: [CommandContribution]) {
-        commands.removeAll { $0.ownerID == owner }
-        commands.append(contentsOf: next)
+        replaceOwned(&commands, owner: owner, with: next, ownerID: \.ownerID)
+        if !didChooseFocus {
+            followPluginOrder()
+        }
         publishHotKeyBindings()
     }
 
     public func replacePanels(owner: String, with next: [PanelContribution]) {
-        panels.removeAll { $0.ownerID == owner }
-        panels.append(contentsOf: next)
+        replaceOwned(&panels, owner: owner, with: next, ownerID: \.ownerID)
+        if !didChooseFocus {
+            followPluginOrder()
+        }
     }
 
     public func replaceDrops(owner: String, with next: [DropContribution]) {
-        drops.removeAll { $0.ownerID == owner }
-        drops.append(contentsOf: next)
+        replaceOwned(&drops, owner: owner, with: next, ownerID: \.ownerID)
     }
 
     /// 用工具登记的字段表替换该插件的设置页。空表表示这个插件没有自己的偏好。
     public func replacePreferenceFields(owner: String, title: String, fields: [PluginPreferenceField]) {
         preferencePages.removeAll { $0.pluginID == owner }
-        guard !fields.isEmpty else { return }
-        preferencePages.append(PluginPreferencePage(pluginID: owner, title: title, fields: fields))
-        let order = plugins.map(\.id)
-        preferencePages.sort { lhs, rhs in
-            (order.firstIndex(of: lhs.pluginID) ?? order.count) < (order.firstIndex(of: rhs.pluginID) ?? order.count)
+        if !fields.isEmpty {
+            preferencePages.append(PluginPreferencePage(pluginID: owner, title: title, fields: fields))
         }
+        preferencePages = sortedByPluginOrder(preferencePages, ownerID: \.pluginID)
     }
 
     public func status(id: String) -> StatusContribution? {
         statuses.first { $0.id == id }
     }
 
-    /// 菜单栏图标和外壳常驻短指标上的那一条。没指定时取登记表第一条。
-    /// 指定的那条还没登记、但它的插件仍启用时，不改用已经先到的其他状态。
+    /// 菜单栏图标和外壳常驻短指标上的那一条。
+    /// 没指定时取显示顺序里的第一条。更靠前的插件若还会登记状态、但第一条还没到，就不改用后面已经先到的状态。
     public func leadingStatus() -> StatusContribution? {
         let settings = SettingsStore.shared.settings
         if let id = settings.leadingStatusID {
@@ -491,27 +558,99 @@ public final class Kernel {
             if let owner = pluginID(owningStatus: id), isEnabled(owner) {
                 return nil
             }
-            return statuses.first
         }
-        return statuses.first
+        return firstOrderedStatus()
     }
 
-    /// 紧凑显示改了，且用户还没点选过页面时，展开页跟着改。
+    /// 这个插件还会登记状态。停用、退出或确认没有状态时清掉。
+    func setStatusExpected(_ owner: String, expected: Bool) {
+        var owners = statusExpectedOwners
+        let changed: Bool
+        if expected {
+            changed = owners.insert(owner).inserted
+        } else {
+            changed = owners.remove(owner) != nil
+        }
+        if changed {
+            statusExpectedOwners = owners
+        }
+    }
+
+    /// 按显示顺序取第一条状态。遇到还在等待的插件就停，不往后挑已经先到的。
+    private func firstOrderedStatus() -> StatusContribution? {
+        for plugin in orderedPlugins() {
+            guard pluginGroup(plugin) == .tool, isEnabled(plugin.id) else { continue }
+            if let status = statuses.first(where: { $0.ownerID == plugin.id }) {
+                return status
+            }
+            if statusExpectedOwners.contains(plugin.id) {
+                return nil
+            }
+        }
+        return nil
+    }
+
+    /// 紧凑显示或插件顺序改了，且用户还没点选过页面时，展开页回到显示顺序里的第一页。
     public func alignUnchosenFocus() {
         if !didChooseFocus {
-            followLeadingStatus()
+            followPluginOrder()
         }
     }
 
-    /// 还没被用户点选时，展开页和紧凑指标用同一条状态。
-    private func followLeadingStatus() {
-        if let leading = leadingStatus() {
-            focusedOwnerID = leading.ownerID
-            selectedStatusID = leading.id
-        } else {
+    /// 还没被用户点选时，展开页打开显示顺序里第一个有页面的工具。
+    private func followPluginOrder() {
+        guard let slot = pageSlots().first else {
             focusedOwnerID = nil
             selectedStatusID = nil
+            return
         }
+        focusedOwnerID = slot.ownerID
+        selectedStatusID = slot.statusID
+    }
+
+    private enum PluginGroup {
+        case shell
+        case service
+        case tool
+    }
+
+    private func pluginGroup(_ plugin: any CanopyPlugin) -> PluginGroup {
+        if plugin.id == ShellID.notch || plugin.id == ShellID.menuBar {
+            return .shell
+        }
+        if plugin.isService {
+            return .service
+        }
+        return .tool
+    }
+
+    /// 按当前显示顺序重排已经登记的内容，并在用户还没点选时回到第一页。
+    private func applyDisplayOrder() {
+        statuses = sortedByPluginOrder(statuses, ownerID: \.ownerID)
+        commands = sortedByPluginOrder(commands, ownerID: \.ownerID)
+        panels = sortedByPluginOrder(panels, ownerID: \.ownerID)
+        drops = sortedByPluginOrder(drops, ownerID: \.ownerID)
+        preferencePages = sortedByPluginOrder(preferencePages, ownerID: \.pluginID)
+        if !didChooseFocus {
+            followPluginOrder()
+        }
+    }
+
+    private func replaceOwned<T>(_ items: inout [T], owner: String, with next: [T], ownerID: (T) -> String) {
+        items.removeAll { ownerID($0) == owner }
+        items.append(contentsOf: next)
+        items = sortedByPluginOrder(items, ownerID: ownerID)
+    }
+
+    /// 同一插件内保持原有先后。Swift 的排序不稳定，所以用原来的下标作次序。
+    private func sortedByPluginOrder<T>(_ items: [T], ownerID: (T) -> String) -> [T] {
+        let ranks = Dictionary(uniqueKeysWithValues: orderedPlugins().enumerated().map { ($1.id, $0) })
+        return items.enumerated().sorted { lhs, rhs in
+            let left = ranks[ownerID(lhs.element)] ?? Int.max
+            let right = ranks[ownerID(rhs.element)] ?? Int.max
+            if left != right { return left < right }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
     }
 
     /// 状态标识以插件标识为前缀。用来判断指定的紧凑指标属于哪一个插件。
@@ -595,7 +734,7 @@ public final class Kernel {
         panels.removeAll { $0.ownerID == owner }
         drops.removeAll { $0.ownerID == owner }
         if !didChooseFocus {
-            followLeadingStatus()
+            followPluginOrder()
         }
         publishHotKeyBindings()
     }

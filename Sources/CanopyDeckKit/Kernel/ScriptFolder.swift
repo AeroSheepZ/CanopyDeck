@@ -75,6 +75,7 @@ public final class ScriptFolderPlugin: CanopyPlugin {
 
     public func activate(_ kernel: Kernel) {
         self.kernel = kernel
+        kernel.setStatusExpected(id, expected: true)
         for directory in directories {
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             watch(directory)
@@ -92,6 +93,7 @@ public final class ScriptFolderPlugin: CanopyPlugin {
             timer.invalidate()
         }
         timers.removeAll()
+        kernel?.setStatusExpected(id, expected: false)
         kernel?.clearOwner(id)
         kernel = nil
     }
@@ -127,7 +129,8 @@ public final class ScriptFolderPlugin: CanopyPlugin {
     }
 
     private func rescan(token: Int) async {
-        guard kernel != nil, token == generation else { return }
+        guard let kernel, token == generation else { return }
+        kernel.setStatusExpected(id, expected: true)
         for timer in timers.values {
             timer.invalidate()
         }
@@ -184,6 +187,7 @@ public final class ScriptFolderPlugin: CanopyPlugin {
         guard token == generation, let kernel = self.kernel else { return }
         kernel.replaceStatuses(owner: id, with: statuses)
         kernel.replaceCommands(owner: id, with: commands)
+        kernel.setStatusExpected(id, expected: false)
     }
 
     private func raycastTitle(at url: URL) -> String? {
@@ -199,15 +203,20 @@ public final class ScriptFolderPlugin: CanopyPlugin {
                 let text = await Self.runOffMain(url, arguments: [])
                 let status = SwiftBarOutput.parse(text).status
                 guard !status.isEmpty else { return }
-                var next = kernel.statuses.filter { $0.ownerID == self.id && $0.id != statusID }
-                next.append(StatusContribution(
+                var next = kernel.statuses.filter { $0.ownerID == self.id }
+                let replacement = StatusContribution(
                     id: statusID,
                     ownerID: self.id,
                     text: status,
                     systemImage: "text.alignleft",
                     level: .notice,
                     indicator: status
-                ))
+                )
+                if let index = next.firstIndex(where: { $0.id == statusID }) {
+                    next[index] = replacement
+                } else {
+                    next.append(replacement)
+                }
                 kernel.replaceStatuses(owner: self.id, with: next)
             }
         }

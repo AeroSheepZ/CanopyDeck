@@ -8,7 +8,8 @@ extension Kernel {
         install(ExternalToolPlugin(
             id: "com.canopydeck.plugin.syspulse",
             displayName: "系统监控",
-            executableName: "CanopySysPulse"
+            executableName: "CanopySysPulse",
+            publishesStatus: true
         ))
         install(ExternalToolPlugin(
             id: "com.canopydeck.plugin.openinterminal",
@@ -19,7 +20,8 @@ extension Kernel {
         install(ExternalToolPlugin(
             id: "com.canopydeck.plugin.clipboard",
             displayName: "剪贴板",
-            executableName: "CanopyClipboard"
+            executableName: "CanopyClipboard",
+            publishesStatus: true
         ))
         install(ExternalToolPlugin(
             id: "com.canopydeck.plugin.airdrop",

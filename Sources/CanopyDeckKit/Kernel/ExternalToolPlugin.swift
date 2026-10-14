@@ -8,19 +8,32 @@ public final class ExternalToolPlugin: CanopyPlugin {
     public let displayName: String
     public let serviceDependencies: [String]
     private let executableName: String
+    /// 这个工具会登记状态。进程还没送来第一条时，常驻短指标不改用后面已经先到的状态。
+    private let publishesStatus: Bool
     private var session: ToolSession?
     private var kernel: Kernel?
 
-    public init(id: String, displayName: String, executableName: String, serviceDependencies: [String] = []) {
+    public init(
+        id: String,
+        displayName: String,
+        executableName: String,
+        serviceDependencies: [String] = [],
+        publishesStatus: Bool = false
+    ) {
         self.id = id
         self.displayName = displayName
         self.executableName = executableName
         self.serviceDependencies = serviceDependencies
+        self.publishesStatus = publishesStatus
     }
 
     public func activate(_ kernel: Kernel) {
         self.kernel = kernel
+        if publishesStatus {
+            kernel.setStatusExpected(id, expected: true)
+        }
         guard let url = ToolExecutableLocator.url(named: executableName) else {
+            kernel.setStatusExpected(id, expected: false)
             kernel.log("找不到工具进程 \(executableName)")
             return
         }
@@ -36,6 +49,7 @@ public final class ExternalToolPlugin: CanopyPlugin {
     public func deactivate() {
         session?.stop()
         session = nil
+        kernel?.setStatusExpected(id, expected: false)
         kernel?.clearOwner(id)
         kernel = nil
     }
@@ -130,6 +144,7 @@ public final class ExternalToolPlugin: CanopyPlugin {
             kernel.log(line)
         case .exited:
             kernel.log("\(displayName) 已退出")
+            kernel.setStatusExpected(id, expected: false)
             kernel.clearOwner(id)
             session = nil
         }

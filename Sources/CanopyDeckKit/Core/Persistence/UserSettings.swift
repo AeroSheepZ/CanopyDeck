@@ -36,8 +36,10 @@ public struct UserSettings: Codable, Sendable, Equatable {
     public var disabledPluginIDs: Set<String>
     /// 被关掉的外壳。空集合表示刘海和菜单栏都开着。
     public var disabledShellIDs: Set<String>
-    /// 左耳翼和菜单栏图标要显示的状态标识。nil 表示按登记顺序取第一条。
+    /// 左耳翼和菜单栏图标要显示的状态标识。nil 表示按插件显示顺序取第一条。
     public var leadingStatusID: String?
+    /// 插件显示顺序。空数组表示按安装顺序。名单里没有的插件按安装顺序接在后面。
+    public var pluginOrder: [String]
     /// 插件私有偏好设置（以插件 ID 为一级键的二级命名空间，对齐 docs 6.2）
     public var pluginPreferences: [String: PluginPreferenceValues]
     /// 召唤快捷键。有物理刘海且刘海外壳开着时只展开岛，否则只打开菜单栏甲板。
@@ -72,6 +74,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         disabledPluginIDs: Set<String> = [],
         disabledShellIDs: Set<String> = [],
         leadingStatusID: String? = nil,
+        pluginOrder: [String] = [],
         pluginPreferences: [String: PluginPreferenceValues] = [:],
         launcherShortcut: String = DEFAULT_LAUNCHER_SHORTCUT,
         commandShortcutOverrides: [String: String] = [:],
@@ -90,6 +93,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.disabledPluginIDs = disabledPluginIDs
         self.disabledShellIDs = disabledShellIDs
         self.leadingStatusID = leadingStatusID
+        self.pluginOrder = pluginOrder
         self.pluginPreferences = pluginPreferences
         self.launcherShortcut = launcherShortcut
         self.commandShortcutOverrides = commandShortcutOverrides
@@ -110,6 +114,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         case disabledPluginIDs
         case disabledShellIDs
         case leadingStatusID
+        case pluginOrder
         case pluginPreferences
         case launcherShortcut
         case commandShortcutOverrides
@@ -158,6 +163,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.disabledPluginIDs = try container.decodeIfPresent(Set<String>.self, forKey: .disabledPluginIDs) ?? defaults.disabledPluginIDs
         self.disabledShellIDs = try container.decodeIfPresent(Set<String>.self, forKey: .disabledShellIDs) ?? defaults.disabledShellIDs
         self.leadingStatusID = try container.decodeIfPresent(String.self, forKey: .leadingStatusID)
+        self.pluginOrder = try container.decodeIfPresent([String].self, forKey: .pluginOrder) ?? defaults.pluginOrder
         self.pluginPreferences = try container.decodeIfPresent([String: PluginPreferenceValues].self, forKey: .pluginPreferences) ?? defaults.pluginPreferences
         self.launcherShortcut = try container.decodeIfPresent(String.self, forKey: .launcherShortcut) ?? defaults.launcherShortcut
         self.commandShortcutOverrides = try container.decodeIfPresent([String: String].self, forKey: .commandShortcutOverrides) ?? defaults.commandShortcutOverrides
@@ -187,6 +193,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         try container.encode(disabledPluginIDs, forKey: .disabledPluginIDs)
         try container.encode(disabledShellIDs, forKey: .disabledShellIDs)
         try container.encodeIfPresent(leadingStatusID, forKey: .leadingStatusID)
+        try container.encode(pluginOrder, forKey: .pluginOrder)
         try container.encode(pluginPreferences, forKey: .pluginPreferences)
         try container.encode(launcherShortcut, forKey: .launcherShortcut)
         try container.encode(commandShortcutOverrides, forKey: .commandShortcutOverrides)

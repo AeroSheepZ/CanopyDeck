@@ -157,27 +157,33 @@ private struct SettingsPreferencesForm: View {
 @MainActor
 private struct SettingsPluginsForm: View {
     var kernel = Kernel.shared
+    var settingsStore = SettingsStore.shared
     @State private var expandedPluginID: String?
+
+    private var orderedPlugins: [any CanopyPlugin] {
+        _ = settingsStore.settings.pluginOrder
+        return kernel.orderedPlugins()
+    }
 
     private var shells: [any CanopyPlugin] {
         kernel.plugins.filter { isShell($0.id) }
     }
 
     private var services: [any CanopyPlugin] {
-        kernel.plugins.filter { $0.isService }
+        kernel.plugins.filter(\.isService)
     }
 
     private var tools: [any CanopyPlugin] {
-        kernel.plugins.filter { !isShell($0.id) && !$0.isService }
+        orderedPlugins.filter { !isShell($0.id) && !$0.isService }
     }
 
     var body: some View {
         SettingsPage {
             if !kernel.statuses.isEmpty {
                 SettingsCard("紧凑显示") {
-                    SettingsRow("菜单栏图标和左耳翼", hint: "没选时用登记的第一条。右边出现提示、告警和严重") {
+                    SettingsRow("菜单栏图标和左耳翼", hint: "没选时用插件顺序里的第一条。右边出现提示、告警和严重") {
                         Picker("", selection: leadingStatusBinding) {
-                            Text("按登记顺序").tag(String?.none)
+                            Text("按插件顺序").tag(String?.none)
                             ForEach(kernel.statuses) { status in
                                 Text(statusChoiceTitle(status)).tag(Optional(status.id))
                             }
@@ -198,6 +204,7 @@ private struct SettingsPluginsForm: View {
                 }
             }
             SettingsCard("工具") {
+                SettingsFootnote(text: "用上下箭头调整顺序。有页面的工具里，排在最前的那个是打开后的第一屏。菜单栏图标和左耳翼仍看上面的紧凑显示。")
                 if tools.isEmpty {
                     SettingsFootnote(text: "没有工具")
                 } else {
@@ -399,10 +406,43 @@ private struct PluginSettingsCard: View {
                 headerLabel
                 Spacer(minLength: FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
             }
+            if showsOrderControls {
+                orderControls
+            }
             Toggle("", isOn: enabledBinding)
                 .toggleStyle(.switch)
                 .labelsHidden()
         }
+    }
+
+    private var showsOrderControls: Bool {
+        kernel.canMovePlugin(pluginID, earlier: true) || kernel.canMovePlugin(pluginID, earlier: false)
+    }
+
+    private var orderControls: some View {
+        HStack(spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+            orderButton(systemName: "chevron.up", label: "上移", earlier: true)
+            orderButton(systemName: "chevron.down", label: "下移", earlier: false)
+        }
+    }
+
+    private func orderButton(systemName: String, label: String, earlier: Bool) -> some View {
+        let enabled = kernel.canMovePlugin(pluginID, earlier: earlier)
+        return Button {
+            kernel.movePlugin(pluginID, earlier: earlier)
+        } label: {
+            Image(systemName: systemName)
+                .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
+                .foregroundStyle(.white.opacity(
+                    enabled ? FluidTheme.Panel.TEXT_PRIMARY_OPACITY : FluidTheme.Panel.TEXT_DISABLED_OPACITY
+                ))
+                .frame(width: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE + FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
+                .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
     }
 
     private var headerLabel: some View {

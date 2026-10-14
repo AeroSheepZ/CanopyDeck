@@ -67,48 +67,42 @@ public struct DeckContentView: View {
         }
     }
 
+    private var pageSlots: [PluginPageSlot] {
+        kernel.pageSlots()
+    }
+
     @ViewBuilder
     private var ownerSwitcher: some View {
-        let statuses = kernel.statuses
-        let extras = commandOnlyOwners
-        if statuses.count + extras.count > 1 {
+        let slots = pageSlots
+        if slots.count > 1 {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
-                    ForEach(statuses) { status in
-                        ownerChip(
-                            title: chipTitle(for: status),
-                            systemImage: status.systemImage,
-                            warning: status.level.usesAccent,
-                            selected: status.ownerID == ownerID && selectedStatus?.id == status.id
-                        ) {
-                            kernel.focus(statusID: status.id)
-                        }
-                    }
-                    ForEach(extras, id: \.self) { owner in
-                        let command = kernel.commands.first { $0.ownerID == owner }
-                        ownerChip(
-                            title: ownerName(owner),
-                            systemImage: command?.systemImage ?? "square.grid.2x2",
-                            warning: false,
-                            selected: ownerID == owner
-                        ) {
-                            kernel.focus(ownerID: owner)
+                    ForEach(slots) { slot in
+                        if let statusID = slot.statusID, let status = kernel.status(id: statusID) {
+                            ownerChip(
+                                title: chipTitle(for: status),
+                                systemImage: status.systemImage,
+                                warning: status.level.usesAccent,
+                                selected: status.ownerID == ownerID && selectedStatus?.id == status.id
+                            ) {
+                                kernel.focus(statusID: status.id)
+                            }
+                        } else {
+                            let command = kernel.commands.first { $0.ownerID == slot.ownerID }
+                            let panel = kernel.panels.first { $0.ownerID == slot.ownerID }
+                            ownerChip(
+                                title: ownerName(slot.ownerID),
+                                systemImage: command?.systemImage ?? panel?.systemImage ?? "square.grid.2x2",
+                                warning: false,
+                                selected: ownerID == slot.ownerID
+                            ) {
+                                kernel.focus(ownerID: slot.ownerID)
+                            }
                         }
                     }
                 }
             }
         }
-    }
-
-    private var commandOnlyOwners: [String] {
-        let statusOwners = Set(kernel.statuses.map(\.ownerID))
-        var seen: [String] = []
-        for command in kernel.commands where !statusOwners.contains(command.ownerID) {
-            if !seen.contains(command.ownerID) {
-                seen.append(command.ownerID)
-            }
-        }
-        return seen
     }
 
     private func ownerChip(
@@ -155,7 +149,7 @@ public struct DeckContentView: View {
 
     private func statusCard(_ status: StatusContribution) -> some View {
         let owner = ownerName(status.ownerID)
-        let switcherVisible = kernel.statuses.count + commandOnlyOwners.count > 1
+        let switcherVisible = pageSlots.count > 1
         let showName = showsOwnerName && !switcherVisible
         return VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_ITEM_SPACING) {
             if showName {
