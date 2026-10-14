@@ -77,6 +77,8 @@ public struct CommandContribution: Identifiable {
     public var needsFinderTargets: Bool
     /// 为真时快捷键只展开这个插件。为假时快捷键只执行。
     public var showsPage: Bool
+    /// 页面上怎样描述这条命令将要使用的访达路径。
+    public var finderPathUse: FinderPathUse?
     public var perform: @MainActor (FinderContext) async -> String
 
     public init(
@@ -87,6 +89,7 @@ public struct CommandContribution: Identifiable {
         shortcut: String? = nil,
         needsFinderTargets: Bool = false,
         showsPage: Bool = false,
+        finderPathUse: FinderPathUse? = nil,
         perform: @escaping @MainActor (FinderContext) async -> String
     ) {
         self.id = id
@@ -96,6 +99,7 @@ public struct CommandContribution: Identifiable {
         self.shortcut = shortcut
         self.needsFinderTargets = needsFinderTargets
         self.showsPage = showsPage
+        self.finderPathUse = finderPathUse
         self.perform = perform
     }
 }
@@ -226,6 +230,8 @@ public final class Kernel {
     public var selectedStatusID: String?
     /// 当前要在甲板里展开的插件。没有状态的插件也靠它被选中。
     public var focusedOwnerID: String?
+    /// 用户点过芯片或用快捷键打开过某个插件。在此之前，展开页跟着紧凑指标走。
+    private var didChooseFocus = false
     public private(set) var lastResultTitle: String = ""
     public private(set) var lastResultMessage: String = ""
     public private(set) var lastResultIsFailure = false
@@ -370,16 +376,14 @@ public final class Kernel {
             } ?? statuses.count
             statuses.insert(contentsOf: next, at: insertAt)
         }
-        if selectedStatusID == nil {
-            selectedStatusID = statuses.first?.id
-        }
-        if focusedOwnerID == nil {
-            focusedOwnerID = statuses.first?.ownerID
+        if !didChooseFocus {
+            followLeadingStatus()
         }
     }
 
     /// 选中某个插件。它有状态时，甲板里的状态卡跟着切到第一条。
     public func focus(ownerID: String) {
+        didChooseFocus = true
         focusedOwnerID = ownerID
         if selectedStatusID.flatMap({ status(id: $0) })?.ownerID != ownerID {
             selectedStatusID = statuses.first { $0.ownerID == ownerID }?.id
@@ -389,6 +393,7 @@ public final class Kernel {
     /// 选中某一条状态，并把它所属的插件定为当前插件。
     public func focus(statusID: String) {
         guard let status = status(id: statusID) else { return }
+        didChooseFocus = true
         selectedStatusID = statusID
         focusedOwnerID = status.ownerID
     }
@@ -478,9 +483,42 @@ public final class Kernel {
     }
 
     /// 菜单栏图标和外壳常驻短指标上的那一条。没指定时取登记表第一条。
+    /// 指定的那条还没登记、但它的插件仍启用时，不改用已经先到的其他状态。
     public func leadingStatus() -> StatusContribution? {
         let settings = SettingsStore.shared.settings
-        return settings.leadingStatusID.flatMap { status(id: $0) } ?? statuses.first
+        if let id = settings.leadingStatusID {
+            if let status = status(id: id) { return status }
+            if let owner = pluginID(owningStatus: id), isEnabled(owner) {
+                return nil
+            }
+            return statuses.first
+        }
+        return statuses.first
+    }
+
+    /// 紧凑显示改了，且用户还没点选过页面时，展开页跟着改。
+    public func alignUnchosenFocus() {
+        if !didChooseFocus {
+            followLeadingStatus()
+        }
+    }
+
+    /// 还没被用户点选时，展开页和紧凑指标用同一条状态。
+    private func followLeadingStatus() {
+        if let leading = leadingStatus() {
+            focusedOwnerID = leading.ownerID
+            selectedStatusID = leading.id
+        } else {
+            focusedOwnerID = nil
+            selectedStatusID = nil
+        }
+    }
+
+    /// 状态标识以插件标识为前缀。用来判断指定的紧凑指标属于哪一个插件。
+    private func pluginID(owningStatus id: String) -> String? {
+        plugins.map(\.id)
+            .filter { id == $0 || id.hasPrefix($0 + ".") }
+            .max { $0.count < $1.count }
     }
 
     public func performCommand(_ id: String, paths: [String]? = nil) async {
@@ -556,6 +594,9 @@ public final class Kernel {
         commands.removeAll { $0.ownerID == owner }
         panels.removeAll { $0.ownerID == owner }
         drops.removeAll { $0.ownerID == owner }
+        if !didChooseFocus {
+            followLeadingStatus()
+        }
         publishHotKeyBindings()
     }
 

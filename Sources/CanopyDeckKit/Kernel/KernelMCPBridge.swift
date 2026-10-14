@@ -83,13 +83,15 @@ public enum KernelMCPBridge {
         case "call":
             guard let commandID = request.commandID,
                   kernel.commandsForLocalAgent().contains(where: { $0.id == commandID }) else {
-                text = "这条命令没有对本地助手开放"
+                text = "这条命令没有对 MCP 开放"
                 break
             }
             await kernel.performCommand(commandID, paths: request.paths)
             text = kernel.lastResultMessage
         case "logs":
             text = kernel.logs.joined(separator: "\n")
+        case "status":
+            text = statusReport(kernel)
         case "reload":
             scriptPlugin()?.reload()
             text = "已重载"
@@ -105,6 +107,59 @@ public enum KernelMCPBridge {
             text = "未知操作"
         }
         return encode(MCPReply(id: request.id, text: text))
+    }
+
+    /// 把登记表里的状态写成文本。图只留下说明和排行，不交曲线采样。
+    private static func statusReport(_ kernel: Kernel) -> String {
+        if kernel.statuses.isEmpty {
+            return "没有正在登记的状态"
+        }
+        return kernel.statuses.map { statusBlock($0, kernel: kernel) }.joined(separator: "\n\n")
+    }
+
+    private static func statusBlock(_ status: StatusContribution, kernel: Kernel) -> String {
+        let name = kernel.plugins.first { $0.id == status.ownerID }?.displayName ?? status.ownerID
+        var lines = ["\(name)\t\(levelTitle(status.level))"]
+        if !status.indicator.isEmpty {
+            lines[0] += "\t\(status.indicator)"
+        }
+        if status.figures.isEmpty {
+            if !status.text.isEmpty, status.text != name, status.text != status.indicator {
+                lines.append(status.text)
+            }
+            for reading in status.readings {
+                lines.append("\(reading.label)\t\(reading.value)")
+            }
+        } else {
+            lines.append(contentsOf: figureLines(status.figures))
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func figureLines(_ figures: [StatusFigure]) -> [String] {
+        figures.flatMap { figure -> [String] in
+            switch figure {
+            case .cores(let label, _, let detail, _, _):
+                return ["\(label)\t\(detail)"]
+            case .stacked(let label, _, let detail, _):
+                return ["\(label)\t\(detail)"]
+            case .meter(let label, _, let detail, _):
+                return ["\(label)\t\(detail)"]
+            case .rates(let label, let detail, _):
+                return ["\(label)\t\(detail)"]
+            case .ranks(let label, let rows):
+                return [label] + rows.map { "\($0.name)\t\($0.value)" }
+            }
+        }
+    }
+
+    private static func levelTitle(_ level: StatusLevel) -> String {
+        switch level {
+        case .quiet: return "静默"
+        case .notice: return "提示"
+        case .warning: return "告警"
+        case .critical: return "严重"
+        }
     }
 
     private static func scriptPlugin() -> ScriptFolderPlugin? {

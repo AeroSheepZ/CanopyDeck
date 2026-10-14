@@ -53,9 +53,9 @@ enum OpenInTerminalToolMain {
             id: pluginID,
             name: "在终端打开",
             commands: [
-                ToolCommandSpec(id: "\(pluginID).openInTerminal", title: "在终端打开", systemImage: "terminal", shortcut: "ctrl+opt+t", needsFinderTargets: true),
-                ToolCommandSpec(id: "\(pluginID).openInEditor", title: "在编辑器打开", systemImage: "chevron.left.forwardslash.chevron.right", shortcut: "ctrl+opt+e", needsFinderTargets: true),
-                ToolCommandSpec(id: "\(pluginID).copyPath", title: "复制路径", systemImage: "doc.on.doc", shortcut: "ctrl+opt+c", needsFinderTargets: true)
+                ToolCommandSpec(id: "\(pluginID).openInTerminal", title: "在终端打开", systemImage: "terminal", shortcut: "ctrl+opt+t", needsFinderTargets: true, finderPathUse: .parent),
+                ToolCommandSpec(id: "\(pluginID).openInEditor", title: "在编辑器打开", systemImage: "chevron.left.forwardslash.chevron.right", shortcut: "ctrl+opt+e", needsFinderTargets: true, finderPathUse: .item),
+                ToolCommandSpec(id: "\(pluginID).copyPath", title: "复制路径", systemImage: "doc.on.doc", shortcut: "ctrl+opt+c", needsFinderTargets: true, finderPathUse: .all)
             ],
             preferences: preferenceFields
         )))

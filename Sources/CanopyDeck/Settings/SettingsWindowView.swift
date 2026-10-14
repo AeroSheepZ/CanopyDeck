@@ -232,7 +232,10 @@ private struct SettingsPluginsForm: View {
                 }
                 return id
             },
-            set: { SettingsStore.shared.set(\.leadingStatusID, to: $0) }
+            set: {
+                SettingsStore.shared.set(\.leadingStatusID, to: $0)
+                kernel.alignUnchosenFocus()
+            }
         )
     }
 
@@ -474,7 +477,11 @@ private struct PluginSettingsCard: View {
                         onReset: { setOverride(nil, command: command) }
                     )
                 }
-                settingsToggle("对本地助手开放", hint: "刘海和甲板里的命令不受这个开关影响", isOn: agentBinding(command.id))
+            }
+            SettingsInsetLabel("MCP")
+            SettingsFootnote(text: "本机助手通过 MCP 连接后，只能列出并执行这里打开的命令。关掉不影响刘海、甲板和快捷键。")
+            ForEach(commands) { command in
+                settingsToggle(command.title, isOn: agentBinding(command.id))
             }
         }
     }

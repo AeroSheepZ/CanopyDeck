@@ -8,7 +8,7 @@ public struct DeckContentView: View {
     /// 为真时，唯一插件的名字写在卡片上；有多个插件时写在切换芯片上。
     var showsOwnerName: Bool
     @State private var selectedPanelID: String?
-    @State private var finderTargetLine = ""
+    @State private var finderPreview = FinderTargetPreview()
 
     public init(kernel: Kernel = .shared, showsOwnerName: Bool = false) {
         self.kernel = kernel
@@ -43,15 +43,21 @@ public struct DeckContentView: View {
                 }
                 if let ownerID {
                     if kernel.commands.contains(where: { $0.ownerID == ownerID && $0.needsFinderTargets }) {
-                        Text(finderTargetLine.isEmpty ? "正在读取访达里选中的项目" : finderTargetLine)
-                            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                            .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
-                            .lineLimit(2)
+                        FinderCommandCard(kernel: kernel, ownerID: ownerID, preview: finderPreview)
                             .task(id: ownerID) {
-                                await refreshFinderTarget()
+                                finderPreview = FinderTargetPreview()
+                                while !Task.isCancelled {
+                                    await refreshFinderTarget()
+                                    do {
+                                        try await Task.sleep(for: .seconds(FluidTheme.Timing.FINDER_TARGET_REFRESH_INTERVAL))
+                                    } catch {
+                                        break
+                                    }
+                                }
                             }
+                    } else {
+                        commandBlock(ownerID: ownerID)
                     }
-                    commandBlock(ownerID: ownerID)
                     panelBlock(ownerID: ownerID)
                     resultBlock(ownerID: ownerID)
                 }
@@ -299,34 +305,204 @@ public struct DeckContentView: View {
 
     private func refreshFinderTarget() async {
         let context = await kernel.resolveFinderTargets?() ?? FinderContext(paths: [], failure: "访达服务未安装")
+        let next: FinderTargetPreview
         if let failure = context.failure, !failure.isEmpty {
-            finderTargetLine = failure
-            return
+            next = FinderTargetPreview(hasLoaded: true, failure: failure, paths: [])
+        } else {
+            next = FinderTargetPreview(hasLoaded: true, failure: nil, paths: context.paths)
         }
-        guard context.paths.count == 1, let path = context.paths.first else {
-            finderTargetLine = context.paths.isEmpty
-                ? "访达里没有选中的项目"
-                : "访达里选中了 \(context.paths.count) 项。这三条都只要一项"
-            return
+        if next != finderPreview {
+            finderPreview = next
         }
-        var isDirectory: ObjCBool = false
-        let exists = FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
-        let selected = Self.displayPath(path)
-        let terminalTarget = exists && !isDirectory.boolValue
-            ? Self.displayPath(URL(fileURLWithPath: path).deletingLastPathComponent().path)
-            : selected
-        finderTargetLine = "终端打开 \(terminalTarget)，编辑器打开 \(selected)"
+    }
+}
+
+/// 这一页读到的访达目标。失败和路径不会同时有内容。
+private struct FinderTargetPreview: Equatable {
+    var hasLoaded = false
+    var failure: String?
+    var paths: [String] = []
+}
+
+/// 依赖访达路径的命令页：上面是当前目标，下面每条命令写明自己会用哪条路径。
+private struct FinderCommandCard: View {
+    var kernel: Kernel
+    var ownerID: String
+    var preview: FinderTargetPreview
+
+    private var commands: [CommandContribution] {
+        kernel.commands.filter { $0.ownerID == ownerID }
     }
 
-    private static func displayPath(_ path: String) -> String {
-        let home = NSHomeDirectory()
-        if path == home { return "~" }
-        let prefix = home + "/"
-        if path.hasPrefix(prefix) {
-            return "~/" + path.dropFirst(prefix.count)
+    var body: some View {
+        VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
+            targetHeader
+            if !commands.isEmpty {
+                Rectangle()
+                    .fill(Color.white.opacity(FluidTheme.Panel.DIVIDER_OPACITY))
+                    .frame(height: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
+            }
+            ForEach(commands) { command in
+                commandRow(command)
+            }
         }
-        return path
+        .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white.opacity(FluidTheme.Chrome.FACE_CARD_BACKGROUND_OPACITY))
+        .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Chrome.FACE_CARD_CORNER_RADIUS, style: .continuous))
     }
+
+    @ViewBuilder
+    private var targetHeader: some View {
+        if !preview.hasLoaded {
+            targetNote("正在读取访达里选中的项目")
+        } else if let failure = preview.failure, !failure.isEmpty {
+            targetNote(failure)
+        } else if preview.paths.isEmpty {
+            targetNote("访达里没有选中的项目")
+        } else if preview.paths.count == 1, let path = preview.paths.first {
+            HStack(alignment: .center, spacing: FluidTheme.Chrome.FACE_CARD_ITEM_SPACING) {
+                fileIcon(path, side: FluidTheme.Chrome.FINDER_TARGET_ICON_SIZE)
+                VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                    Text(fileName(path))
+                        .font(.system(size: FluidTheme.Chrome.FACE_CARD_TITLE_FONT_SIZE, weight: .medium))
+                        .foregroundStyle(.white.opacity(FluidTheme.Chrome.FACE_CARD_TITLE_OPACITY))
+                        .lineLimit(1)
+                    Text(displayPath(path))
+                        .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
+                        .foregroundStyle(.white.opacity(FluidTheme.Chrome.FACE_CARD_CAPTION_OPACITY))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                targetNote("选中了 \(preview.paths.count) 项")
+                let visible = Array(preview.paths.prefix(FluidTheme.Chrome.FINDER_TARGET_MAX_VISIBLE))
+                ForEach(Array(visible.enumerated()), id: \.offset) { _, path in
+                    HStack(spacing: FluidTheme.Chrome.FACE_CARD_ITEM_SPACING) {
+                        fileIcon(path, side: FluidTheme.Chrome.FINDER_TARGET_ROW_ICON_SIZE)
+                        Text(fileName(path))
+                            .font(.system(size: FluidTheme.Chrome.FACE_CARD_TITLE_FONT_SIZE))
+                            .foregroundStyle(.white.opacity(FluidTheme.Chrome.FACE_CARD_TITLE_OPACITY))
+                            .lineLimit(1)
+                    }
+                }
+                let hidden = preview.paths.count - visible.count
+                if hidden > 0 {
+                    targetNote("还有 \(hidden) 项")
+                }
+            }
+        }
+    }
+
+    private func commandRow(_ command: CommandContribution) -> some View {
+        let enabled = canRun(command)
+        return Button {
+            let id = command.id
+            Task { await kernel.performCommand(id) }
+        } label: {
+            HStack(alignment: .center, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                Image(systemName: command.systemImage)
+                    .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
+                    .foregroundStyle(FluidTheme.Panel.ACCENT_COLOR)
+                    .frame(width: FluidTheme.Chrome.FINDER_TARGET_ROW_ICON_SIZE)
+                VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_LINE_SPACING) {
+                    Text(command.title)
+                        .lineLimit(1)
+                    if let detail = detail(for: command), !detail.isEmpty {
+                        Text(detail)
+                            .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
+                            .foregroundStyle(.white.opacity(FluidTheme.Chrome.FACE_CARD_CAPTION_OPACITY))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                Spacer(minLength: 0)
+                if let shortcut = kernel.effectiveShortcut(for: command),
+                   let hotKey = GlobalHotKey(shortcut: shortcut) {
+                    CommandKeycaps(symbols: hotKey.keycapSymbols)
+                }
+            }
+            .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE, weight: .medium))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+    }
+
+    private func canRun(_ command: CommandContribution) -> Bool {
+        guard preview.hasLoaded, preview.failure == nil else { return false }
+        switch command.finderPathUse {
+        case .item, .parent:
+            return preview.paths.count == 1
+        case .all:
+            return !preview.paths.isEmpty
+        case nil:
+            return true
+        }
+    }
+
+    private func detail(for command: CommandContribution) -> String? {
+        guard preview.hasLoaded, preview.failure == nil else { return nil }
+        switch command.finderPathUse {
+        case .item:
+            guard preview.paths.count == 1, let path = preview.paths.first else { return "需要只选中一项" }
+            return displayPath(path)
+        case .parent:
+            guard preview.paths.count == 1, let path = preview.paths.first else { return "需要只选中一项" }
+            return displayPath(parentDirectory(of: path))
+        case .all:
+            if preview.paths.count == 1, let path = preview.paths.first {
+                return displayPath(path)
+            }
+            if preview.paths.count > 1 {
+                return "复制 \(preview.paths.count) 条路径"
+            }
+            return nil
+        case nil:
+            return nil
+        }
+    }
+
+    private func targetNote(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
+            .foregroundStyle(.white.opacity(FluidTheme.Chrome.FACE_CARD_CAPTION_OPACITY))
+            .lineLimit(2)
+    }
+
+    private func fileIcon(_ path: String, side: CGFloat) -> some View {
+        Image(nsImage: NSWorkspace.shared.icon(forFile: path))
+            .resizable()
+            .frame(width: side, height: side)
+    }
+}
+
+private func fileName(_ path: String) -> String {
+    let name = URL(fileURLWithPath: path).lastPathComponent
+    return name.isEmpty ? displayPath(path) : name
+}
+
+private func parentDirectory(of path: String) -> String {
+    var isDirectory: ObjCBool = false
+    let exists = FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
+    if exists && !isDirectory.boolValue {
+        return URL(fileURLWithPath: path).deletingLastPathComponent().path
+    }
+    return path
+}
+
+private func displayPath(_ path: String) -> String {
+    let home = NSHomeDirectory()
+    if path == home { return "~" }
+    let prefix = home + "/"
+    if path.hasPrefix(prefix) {
+        return "~/" + path.dropFirst(prefix.count)
+    }
+    return path
 }
 
 /// 命令行上的快捷键键帽。度量与设置窗口同一套。

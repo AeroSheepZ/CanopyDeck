@@ -221,6 +221,12 @@ public enum FluidTheme {
         public static let FACE_CARD_CORNER_RADIUS: CGFloat = 8.0
         /// 默认插件面孔展开态卡片内边距
         public static let FACE_CARD_PADDING: CGFloat = 8.0
+        /// 访达目标主图标边长
+        public static let FINDER_TARGET_ICON_SIZE: CGFloat = 28.0
+        /// 访达多项列表里每一行的图标边长
+        public static let FINDER_TARGET_ROW_ICON_SIZE: CGFloat = 16.0
+        /// 访达目标列表一次画出的行数，其余收成剩余条数
+        public static let FINDER_TARGET_MAX_VISIBLE: Int = 4
         /// 紧凑态耳翼槽位最大允许容纳的指示器数量（放不下即截断）
         public static let INDICATOR_MAX_VISIBLE_COUNT: Int = 2
         /// 紧凑态指示器默认正方图标尺寸
@@ -279,6 +285,8 @@ public enum FluidTheme {
         public static let TOAST_DISPLAY_DURATION: TimeInterval = 2.0
         /// 启动器常驻摘要所需上下文的刷新间隔。只在启动器或对应插件页可见时跑。
         public static let LAUNCHER_CONTEXT_INTERVAL: TimeInterval = 2.0
+        /// 访达目标页可见时，两次读取之间的间隔。上一次读完才开始计时，页面消失即停。
+        public static let FINDER_TARGET_REFRESH_INTERVAL: TimeInterval = 2.0
     }
     
     /// 岛内面板通用视觉度量

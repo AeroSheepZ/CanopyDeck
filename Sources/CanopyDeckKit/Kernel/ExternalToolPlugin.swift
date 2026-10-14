@@ -76,7 +76,8 @@ public final class ExternalToolPlugin: CanopyPlugin {
                     systemImage: spec.systemImage,
                     shortcut: spec.shortcut,
                     needsFinderTargets: spec.needsFinderTargets,
-                    showsPage: spec.showsPage
+                    showsPage: spec.showsPage,
+                    finderPathUse: spec.finderPathUse
                 ) { [weak self] context in
                     guard let self, let kernel = self.kernel else { return "工具无响应" }
                     let response = await self.session?.perform(commandID: spec.id, paths: context.paths)

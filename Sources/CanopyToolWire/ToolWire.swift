@@ -38,6 +38,16 @@ public struct ToolManifest: Codable, Sendable, Equatable {
     }
 }
 
+/// 一条命令怎样使用访达路径。缺省表示这条命令不靠路径预览。
+public enum FinderPathUse: String, Codable, Sendable, Equatable {
+    /// 恰好一项，打开这一项本身。
+    case item
+    /// 恰好一项。文件打开所在目录，目录打开自身。
+    case parent
+    /// 一项或多项都使用。
+    case all
+}
+
 public struct ToolCommandSpec: Codable, Sendable, Equatable {
     public var id: String
     public var title: String
@@ -46,6 +56,8 @@ public struct ToolCommandSpec: Codable, Sendable, Equatable {
     public var needsFinderTargets: Bool
     /// 为真时快捷键只展开这个插件的页面。为假时立刻执行。旧帧缺这个字段时按直接执行。
     public var showsPage: Bool
+    /// 页面上怎样描述这条命令将要使用的访达路径。
+    public var finderPathUse: FinderPathUse?
 
     public init(
         id: String,
@@ -53,7 +65,8 @@ public struct ToolCommandSpec: Codable, Sendable, Equatable {
         systemImage: String,
         shortcut: String? = nil,
         needsFinderTargets: Bool = false,
-        showsPage: Bool = false
+        showsPage: Bool = false,
+        finderPathUse: FinderPathUse? = nil
     ) {
         self.id = id
         self.title = title
@@ -61,6 +74,7 @@ public struct ToolCommandSpec: Codable, Sendable, Equatable {
         self.shortcut = shortcut
         self.needsFinderTargets = needsFinderTargets
         self.showsPage = showsPage
+        self.finderPathUse = finderPathUse
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -70,6 +84,7 @@ public struct ToolCommandSpec: Codable, Sendable, Equatable {
         case shortcut
         case needsFinderTargets
         case showsPage
+        case finderPathUse
     }
 
     public init(from decoder: Decoder) throws {
@@ -80,6 +95,7 @@ public struct ToolCommandSpec: Codable, Sendable, Equatable {
         shortcut = try container.decodeIfPresent(String.self, forKey: .shortcut)
         needsFinderTargets = try container.decodeIfPresent(Bool.self, forKey: .needsFinderTargets) ?? false
         showsPage = try container.decodeIfPresent(Bool.self, forKey: .showsPage) ?? false
+        finderPathUse = try container.decodeIfPresent(FinderPathUse.self, forKey: .finderPathUse)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -90,6 +106,7 @@ public struct ToolCommandSpec: Codable, Sendable, Equatable {
         try container.encodeIfPresent(shortcut, forKey: .shortcut)
         try container.encode(needsFinderTargets, forKey: .needsFinderTargets)
         try container.encode(showsPage, forKey: .showsPage)
+        try container.encodeIfPresent(finderPathUse, forKey: .finderPathUse)
     }
 }
 

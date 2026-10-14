@@ -37,12 +37,13 @@ enum CanopyMCPMain {
 
     static func toolList() -> [[String: Any]] {
         [
-            tool("list_commands", "列出对本地助手开放的命令", [:]),
+            tool("list_commands", "列出设置里对 MCP 开放的命令", [:]),
             tool("call_command", "执行一条命令", [
                 "commandID": ["type": "string"],
                 "paths": ["type": "array", "items": ["type": "string"]]
             ], required: ["commandID"]),
             tool("read_logs", "读取插件日志", [:]),
+            tool("read_status", "读取已登记的指标", [:]),
             tool("reload_plugins", "重载插件文件夹", [:]),
             tool("plugin_template", "返回一份脚本插件模板", [:]),
             tool("write_plugin", "把脚本写进插件文件夹并重载", [
@@ -76,6 +77,8 @@ enum CanopyMCPMain {
             return ask(payload)
         case "read_logs":
             return ask(["op": "logs"])
+        case "read_status":
+            return ask(["op": "status"])
         case "reload_plugins":
             return ask(["op": "reload"])
         case "plugin_template":
