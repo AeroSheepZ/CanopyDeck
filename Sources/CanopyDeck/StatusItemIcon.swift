@@ -17,6 +17,12 @@ private let STATUS_ICON_CROP_MARGIN: CGFloat = 0.05
 /// 腹斑底边密封带高度：仅在腹斑（镂空）底边之下补实极小一段，封住镂空开口即止，
 /// 其下腿间留空——两腿完全分开、腹斑保持为封闭内孔
 private let STATUS_ICON_BELLY_SEAL_RATIO: CGFloat = 0.03
+/// 指标符号的点尺寸。18pt 的符号画出来是 22pt，比品牌徽标和旁边的菜单栏图标都大
+private let STATUS_METRIC_ICON_POINT_SIZE: CGFloat = 11.0
+/// 状态项上的指标字号。两行叠放后仍低于菜单栏厚度
+private let STATUS_METRIC_TEXT_POINT_SIZE: CGFloat = 8.0
+/// 符号和指标之间的间距
+private let STATUS_METRIC_ICON_GAP: CGFloat = 2.0
 
 /// 托盘状态项图标（单色模板版，自适应深浅色外观）
 ///
@@ -30,6 +36,57 @@ enum StatusItemIcon {
     /// 最终状态项图标：优先单色模板版；Logo 缺失等异常场景回落到岛内同源的全彩渲染
     static var statusImage: NSImage? {
         templateIcon() ?? coloredFallback()
+    }
+
+    /// 正在显示指标时，把该指标的符号和文字画成一张模板图。换行的指标上下排列。
+    /// 符号缺失时仍画出文字；什么都没有时回到品牌徽标。
+    static func metricImage(systemName: String?, text: String) -> NSImage? {
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        guard !lines.isEmpty, lines.contains(where: { !$0.isEmpty }) else { return statusImage }
+        let font = NSFont.monospacedSystemFont(ofSize: STATUS_METRIC_TEXT_POINT_SIZE, weight: .medium)
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor.black
+        ]
+        let configuration = NSImage.SymbolConfiguration(pointSize: STATUS_METRIC_ICON_POINT_SIZE, weight: .medium)
+        let symbol = systemName.flatMap {
+            NSImage(systemSymbolName: $0, accessibilityDescription: nil)?.withSymbolConfiguration(configuration)
+        }
+        let textWidth = lines
+            .map { ceil(($0 as NSString).size(withAttributes: attributes).width) }
+            .max() ?? 0
+        let iconWidth = symbol?.size.width ?? 0
+        let gap = iconWidth > 0 && textWidth > 0 ? STATUS_METRIC_ICON_GAP : 0
+        let lineStep = font.ascender - font.descender
+        let textBlock = lineStep * CGFloat(lines.count)
+        let size = NSSize(
+            width: max(1, ceil(iconWidth + gap + textWidth)),
+            height: max(iconWidth, ceil(textBlock))
+        )
+        let image = NSImage(size: size, flipped: false) { bounds in
+            if let symbol, iconWidth > 0 {
+                let iconRect = NSRect(
+                    x: 0,
+                    y: (bounds.height - symbol.size.height) / 2,
+                    width: symbol.size.width,
+                    height: symbol.size.height
+                )
+                symbol.draw(in: iconRect)
+                NSColor.black.setFill()
+                iconRect.fill(using: .sourceAtop)
+            }
+            let firstBaseline = (bounds.height + textBlock) / 2 - font.ascender
+            for (index, line) in lines.enumerated() {
+                let baseline = firstBaseline - CGFloat(index) * lineStep
+                (line as NSString).draw(
+                    at: NSPoint(x: iconWidth + gap, y: baseline),
+                    withAttributes: attributes
+                )
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
     }
     
     private static var didBuildTemplate = false

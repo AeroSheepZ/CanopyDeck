@@ -119,7 +119,8 @@ public final class ExternalToolPlugin: CanopyPlugin {
                     level: line.level,
                     readings: line.readings.map { ($0.label, $0.value) },
                     samples: line.samples,
-                    indicator: line.indicator
+                    indicator: line.indicator,
+                    figures: line.figures
                 )
             ])
         case .panelItems(let panelID, let items):

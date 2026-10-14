@@ -17,9 +17,9 @@ public enum FluidTheme {
         /// 外接平直屏吸顶展开卡片顶部安全边距
         public static let FLAT_CONTENT_TOP_PADDING: CGFloat = 10.0
         /// 紧凑态在物理刘海两翼延伸的单侧耳翼跨度
-        /// 取值依据：最宽单侧紧凑内容（图标 + 三位百分比）+ 喇叭弧退让 + 两侧统一留白 + 少量余量。
-        /// 槽内放得下这段内容才不会出现省略号。更长的文本仍靠容器级等比缩放降级。
-        public static let EAR_WING_SPAN: CGFloat = 56.0
+        /// 取值依据：最宽单侧紧凑内容是上下叠放的网络速率，加上符号、喇叭弧退让、两侧留白和少量余量。
+        /// 短指标贴在外侧。跨度按这两行留够，网络才不会被省略。
+        public static let EAR_WING_SPAN: CGFloat = 64.0
         /// 耳翼内容与「岛体可见外边缘」及「物理刘海边缘」的统一留白
         /// 取值依据：内容两侧留白必须等宽（到边 == 到刘海）且跨紧凑/展开两态恒定，视觉才统一。
         /// 度量基准是**可见体边缘**而非标称胶囊框——底座轮廓的主竖边位于
@@ -153,6 +153,16 @@ public enum FluidTheme {
         public static let WING_STATUS_VERTICAL_PADDING: CGFloat = 2.5
         /// 默认插件面孔状态胶囊底色白色不透明度
         public static let WING_STATUS_BACKGROUND_OPACITY: Double = 0.08
+        /// 紧凑态耳翼上的指标符号字号。小于切换按钮，也小于菜单栏品牌徽标的画幅
+        public static let COMPACT_STATUS_ICON_FONT_SIZE: CGFloat = 11.0
+        /// 紧凑态耳翼指标文字字号。与状态项上的指标同大，两行才能放进耳翼高度
+        public static let COMPACT_STATUS_TEXT_FONT_SIZE: CGFloat = 8.0
+        /// 紧凑态耳翼符号和指标之间的间距
+        public static let COMPACT_STATUS_ICON_SPACING: CGFloat = 2.0
+        /// 紧凑态上下两行指标之间不再另加行距，行盒本身已经占满字号
+        public static let COMPACT_STATUS_LINE_SPACING: CGFloat = 0.0
+        /// 紧凑态单行指标的行高。压到字号附近，避免上下行被默认行盒撑开
+        public static let COMPACT_STATUS_LINE_HEIGHT: CGFloat = 9.0
         /// 面板切换按钮图标字号
         public static let SWITCH_ICON_FONT_SIZE: CGFloat = 11.0
         /// 面板切换按钮图标内边距
@@ -355,6 +365,24 @@ public enum FluidTheme {
         public static let READOUT_VALUE_FONT_SIZE: CGFloat = 16.0
         /// 波形统计图高度
         public static let WAVE_CHART_HEIGHT: CGFloat = 36.0
+        /// 监控项名称列宽
+        public static let FIGURE_LABEL_WIDTH: CGFloat = 28
+        /// 横条高度
+        public static let METER_BAR_HEIGHT: CGFloat = 6
+        /// 各核细条高度
+        public static let CORE_BAR_HEIGHT: CGFloat = 18
+        /// 各核细条在占用极低时仍保留的可见高度
+        public static let CORE_BAR_MIN_HEIGHT: CGFloat = 1
+        /// 各核细条间距
+        public static let CORE_BAR_SPACING: CGFloat = 2
+        /// 监控项里的矮波形高度
+        public static let COMPACT_WAVE_HEIGHT: CGFloat = 16
+        /// 横条轨道白色不透明度
+        public static let METER_TRACK_OPACITY: Double = 0.12
+        /// 进程名列宽
+        public static let FIGURE_NAME_WIDTH: CGFloat = 96
+        /// 进程百分比列宽
+        public static let FIGURE_PERCENT_WIDTH: CGFloat = 36
         /// 波形描边线宽
         public static let WAVE_STROKE_WIDTH: CGFloat = 1.5
         /// 波形填充在波峰处的不透明度

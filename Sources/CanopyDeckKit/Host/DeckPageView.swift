@@ -50,14 +50,17 @@ public enum ShellChromeCatalog {
 /// 展开后的实况页。岛的主槽和菜单栏甲板画这一块，底栏是设置和退出。
 public struct DeckPageView: View {
     var kernel: Kernel
+    /// 菜单栏甲板没有耳翼，插件名放在切换芯片上。岛的主槽为假，名字留在耳翼。
+    var showsOwnerName: Bool
 
-    public init(kernel: Kernel = .shared) {
+    public init(kernel: Kernel = .shared, showsOwnerName: Bool = false) {
         self.kernel = kernel
+        self.showsOwnerName = showsOwnerName
     }
 
     public var body: some View {
         VStack(spacing: 0) {
-            DeckContentView(kernel: kernel)
+            DeckContentView(kernel: kernel, showsOwnerName: showsOwnerName)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
                 .overlay(Color.white.opacity(FluidTheme.Chrome.FACE_CARD_BACKGROUND_OPACITY))

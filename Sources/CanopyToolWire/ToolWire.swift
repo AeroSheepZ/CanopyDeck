@@ -192,6 +192,44 @@ public enum StatusLevel: String, Codable, Sendable, Equatable {
     }
 }
 
+/// 一条横条或叠条里的一段。`fraction` 是这一段占整条的比例。
+public struct StatusMeter: Codable, Sendable, Equatable {
+    public var label: String
+    public var fraction: Double
+
+    public init(label: String, fraction: Double) {
+        self.label = label
+        self.fraction = fraction
+    }
+}
+
+/// 排行里的一行。`fraction` 以满宽为百分之百，不跟同组里的最大值比。
+public struct StatusRank: Codable, Sendable, Equatable {
+    public var name: String
+    public var fraction: Double
+    public var value: String
+
+    public init(name: String, fraction: Double, value: String) {
+        self.name = name
+        self.fraction = fraction
+        self.value = value
+    }
+}
+
+/// 外壳能画的一块图。工具只给数，不指定窗口。
+public enum StatusFigure: Codable, Sendable, Equatable {
+    /// 一排细条，加上行尾说明和一条已归一化的矮曲线。
+    case cores(label: String, fractions: [Double], detail: String, history: [Double], accent: Bool)
+    /// 多段叠成一条。
+    case stacked(label: String, segments: [StatusMeter], detail: String, accent: Bool)
+    /// 一条表示满了多少。
+    case meter(label: String, fraction: Double, detail: String, accent: Bool)
+    /// 没有天然上限的速度，直接写字，曲线按窗口内最大值归一化。
+    case rates(label: String, detail: String, history: [Double])
+    /// 每行一条，满宽是百分之百。
+    case ranks(label: String, rows: [StatusRank])
+}
+
 public struct ToolStatusLine: Codable, Sendable, Equatable {
     public var id: String
     /// 展开后和菜单列表里的标题。不把指标写进这里。
@@ -202,6 +240,8 @@ public struct ToolStatusLine: Codable, Sendable, Equatable {
     public var level: StatusLevel
     public var readings: [ToolReading]
     public var samples: [Double]
+    /// 有图时外壳画图，不再把标题和短指标各占一行。
+    public var figures: [StatusFigure]
 
     public init(
         id: String,
@@ -210,7 +250,8 @@ public struct ToolStatusLine: Codable, Sendable, Equatable {
         level: StatusLevel = .quiet,
         readings: [ToolReading] = [],
         samples: [Double] = [],
-        indicator: String = ""
+        indicator: String = "",
+        figures: [StatusFigure] = []
     ) {
         self.id = id
         self.text = text
@@ -219,6 +260,7 @@ public struct ToolStatusLine: Codable, Sendable, Equatable {
         self.level = level
         self.readings = readings
         self.samples = samples
+        self.figures = figures
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -229,6 +271,7 @@ public struct ToolStatusLine: Codable, Sendable, Equatable {
         case level
         case readings
         case samples
+        case figures
     }
 
     /// 旧帧只有 `isWarning`。真当作告警，假当作静默。有 `level` 时以它为准。
@@ -245,6 +288,7 @@ public struct ToolStatusLine: Codable, Sendable, Equatable {
         systemImage = try container.decode(String.self, forKey: .systemImage)
         readings = try container.decodeIfPresent([ToolReading].self, forKey: .readings) ?? []
         samples = try container.decodeIfPresent([Double].self, forKey: .samples) ?? []
+        figures = try container.decodeIfPresent([StatusFigure].self, forKey: .figures) ?? []
         let legacyWarning = try deprecated.decodeIfPresent(Bool.self, forKey: .isWarning)
         if let level = try container.decodeIfPresent(StatusLevel.self, forKey: .level) {
             self.level = level
@@ -262,6 +306,7 @@ public struct ToolStatusLine: Codable, Sendable, Equatable {
         try container.encode(level, forKey: .level)
         try container.encode(readings, forKey: .readings)
         try container.encode(samples, forKey: .samples)
+        try container.encode(figures, forKey: .figures)
     }
 }
 

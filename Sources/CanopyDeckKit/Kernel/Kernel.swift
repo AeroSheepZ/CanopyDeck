@@ -31,6 +31,7 @@ public struct StatusContribution: Identifiable, Equatable, Sendable {
     public var level: StatusLevel
     public var readings: [(label: String, value: String)]
     public var samples: [Double]
+    public var figures: [StatusFigure]
 
     public init(
         id: String,
@@ -40,7 +41,8 @@ public struct StatusContribution: Identifiable, Equatable, Sendable {
         level: StatusLevel = .quiet,
         readings: [(label: String, value: String)] = [],
         samples: [Double] = [],
-        indicator: String = ""
+        indicator: String = "",
+        figures: [StatusFigure] = []
     ) {
         self.id = id
         self.ownerID = ownerID
@@ -50,6 +52,7 @@ public struct StatusContribution: Identifiable, Equatable, Sendable {
         self.level = level
         self.readings = readings
         self.samples = samples
+        self.figures = figures
     }
 
     public static func == (lhs: StatusContribution, rhs: StatusContribution) -> Bool {
@@ -58,6 +61,7 @@ public struct StatusContribution: Identifiable, Equatable, Sendable {
             && lhs.indicator == rhs.indicator
             && lhs.level == rhs.level
             && lhs.samples == rhs.samples
+            && lhs.figures == rhs.figures
             && lhs.readings.map(\.label) == rhs.readings.map(\.label)
             && lhs.readings.map(\.value) == rhs.readings.map(\.value)
     }

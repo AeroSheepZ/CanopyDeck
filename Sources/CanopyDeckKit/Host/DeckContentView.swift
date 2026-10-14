@@ -5,11 +5,14 @@ import SwiftUI
 /// 实况甲板。刘海展开主槽和菜单栏窗口画的是同一块内容。
 public struct DeckContentView: View {
     var kernel: Kernel
+    /// 为真时，唯一插件的名字写在卡片上；有多个插件时写在切换芯片上。
+    var showsOwnerName: Bool
     @State private var selectedPanelID: String?
     @State private var finderTargetLine = ""
 
-    public init(kernel: Kernel = .shared) {
+    public init(kernel: Kernel = .shared, showsOwnerName: Bool = false) {
         self.kernel = kernel
+        self.showsOwnerName = showsOwnerName
     }
 
     private var ownerID: String? {
@@ -67,7 +70,7 @@ public struct DeckContentView: View {
                 HStack(spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
                     ForEach(statuses) { status in
                         ownerChip(
-                            title: status.indicator.isEmpty ? ownerName(status.ownerID) : status.indicator,
+                            title: chipTitle(for: status),
                             systemImage: status.systemImage,
                             warning: status.level.usesAccent,
                             selected: status.ownerID == ownerID && selectedStatus?.id == status.id
@@ -131,23 +134,43 @@ public struct DeckContentView: View {
         .buttonStyle(.plain)
     }
 
+    /// 同一插件只有一条状态时，甲板芯片用插件名。多条状态共用一个名字时，芯片仍用短指标，才能分开。
+    private func chipTitle(for status: StatusContribution) -> String {
+        let name = ownerName(status.ownerID)
+        let siblings = kernel.statuses.filter { $0.ownerID == status.ownerID }
+        if siblings.count > 1, !status.indicator.isEmpty {
+            return singleLine(status.indicator)
+        }
+        if showsOwnerName {
+            return name
+        }
+        return status.indicator.isEmpty ? name : singleLine(status.indicator)
+    }
+
     private func statusCard(_ status: StatusContribution) -> some View {
         let owner = ownerName(status.ownerID)
+        let switcherVisible = kernel.statuses.count + commandOnlyOwners.count > 1
+        let showName = showsOwnerName && !switcherVisible
         return VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_ITEM_SPACING) {
-            Text(owner)
-                .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
-                .foregroundStyle(.white.opacity(FluidTheme.Chrome.FACE_CARD_CAPTION_OPACITY))
-            if !status.text.isEmpty && status.text != status.indicator {
-                Text(status.text)
-                    .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE, weight: .medium))
+            if showName {
+                Text(owner)
+                    .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
                     .foregroundStyle(.white.opacity(FluidTheme.Chrome.FACE_CARD_CAPTION_OPACITY))
                     .lineLimit(1)
             }
-            if !status.indicator.isEmpty {
-                Text(status.indicator)
-                    .font(.system(size: FluidTheme.Chrome.FACE_CARD_TITLE_FONT_SIZE, weight: .semibold))
-                    .foregroundStyle(status.level.usesAccent ? FluidTheme.ColorPalette.ACCENT : .white.opacity(FluidTheme.Chrome.FACE_CARD_TITLE_OPACITY))
-                    .lineLimit(1)
+            if status.figures.isEmpty {
+                if !status.text.isEmpty, status.text != status.indicator, status.text != owner {
+                    Text(status.text)
+                        .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE, weight: .medium))
+                        .foregroundStyle(.white.opacity(FluidTheme.Chrome.FACE_CARD_CAPTION_OPACITY))
+                        .lineLimit(1)
+                }
+                if !status.indicator.isEmpty {
+                    Text(singleLine(status.indicator))
+                        .font(.system(size: FluidTheme.Panel.READOUT_VALUE_FONT_SIZE, weight: .semibold, design: .rounded))
+                        .foregroundStyle(status.level.usesAccent ? FluidTheme.ColorPalette.ACCENT : .white.opacity(FluidTheme.Chrome.FACE_CARD_TITLE_OPACITY))
+                        .lineLimit(1)
+                }
             }
             StatusDetailView(status: status)
         }
@@ -328,41 +351,220 @@ private struct CommandKeycaps: View {
 struct StatusLineView: View {
     let status: StatusContribution
 
+    private var lines: [String] {
+        status.indicator.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    }
+
     var body: some View {
-        HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+        HStack(alignment: .center, spacing: FluidTheme.Chrome.COMPACT_STATUS_ICON_SPACING) {
             Image(systemName: status.systemImage)
-                .font(.system(size: FluidTheme.Chrome.SWITCH_ICON_FONT_SIZE, weight: .semibold))
+                .font(.system(size: FluidTheme.Chrome.COMPACT_STATUS_ICON_FONT_SIZE, weight: .medium))
                 .foregroundStyle(status.level.usesAccent ? FluidTheme.ColorPalette.ACCENT : .white)
-            if !status.indicator.isEmpty {
-                Text(status.indicator)
-                    .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE, weight: .medium))
-                    .foregroundStyle(.white)
+            if lines.count > 1 {
+                VStack(alignment: .leading, spacing: FluidTheme.Chrome.COMPACT_STATUS_LINE_SPACING) {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                        compactLine(line)
+                    }
+                }
+            } else if let line = lines.first, !line.isEmpty {
+                compactLine(line)
             }
         }
-        .lineLimit(1)
         .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
     }
+
+    private func compactLine(_ line: String) -> some View {
+        Text(line)
+            .font(.system(size: FluidTheme.Chrome.COMPACT_STATUS_TEXT_FONT_SIZE, weight: .medium, design: .monospaced))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .frame(height: FluidTheme.Chrome.COMPACT_STATUS_LINE_HEIGHT)
+    }
+}
+
+/// 甲板芯片和卡片只放一行。紧凑位置用换行叠放的指标，这里折回同一行。
+private func singleLine(_ text: String) -> String {
+    text.replacingOccurrences(of: "\n", with: " ")
 }
 
 private struct StatusDetailView: View {
     let status: StatusContribution
 
     var body: some View {
-        VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-            if !status.samples.isEmpty {
-                StatusSparkline(samples: status.samples, warning: status.level.usesAccent)
-                    .frame(height: FluidTheme.Dimension.LAUNCHER_CARD_MAX_HEIGHT)
-            }
-            ForEach(Array(status.readings.enumerated()), id: \.offset) { _, reading in
-                HStack {
-                    Text(reading.label)
-                        .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
-                    Spacer(minLength: 0)
-                    Text(reading.value)
-                        .foregroundStyle(.white)
+        if !status.figures.isEmpty {
+            StatusFigureList(figures: status.figures)
+        } else {
+            VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                if !status.samples.isEmpty {
+                    StatusSparkline(samples: status.samples, warning: status.level.usesAccent)
                 }
-                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                ForEach(Array(status.readings.enumerated()), id: \.offset) { _, reading in
+                    HStack {
+                        Text(reading.label)
+                            .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+                        Spacer(minLength: 0)
+                        Text(reading.value)
+                            .foregroundStyle(.white)
+                    }
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                }
             }
+        }
+    }
+}
+
+private struct StatusFigureList: View {
+    let figures: [StatusFigure]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
+            ForEach(Array(figures.enumerated()), id: \.offset) { _, figure in
+                StatusFigureRow(figure: figure)
+            }
+        }
+    }
+}
+
+private struct StatusFigureRow: View {
+    let figure: StatusFigure
+
+    var body: some View {
+        switch figure {
+        case .cores(let label, let fractions, let detail, let history, let accent):
+            VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                labeledRow(label: label, detail: detail) {
+                    coreBars(fractions, accent: accent)
+                }
+                if history.count > 1 {
+                    StatusSparkline(samples: history, warning: accent, height: FluidTheme.Panel.COMPACT_WAVE_HEIGHT)
+                        .padding(.leading, FluidTheme.Panel.FIGURE_LABEL_WIDTH + FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
+                }
+            }
+        case .stacked(let label, let segments, let detail, let accent):
+            labeledRow(label: label, detail: detail) {
+                stackedBar(segments, accent: accent)
+            }
+        case .meter(let label, let fraction, let detail, let accent):
+            labeledRow(label: label, detail: detail) {
+                meterBar(fraction: fraction, accent: accent)
+            }
+        case .rates(let label, let detail, let history):
+            VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                labeledRow(label: label, detail: detail) {
+                    Color.clear.frame(height: FluidTheme.Panel.METER_BAR_HEIGHT)
+                }
+                if history.count > 1 {
+                    StatusSparkline(samples: history, warning: false, height: FluidTheme.Panel.COMPACT_WAVE_HEIGHT)
+                        .padding(.leading, FluidTheme.Panel.FIGURE_LABEL_WIDTH + FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
+                }
+            }
+        case .ranks(let label, let rows):
+            VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                    HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                        Text(index == 0 ? label : "")
+                            .frame(width: FluidTheme.Panel.FIGURE_LABEL_WIDTH, alignment: .leading)
+                            .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+                        Text(row.name)
+                            .lineLimit(1)
+                            .frame(width: FluidTheme.Panel.FIGURE_NAME_WIDTH, alignment: .leading)
+                            .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+                        meterBar(fraction: row.fraction, accent: false)
+                        Text(row.value)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .frame(width: FluidTheme.Panel.FIGURE_PERCENT_WIDTH, alignment: .trailing)
+                            .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+                    }
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                }
+            }
+        }
+    }
+
+    private func labeledRow<Graphic: View>(
+        label: String,
+        detail: String,
+        @ViewBuilder graphic: () -> Graphic
+    ) -> some View {
+        HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+            Text(label)
+                .lineLimit(1)
+                .frame(width: FluidTheme.Panel.FIGURE_LABEL_WIDTH, alignment: .leading)
+                .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+            graphic()
+                .frame(maxWidth: .infinity)
+            Text(detail)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
+                .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+        }
+        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+    }
+
+    private func coreBars(_ fractions: [Double], accent: Bool) -> some View {
+        let color = accent ? FluidTheme.ColorPalette.ACCENT : Color.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY)
+        return HStack(alignment: .bottom, spacing: FluidTheme.Panel.CORE_BAR_SPACING) {
+            ForEach(Array(fractions.enumerated()), id: \.offset) { _, fraction in
+                let clamped = min(max(fraction, 0), 1)
+                RoundedRectangle(cornerRadius: FluidTheme.Panel.METER_BAR_HEIGHT / 2, style: .continuous)
+                    .fill(Color.white.opacity(FluidTheme.Panel.METER_TRACK_OPACITY))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: FluidTheme.Panel.CORE_BAR_HEIGHT)
+                    .overlay(alignment: .bottom) {
+                        RoundedRectangle(cornerRadius: FluidTheme.Panel.METER_BAR_HEIGHT / 2, style: .continuous)
+                            .fill(color)
+                            .frame(height: max(FluidTheme.Panel.CORE_BAR_MIN_HEIGHT, FluidTheme.Panel.CORE_BAR_HEIGHT * clamped))
+                    }
+            }
+        }
+        .frame(height: FluidTheme.Panel.CORE_BAR_HEIGHT)
+    }
+
+    private func meterBar(fraction: Double, accent: Bool) -> some View {
+        let clamped = min(max(fraction, 0), 1)
+        let color = accent ? FluidTheme.ColorPalette.ACCENT : Color.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY)
+        return Capsule()
+            .fill(Color.white.opacity(FluidTheme.Panel.METER_TRACK_OPACITY))
+            .overlay(alignment: .leading) {
+                GeometryReader { proxy in
+                    Capsule()
+                        .fill(color)
+                        .frame(width: proxy.size.width * clamped)
+                }
+            }
+            .frame(height: FluidTheme.Panel.METER_BAR_HEIGHT)
+    }
+
+    private func stackedBar(_ segments: [StatusMeter], accent: Bool) -> some View {
+        Capsule()
+            .fill(Color.white.opacity(FluidTheme.Panel.METER_TRACK_OPACITY))
+            .overlay(alignment: .leading) {
+                GeometryReader { proxy in
+                    HStack(spacing: 0) {
+                        ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
+                            Rectangle()
+                                .fill(segmentColor(index: index, accent: accent))
+                                .frame(width: max(0, proxy.size.width * min(max(segment.fraction, 0), 1)))
+                        }
+                    }
+                }
+            }
+            .frame(height: FluidTheme.Panel.METER_BAR_HEIGHT)
+            .clipShape(Capsule())
+    }
+
+    private func segmentColor(index: Int, accent: Bool) -> Color {
+        switch index {
+        case 0:
+            return accent ? FluidTheme.ColorPalette.ACCENT : Color.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY)
+        case 1:
+            return Color.white.opacity(FluidTheme.Panel.TEXT_DISABLED_OPACITY)
+        default:
+            return accent
+                ? Color.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY)
+                : FluidTheme.ColorPalette.ACCENT
         }
     }
 }
@@ -370,25 +572,65 @@ private struct StatusDetailView: View {
 private struct StatusSparkline: View {
     let samples: [Double]
     let warning: Bool
+    var height: CGFloat = FluidTheme.Panel.WAVE_CHART_HEIGHT
 
     var body: some View {
+        let color = warning ? FluidTheme.ColorPalette.ACCENT : Color.white
         GeometryReader { proxy in
-            Path { path in
-                guard samples.count > 1 else { return }
-                let width = proxy.size.width
-                let height = proxy.size.height
-                let step = width / CGFloat(samples.count - 1)
-                for (index, sample) in samples.enumerated() {
-                    let x = CGFloat(index) * step
-                    let y = height - CGFloat(min(max(sample, 0), 1)) * height
-                    if index == 0 {
-                        path.move(to: CGPoint(x: x, y: y))
-                    } else {
-                        path.addLine(to: CGPoint(x: x, y: y))
+            let points = points(in: proxy.size)
+            ZStack {
+                fill(points: points, height: proxy.size.height)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                color.opacity(FluidTheme.Panel.WAVE_FILL_PEAK_OPACITY),
+                                color.opacity(FluidTheme.Panel.WAVE_FILL_FLOOR_OPACITY)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                Path { path in
+                    guard let first = points.first else { return }
+                    path.move(to: first)
+                    for point in points.dropFirst() {
+                        path.addLine(to: point)
                     }
                 }
+                .stroke(
+                    color,
+                    style: StrokeStyle(
+                        lineWidth: FluidTheme.Panel.WAVE_STROKE_WIDTH,
+                        lineCap: .round,
+                        lineJoin: .round
+                    )
+                )
             }
-            .stroke(warning ? FluidTheme.ColorPalette.ACCENT : .white, lineWidth: 1.5)
         }
+        .frame(height: height)
+    }
+
+    private func points(in size: CGSize) -> [CGPoint] {
+        guard samples.count > 1 else { return [] }
+        let step = size.width / CGFloat(samples.count - 1)
+        return samples.enumerated().map { index, sample in
+            CGPoint(
+                x: CGFloat(index) * step,
+                y: size.height - CGFloat(min(max(sample, 0), 1)) * size.height
+            )
+        }
+    }
+
+    private func fill(points: [CGPoint], height: CGFloat) -> Path {
+        var path = Path()
+        guard let first = points.first, let last = points.last else { return path }
+        path.move(to: CGPoint(x: first.x, y: height))
+        path.addLine(to: first)
+        for point in points.dropFirst() {
+            path.addLine(to: point)
+        }
+        path.addLine(to: CGPoint(x: last.x, y: height))
+        path.closeSubpath()
+        return path
     }
 }

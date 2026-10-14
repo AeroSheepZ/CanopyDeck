@@ -12,6 +12,8 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
     let displayName = "指标和甲板"
 
     private var statusItem: NSStatusItem?
+    /// 状态项当前这张图的内容。指标数字没变就不重画。
+    private var statusIconKey = ""
     private var refreshTimer: Timer?
     private var settingsWindow: NSWindow?
     private var deckPanel: NSPanel?
@@ -69,12 +71,27 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
     }
 
     private func refreshIndicator() {
+        guard let button = statusItem?.button else { return }
+        button.title = ""
         guard Kernel.shared.isEnabled(id) else {
-            statusItem?.button?.title = ""
+            showMetric(systemImage: nil, indicator: "")
             return
         }
-        let indicator = Kernel.shared.leadingStatus()?.indicator ?? ""
-        statusItem?.button?.title = indicator.isEmpty ? "" : " \(indicator)"
+        let status = Kernel.shared.leadingStatus()
+        let indicator = status?.indicator ?? ""
+        showMetric(systemImage: indicator.isEmpty ? nil : status?.systemImage, indicator: indicator)
+    }
+
+    private func showMetric(systemImage: String?, indicator: String) {
+        let key = "\(systemImage ?? "")\n\(indicator)"
+        guard key != statusIconKey else { return }
+        statusIconKey = key
+        let image = indicator.isEmpty
+            ? StatusItemIcon.statusImage
+            : StatusItemIcon.metricImage(systemName: systemImage, text: indicator)
+        statusItem?.button?.image = image
+        let spoken = indicator.replacingOccurrences(of: "\n", with: " ")
+        statusItem?.button?.image?.accessibilityDescription = spoken.isEmpty ? "CanopyDeck" : spoken
     }
 
     @objc private func statusClicked(_ sender: Any?) {
@@ -325,7 +342,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
 /// 贴在状态项下面的甲板。页面和岛的展开主槽是同一块，窗口本身再补圆角和黑底。
 private struct DeckPanelView: View {
     var body: some View {
-        DeckPageView()
+        DeckPageView(showsOwnerName: true)
             .background(Color.black)
             .clipShape(RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous))
     }
