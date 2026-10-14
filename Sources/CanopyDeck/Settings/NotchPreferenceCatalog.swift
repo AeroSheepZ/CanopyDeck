@@ -1,7 +1,7 @@
 import CoreGraphics
 import CanopyDeckKit
 
-/// 刘海偏好的行表。只由设置窗口的系统分组表单渲染。岛上不放这一页。
+/// 刘海偏好的行表。只由设置窗口插件页里的刘海这一条画。岛上不放这些行。
 @MainActor
 enum NotchPreferenceCatalog {
     /// 只在物理刘海屏上生效的说明

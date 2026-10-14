@@ -217,7 +217,7 @@ public final class Kernel {
     public private(set) var panels: [PanelContribution] = []
     public private(set) var drops: [DropContribution] = []
     public private(set) var plugins: [any CanopyPlugin] = []
-    /// 有字段的插件才占一页。停用后保留，避免设置页跟着进程一起消失。
+    /// 有字段的插件把字段表留在这里。停用后保留，避免字段跟着进程一起消失。设置窗口画在该插件下面。
     public private(set) var preferencePages: [PluginPreferencePage] = []
     public var selectedStatusID: String?
     /// 当前要在甲板里展开的插件。没有状态的插件也靠它被选中。
