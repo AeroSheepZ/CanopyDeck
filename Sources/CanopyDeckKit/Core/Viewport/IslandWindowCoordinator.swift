@@ -95,6 +95,12 @@ public final class IslandWindowCoordinator {
         }
         keyboardDisplayID = nil
     }
+
+    /// 只交还这一块屏持有的键盘。另一块屏正在输入时不动。
+    func resignKeyboard(on displayID: CGDirectDisplayID) {
+        guard keyboardDisplayID == displayID else { return }
+        resignKeyboard()
+    }
     
     /// 启动视口管理
     public func start() {

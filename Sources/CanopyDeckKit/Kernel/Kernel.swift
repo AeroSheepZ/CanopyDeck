@@ -140,6 +140,10 @@ public struct PanelContribution: Identifiable {
     public var pinCommandID: String?
     /// 删除一条时要执行的命令。参数是这条的标识。
     public var deleteCommandID: String?
+    /// 画在搜索行右侧的命令。页面不再把它另画成一张命令卡。
+    public var toolbarCommandID: String?
+    /// 条目带打开标记时，行内要执行的命令。参数是这条的标识。
+    public var openCommandID: String?
 
     public init(
         id: String,
@@ -151,7 +155,9 @@ public struct PanelContribution: Identifiable {
         searchable: Bool = false,
         categories: [String] = [],
         pinCommandID: String? = nil,
-        deleteCommandID: String? = nil
+        deleteCommandID: String? = nil,
+        toolbarCommandID: String? = nil,
+        openCommandID: String? = nil
     ) {
         self.id = id
         self.ownerID = ownerID
@@ -163,6 +169,8 @@ public struct PanelContribution: Identifiable {
         self.categories = categories
         self.pinCommandID = pinCommandID
         self.deleteCommandID = deleteCommandID
+        self.toolbarCommandID = toolbarCommandID
+        self.openCommandID = openCommandID
     }
 }
 
@@ -210,6 +218,8 @@ public struct ResultItem: Identifiable, Equatable, Sendable {
     public var category: String
     /// 固定的条目由工具排在前面。外壳只按这个标记画。
     public var pinned: Bool
+    /// 为真且面板声明了打开命令时，行内放打开按钮。
+    public var opens: Bool
 
     public init(
         id: String,
@@ -217,7 +227,8 @@ public struct ResultItem: Identifiable, Equatable, Sendable {
         subtitle: String = "",
         imagePath: String? = nil,
         category: String = "",
-        pinned: Bool = false
+        pinned: Bool = false,
+        opens: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -225,6 +236,7 @@ public struct ResultItem: Identifiable, Equatable, Sendable {
         self.imagePath = imagePath
         self.category = category
         self.pinned = pinned
+        self.opens = opens
     }
 }
 

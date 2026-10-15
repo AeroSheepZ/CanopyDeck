@@ -109,15 +109,6 @@ enum IslandLayoutEngine {
         return localRect.offsetBy(dx: viewportFrame.minX, dy: viewportFrame.minY)
     }
 
-    /// 右耳翼一行内容最多能放多宽。跨度不超过轻提示上限，并且留在视口内。
-    static func maxPromptWingContentWidth(geometry: NotchGeometry) -> CGFloat {
-        let room = promptRoom(geometry: geometry)
-        let maxSpan = min(room.roomOnRight, FluidTheme.Dimension.TOAST_EXPANDED_WIDTH)
-        let chrome = FluidTheme.CornerRadius.topEarRadius(hasPhysicalNotch: geometry.hasPhysicalNotch)
-            + FluidTheme.Dimension.WING_CONTENT_PADDING * 2
-        return max(0, maxSpan - chrome)
-    }
-
     /// 由内容宽度得到右耳翼跨度。`fillsCapsule` 为真时，宽度是主槽位内容宽；否则是右耳翼一行的内容宽。
     static func promptTrailingSpan(
         geometry: NotchGeometry,

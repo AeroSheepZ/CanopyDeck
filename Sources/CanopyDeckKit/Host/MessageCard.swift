@@ -20,7 +20,7 @@ public final class MessageCenter {
     public static let shared = MessageCenter()
 
     private(set) var prompts: [ShellMessage] = []
-    /// 甲板正开着。开着时提示只画在页面上，紧凑胶囊和屏幕底部那一行都让开。
+    /// 甲板正开着。开着时紧凑胶囊和屏幕底部那一行都让开，页面上也不再加提示。
     public var deckVisible = false {
         didSet {
             if oldValue != deckVisible {
@@ -85,7 +85,7 @@ public final class MessageCenter {
     }
 }
 
-/// 谁来画提示卡片。刘海开着且有物理刘海屏时由刘海画，否则由菜单栏画。两个外壳都关着时不画。
+/// 谁来画这一行提示。刘海开着且有物理刘海屏时由刘海画，否则由菜单栏画。两个外壳都关着时不画。
 @MainActor
 public enum ShellMessageRoute {
     public static func notchPresents(kernel: Kernel) -> Bool {
@@ -152,90 +152,7 @@ public enum ShellMessageRoute {
     }
 }
 
-/// 当前要画的提示。只含还没到点的条目，没有从登记表摊开的常驻预览。
-@MainActor
-public enum ShellMessageList {
-    static func current(kernel _: Kernel) -> [ShellMessage] {
-        Array(MessageCenter.shared.prompts.prefix(FluidTheme.Dimension.MESSAGE_MAX_COUNT))
-    }
-
-}
-
-/// 已经打开的页面上方的提示。短内容收拢，超过高度上限后在这一块里面滚动。
-public struct MessageCardStack: View {
-    var kernel: Kernel
-
-    public init(kernel: Kernel = .shared) {
-        self.kernel = kernel
-    }
-
-    public var body: some View {
-        let messages = ShellMessageList.current(kernel: kernel)
-        if messages.isEmpty {
-            EmptyView()
-        } else {
-            ViewThatFits(in: .vertical) {
-                stack(messages)
-                ScrollView(.vertical) {
-                    stack(messages)
-                }
-                .frame(height: FluidTheme.Dimension.MESSAGE_MAX_HEIGHT)
-            }
-            .frame(maxWidth: .infinity, maxHeight: FluidTheme.Dimension.MESSAGE_MAX_HEIGHT, alignment: .top)
-            .background(Color.white.opacity(FluidTheme.Chrome.FACE_CARD_BACKGROUND_OPACITY))
-            .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Chrome.FACE_CARD_CORNER_RADIUS, style: .continuous))
-        }
-    }
-
-    private func stack(_ messages: [ShellMessage]) -> some View {
-        VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
-            ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
-                if index > 0 {
-                    Divider().overlay(Color.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
-                }
-                MessageCard(message: message)
-            }
-        }
-        .padding(FluidTheme.Panel.CARD_PADDING)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private struct MessageCard: View {
-    let message: ShellMessage
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-            HStack(spacing: FluidTheme.Chrome.PLUGIN_ICON_NAME_SPACING) {
-                Image(systemName: message.systemImage)
-                    .foregroundStyle(message.isFailure ? FluidTheme.ColorPalette.ACCENT : .white)
-                Text(message.title)
-                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
-                    .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
-                    .lineLimit(1)
-            }
-            if !message.body.isEmpty {
-                Text(message.body)
-                    .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
-                    .foregroundStyle(message.isFailure ? FluidTheme.ColorPalette.ACCENT : .white)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let path = message.imagePath, let image = NSImage(contentsOfFile: path) {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: FluidTheme.Dimension.MESSAGE_MAX_HEIGHT, alignment: .leading)
-                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
-            }
-            ForEach(message.items) { item in
-                ResultItemRow(item: item)
-            }
-        }
-    }
-}
-
-/// 紧凑刘海要不要把胶囊撑开。放得下右耳翼就只画耳翼，放不下就只画主槽位。展开页和甲板开着时不撑。
+/// 紧凑刘海把提示收成右耳翼一行。展开页和甲板开着时不撑胶囊，页面上也不另加卡片。
 @MainActor
 enum MessageSneak {
     struct Input {
@@ -257,40 +174,20 @@ enum MessageSneak {
               let message = MessageCenter.shared.prompts.first else {
             return Input(shows: false, showsOnWing: false, trailingSpan: 0, extraHeight: 0, message: nil)
         }
-        let inline = message.imagePath == nil && message.items.isEmpty && !message.body.contains("\n")
-        let lineWidth = MessageMeasure.inlineWidth(message)
-        let maxWing = IslandLayoutEngine.maxPromptWingContentWidth(geometry: geometry)
-        if inline && lineWidth <= maxWing {
-            let span = IslandLayoutEngine.promptTrailingSpan(
-                geometry: geometry,
-                showsLeadingWingContent: showsLeadingWingContent,
-                showsTrailingWingContent: showsTrailingWingContent,
-                contentWidth: lineWidth,
-                fillsCapsule: false
-            )
-            return Input(shows: true, showsOnWing: true, trailingSpan: span, extraHeight: 0, message: message)
-        }
+        var line = message
+        line.body = message.body.replacingOccurrences(of: "\n", with: " ")
         let span = IslandLayoutEngine.promptTrailingSpan(
             geometry: geometry,
             showsLeadingWingContent: showsLeadingWingContent,
             showsTrailingWingContent: showsTrailingWingContent,
-            contentWidth: MessageMeasure.blockWidth(message),
-            fillsCapsule: true
+            contentWidth: MessageMeasure.inlineWidth(line),
+            fillsCapsule: false
         )
-        let leadingSpan = showsLeadingWingContent ? FluidTheme.Dimension.EAR_WING_SPAN : 0
-        let capsuleWidth = geometry.physicalNotchRect.width + leadingSpan + span
-        let innerWidth = max(1, capsuleWidth - FluidTheme.Dimension.EXPANDED_HORIZONTAL_PADDING * 2)
-        return Input(
-            shows: true,
-            showsOnWing: false,
-            trailingSpan: span,
-            extraHeight: MessageMeasure.mainSlotHeight(message, contentWidth: innerWidth),
-            message: message
-        )
+        return Input(shows: true, showsOnWing: true, trailingSpan: span, extraHeight: 0, message: message)
     }
 }
 
-/// 提示内容的宽度和高度。耳翼、主槽位和屏幕底部那一行共用这一处量法。
+/// 提示这一行的宽度。右耳翼和屏幕底部那一行共用这一处量法。
 enum MessageMeasure {
     static func inlineWidth(_ message: ShellMessage) -> CGFloat {
         let spacing = FluidTheme.Chrome.PLUGIN_ICON_NAME_SPACING
@@ -306,63 +203,6 @@ enum MessageMeasure {
         var line = message
         line.body = message.body.replacingOccurrences(of: "\n", with: " ")
         return inlineWidth(line)
-    }
-
-    static func blockWidth(_ message: ShellMessage) -> CGFloat {
-        let spacing = FluidTheme.Chrome.PLUGIN_ICON_NAME_SPACING
-        var width = symbolWidth(message.systemImage)
-        width += spacing + textWidth(message.title, size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold)
-        for line in message.body.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
-            width = max(width, textWidth(String(line), size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .regular))
-        }
-        if let path = message.imagePath, let image = NSImage(contentsOfFile: path) {
-            width = max(width, image.size.width)
-        }
-        for item in message.items {
-            var row = textWidth(item.title, size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .regular)
-            if !item.subtitle.isEmpty {
-                row = max(row, textWidth(item.subtitle, size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .regular))
-            }
-            if item.imagePath != nil {
-                row += FluidTheme.Panel.LIST_THUMB_SIZE + FluidTheme.Panel.CARD_ROW_SPACING
-            }
-            width = max(width, row)
-        }
-        return width.rounded(.up)
-    }
-
-    /// 主槽位需要的高度，含刘海下方的间距和底部留白。布局再把它和状态栏高度一起钳到上限。
-    static func mainSlotHeight(_ message: ShellMessage, contentWidth: CGFloat) -> CGFloat {
-        var height = FluidTheme.Dimension.NOTCH_CONTENT_SPACING + FluidTheme.Dimension.EXPANDED_BOTTOM_PADDING
-        height += FluidTheme.Panel.ROW_HINT_FONT_SIZE + FluidTheme.Panel.ROW_LABEL_SUB_SPACING
-        let lines = lineCount(message.body, width: contentWidth, size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .regular)
-        if lines > 0 {
-            height += CGFloat(lines) * (FluidTheme.Panel.ROW_LABEL_FONT_SIZE + FluidTheme.Panel.ROW_LABEL_SUB_SPACING)
-        }
-        if let path = message.imagePath, let image = NSImage(contentsOfFile: path), image.size.width > 0 {
-            let fitted = min(image.size.width, contentWidth)
-            height += image.size.height * (fitted / image.size.width)
-        }
-        for item in message.items {
-            let row = item.imagePath == nil
-                ? FluidTheme.Panel.ROW_LABEL_FONT_SIZE
-                    + (item.subtitle.isEmpty ? 0 : FluidTheme.Panel.ROW_HINT_FONT_SIZE + FluidTheme.Panel.ROW_LABEL_SUB_SPACING)
-                : FluidTheme.Panel.LIST_THUMB_SIZE
-            height += row + FluidTheme.Panel.ROW_LABEL_SUB_SPACING
-        }
-        let minimum = FluidTheme.Dimension.NOTCH_CONTENT_SPACING
-            + FluidTheme.Dimension.EXPANDED_BOTTOM_PADDING
-            + FluidTheme.Panel.ROW_HINT_FONT_SIZE
-        return min(max(height, minimum), FluidTheme.Dimension.MESSAGE_MAX_HEIGHT)
-    }
-
-    private static func lineCount(_ text: String, width: CGFloat, size: CGFloat, weight: NSFont.Weight) -> Int {
-        guard !text.isEmpty, width > 0 else { return 0 }
-        let font = NSFont.systemFont(ofSize: size, weight: weight)
-        return text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).reduce(0) { count, line in
-            let lineWidth = (String(line) as NSString).size(withAttributes: [.font: font]).width
-            return count + max(1, Int(ceil(lineWidth / width)))
-        }
     }
 
     private static func textWidth(_ text: String, size: CGFloat, weight: NSFont.Weight) -> CGFloat {
@@ -392,52 +232,15 @@ struct SneakPromptWing: View {
                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
+                .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
                 .layoutPriority(1)
             if !message.body.isEmpty {
-                Text(message.body)
+                Text(message.body.replacingOccurrences(of: "\n", with: " "))
                     .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
                     .foregroundStyle(message.isFailure ? FluidTheme.ColorPalette.ACCENT : .white)
                     .lineLimit(1)
+                    .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
             }
-        }
-    }
-}
-
-/// 紧凑胶囊向下长出来的那一块。正文、图和条目都在岛体里面滚。
-struct SneakPromptDetail: View {
-    let message: ShellMessage
-
-    var body: some View {
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-                HStack(spacing: FluidTheme.Chrome.PLUGIN_ICON_NAME_SPACING) {
-                    Image(systemName: message.systemImage)
-                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
-                        .foregroundStyle(message.isFailure ? FluidTheme.ColorPalette.ACCENT : .white)
-                    Text(message.title)
-                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                }
-                if !message.body.isEmpty {
-                    Text(message.body)
-                        .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
-                        .foregroundStyle(message.isFailure ? FluidTheme.ColorPalette.ACCENT : .white)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let path = message.imagePath, let image = NSImage(contentsOfFile: path) {
-                    Image(nsImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
-                }
-                ForEach(message.items) { item in
-                    ResultItemRow(item: item)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -456,9 +259,10 @@ public struct MessageHUDView: View {
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
                     .lineLimit(1)
                 if !message.body.isEmpty {
-                    Text(message.body)
+                    Text(message.body.replacingOccurrences(of: "\n", with: " "))
                         .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
                         .lineLimit(1)
+                        .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
                 }
             }
             .foregroundStyle(.white)

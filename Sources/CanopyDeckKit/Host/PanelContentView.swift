@@ -40,20 +40,43 @@ public struct PanelContentView: View {
 }
 
 /// 一块列表。搜索和分类只过滤已经交来的条目，不另向工具要一份。
+private struct ClaimViewportKeyboardKey: EnvironmentKey {
+    static let defaultValue: (@MainActor () -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    /// 点搜索框时让当前视口成为键窗。甲板自己已经是键窗，不设这个回调。
+    var claimViewportKeyboard: (@MainActor () -> Void)? {
+        get { self[ClaimViewportKeyboardKey.self] }
+        set { self[ClaimViewportKeyboardKey.self] = newValue }
+    }
+}
+
 private struct PanelItemList: View {
     var kernel: Kernel
     let panel: PanelContribution
     @State private var query = ""
     @State private var category: String?
+    @State private var searchFocusGeneration = 0
+    @Environment(\.claimViewportKeyboard) private var claimViewportKeyboard
 
     var body: some View {
         let _ = kernel.resultGeneration
         let items = kernel.items(for: panel.id)
         let categories = visibleCategories(in: items)
         let shown = filtered(items)
+        let showsSearch = panel.searchable && !items.isEmpty
+        let toolbar = toolbarCommand
         VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
-            if panel.searchable, !items.isEmpty {
-                searchField
+            if showsSearch || toolbar != nil && !items.isEmpty {
+                HStack(alignment: .center, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                    if showsSearch {
+                        searchField
+                    }
+                    if let toolbar, !items.isEmpty {
+                        toolbarButton(toolbar)
+                    }
+                }
             }
             if categories.count > 1 {
                 categoryChips(categories)
@@ -82,18 +105,47 @@ private struct PanelItemList: View {
     }
 
     private var searchField: some View {
-        TextField(
-            "搜索",
+        PanelSearchField(
             text: $query,
-            prompt: Text("搜索").foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+            claimKeyboard: claimViewportKeyboard,
+            focusGeneration: searchFocusGeneration
         )
-        .textFieldStyle(.plain)
-        .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
-        .foregroundStyle(.white)
-        .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
-        .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
+        .frame(maxWidth: .infinity, minHeight: FluidTheme.Panel.ROW_LABEL_FONT_SIZE + FluidTheme.Panel.INPUT_VERTICAL_PADDING * 2)
         .background(Color.white.opacity(FluidTheme.Panel.CARD_BACKGROUND_OPACITY))
         .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            claimViewportKeyboard?()
+            searchFocusGeneration += 1
+        }
+    }
+
+    private var toolbarCommand: CommandContribution? {
+        guard let id = panel.toolbarCommandID else { return nil }
+        return kernel.commands.first { $0.id == id }
+    }
+
+    private func toolbarButton(_ command: CommandContribution) -> some View {
+        Button {
+            let id = command.id
+            Task { await kernel.performCommand(id) }
+        } label: {
+            HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+                Image(systemName: command.systemImage)
+                Text(command.title)
+                    .lineLimit(1)
+            }
+            .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
+            .foregroundStyle(.white)
+            .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
+            .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
+            .background(Color.white.opacity(FluidTheme.Panel.CARD_BACKGROUND_OPACITY))
+            .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize(horizontal: true, vertical: false)
+        .help(command.title)
     }
 
     private func categoryChips(_ names: [String]) -> some View {
@@ -141,10 +193,19 @@ private struct PanelItemList: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("使用这条")
+                .help(commandTitle(panel.itemCommandID) ?? "使用这条")
             } else {
                 ResultItemRow(item: item)
                     .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let commandID = panel.openCommandID, item.opens {
+                rowAction(
+                    systemImage: commandTitleImage(commandID),
+                    help: commandTitle(commandID) ?? "打开",
+                    accent: false
+                ) {
+                    Task { await kernel.performCommand(commandID, paths: [item.id]) }
+                }
             }
             if let commandID = panel.pinCommandID {
                 rowAction(systemImage: item.pinned ? "pin.fill" : "pin", help: item.pinned ? "取消固定" : "固定", accent: item.pinned) {
@@ -165,6 +226,15 @@ private struct PanelItemList: View {
                     .fill(Color.white.opacity(FluidTheme.Panel.ACTION_BACKGROUND_OPACITY))
             }
         }
+    }
+
+    private func commandTitle(_ id: String?) -> String? {
+        guard let id else { return nil }
+        return kernel.commands.first { $0.id == id }?.title
+    }
+
+    private func commandTitleImage(_ id: String) -> String {
+        kernel.commands.first { $0.id == id }?.systemImage ?? "arrow.up.right"
     }
 
     private func rowAction(systemImage: String, help: String, accent: Bool, action: @escaping () -> Void) -> some View {
@@ -246,6 +316,115 @@ public struct ResultItemRow: View {
                 }
             }
         }
+    }
+}
+
+/// 搜索框。点下去先让视口持键，再进入编辑。留白也算在输入框上，避免只点到字。
+private struct PanelSearchField: NSViewRepresentable {
+    @Binding var text: String
+    var claimKeyboard: (@MainActor () -> Void)?
+    var focusGeneration: Int
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(text: $text)
+    }
+
+    func makeNSView(context: Context) -> SearchFieldContainer {
+        let container = SearchFieldContainer()
+        container.field.delegate = context.coordinator
+        container.field.claimKeyboard = claimKeyboard
+        return container
+    }
+
+    func updateNSView(_ container: SearchFieldContainer, context: Context) {
+        container.field.claimKeyboard = claimKeyboard
+        if container.field.stringValue != text {
+            container.field.stringValue = text
+        }
+        if context.coordinator.focusGeneration != focusGeneration {
+            context.coordinator.focusGeneration = focusGeneration
+            container.field.beginEditing()
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var text: Binding<String>
+        var focusGeneration = 0
+
+        init(text: Binding<String>) {
+            self.text = text
+        }
+
+        func controlTextDidChange(_ notification: Notification) {
+            guard let field = notification.object as? NSTextField else { return }
+            if text.wrappedValue != field.stringValue {
+                text.wrappedValue = field.stringValue
+            }
+        }
+    }
+}
+
+private final class SearchFieldContainer: NSView {
+    let field = SearchTextField()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        let font = NSFont.systemFont(ofSize: FluidTheme.Panel.ROW_LABEL_FONT_SIZE)
+        field.translatesAutoresizingMaskIntoConstraints = false
+        field.isBordered = false
+        field.isBezeled = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = font
+        field.textColor = .white
+        field.maximumNumberOfLines = 1
+        field.cell?.wraps = false
+        field.cell?.isScrollable = true
+        field.placeholderAttributedString = NSAttributedString(
+            string: "搜索",
+            attributes: [
+                .foregroundColor: NSColor.white.withAlphaComponent(FluidTheme.Panel.TEXT_TERTIARY_OPACITY),
+                .font: font
+            ]
+        )
+        addSubview(field)
+        let horizontal = FluidTheme.Panel.INPUT_HORIZONTAL_PADDING
+        let vertical = FluidTheme.Panel.INPUT_VERTICAL_PADDING
+        NSLayoutConstraint.activate([
+            field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: horizontal),
+            field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -horizontal),
+            field.topAnchor.constraint(equalTo: topAnchor, constant: vertical),
+            field.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -vertical)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("不支持从归档解码")
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        field.beginEditing()
+    }
+}
+
+private final class SearchTextField: NSTextField {
+    var claimKeyboard: (@MainActor () -> Void)?
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        beginEditing()
+        super.mouseDown(with: event)
+    }
+
+    func beginEditing() {
+        MainActor.assumeIsolated {
+            claimKeyboard?()
+        }
+        window?.makeFirstResponder(self)
     }
 }
 

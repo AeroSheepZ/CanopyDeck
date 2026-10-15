@@ -98,8 +98,12 @@ public final class ExternalToolPlugin: CanopyPlugin {
                     let response = await self.session?.perform(commandID: spec.id, paths: context.paths)
                     if let response {
                         kernel.storeItems(response.items.map(Self.item), for: spec.id)
+                        if response.paste, await FrontAppPaste.deliver() {
+                            return FrontAppPaste.pastedMessage
+                        }
+                        return response.message
                     }
-                    return response?.message ?? "工具无响应"
+                    return "工具无响应"
                 }
             })
             kernel.replaceDrops(owner: id, with: manifest.drops.map { spec in
@@ -119,7 +123,9 @@ public final class ExternalToolPlugin: CanopyPlugin {
                     searchable: spec.searchable,
                     categories: spec.categories,
                     pinCommandID: spec.pinCommandID,
-                    deleteCommandID: spec.deleteCommandID
+                    deleteCommandID: spec.deleteCommandID,
+                    toolbarCommandID: spec.toolbarCommandID,
+                    openCommandID: spec.openCommandID
                 )
             })
             kernel.replacePreferenceFields(
@@ -184,7 +190,8 @@ public final class ExternalToolPlugin: CanopyPlugin {
             subtitle: raw.subtitle,
             imagePath: raw.imagePath,
             category: raw.category,
-            pinned: raw.pinned
+            pinned: raw.pinned,
+            opens: raw.opens
         )
     }
 }
@@ -241,8 +248,8 @@ final class ToolSession: @unchecked Sendable {
                     onEvent(.panelItems(panelID: panelID, items: items))
                 case .log(let line):
                     onEvent(.log(line))
-                case .result(let requestID, let message, let items):
-                    self?.finish(requestID: requestID, result: ToolCallResult(message: message, items: items))
+                case .result(let requestID, let message, let items, let paste):
+                    self?.finish(requestID: requestID, result: ToolCallResult(message: message, items: items, paste: paste))
                 case .perform, .dropFiles, .preferences, .shutdown:
                     break
                 }
@@ -308,6 +315,7 @@ final class ToolSession: @unchecked Sendable {
 struct ToolCallResult: Sendable {
     var message: String
     var items: [ToolListItem]
+    var paste: Bool = false
 }
 
 enum ToolExecutableLocator {

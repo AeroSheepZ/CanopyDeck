@@ -23,16 +23,16 @@ public struct DeckContentView: View {
         guard let ownerID else { return nil }
         if let id = kernel.selectedStatusID,
            let status = kernel.status(id: id),
-           status.ownerID == ownerID {
+           status.ownerID == ownerID,
+           !status.alertOnly {
             return status
         }
-        return kernel.statuses.first { $0.ownerID == ownerID }
+        return kernel.statuses.first { $0.ownerID == ownerID && !$0.alertOnly }
     }
 
     public var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
-                MessageCardStack(kernel: kernel)
                 ownerSwitcher
                 if let selectedStatus {
                     statusCard(selectedStatus)
@@ -181,7 +181,10 @@ public struct DeckContentView: View {
 
     @ViewBuilder
     private func commandBlock(ownerID: String) -> some View {
-        let commands = kernel.commands.filter { $0.ownerID == ownerID && $0.listed && !$0.showsPage }
+        let claimed = Set(kernel.panels.filter { $0.ownerID == ownerID }.compactMap(\.toolbarCommandID))
+        let commands = kernel.commands.filter {
+            $0.ownerID == ownerID && $0.listed && !$0.showsPage && !claimed.contains($0.id)
+        }
         if !commands.isEmpty {
             VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
                 ForEach(commands) { command in

@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     func applicationDidFinishLaunching(_ notification: Notification) {
+        FrontAppPaste.start()
         AppMainMenu.install(target: self)
         // 默认隐藏 Dock。偏好关掉隐藏，或设置窗口打开时，会改成普通应用。
         AppActivation.apply()

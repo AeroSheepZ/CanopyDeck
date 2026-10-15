@@ -160,6 +160,9 @@ struct IslandHostView: View {
                         if spatial.subNotchContentBounds.height > 0 {
                             if isExpanded {
                                 surface.expandedMainView(context: context)
+                                    .environment(\.claimViewportKeyboard) {
+                                        IslandWindowCoordinator.shared.requestKeyboard(on: displayID)
+                                    }
                                     .frame(width: spatial.subNotchContentBounds.width, height: spatial.subNotchContentBounds.height)
                                     .position(
                                         x: spatial.subNotchContentBounds.midX,
@@ -169,13 +172,6 @@ struct IslandHostView: View {
                                         insertion: .opacity.combined(with: .scale(scale: FluidTheme.Scale.EXPANDED_CONTENT_ENTRY, anchor: .top)),
                                         removal: .opacity
                                     ))
-                            } else if let message = sneak.message, sneak.shows, !sneak.showsOnWing {
-                                SneakPromptDetail(message: message)
-                                    .frame(width: spatial.subNotchContentBounds.width, height: spatial.subNotchContentBounds.height)
-                                    .position(
-                                        x: spatial.subNotchContentBounds.midX,
-                                        y: spatial.subNotchContentBounds.midY
-                                    )
                             }
                         }
                     }
@@ -226,6 +222,7 @@ struct IslandHostView: View {
         .onChange(of: stateMachine.currentState) { _, newState in
             if !newState.isExpanded {
                 _ = stateMachine.consumeExplicitCollapse()
+                IslandWindowCoordinator.shared.resignKeyboard(on: displayID)
             }
         }
     }

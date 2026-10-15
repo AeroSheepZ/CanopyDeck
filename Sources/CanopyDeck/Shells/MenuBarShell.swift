@@ -117,7 +117,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         let height = FluidTheme.Dimension.DECK_PAGE_HEIGHT
         let host = NSHostingView(rootView: DeckPanelView())
         host.frame = NSRect(x: 0, y: 0, width: width, height: height)
-        let panel = deckPanel ?? makeDeckPanel(content: host)
+        let panel = deckPanel ?? makeDeckPanel(content: host, acceptsKey: true)
         panel.contentView = host
         panel.setContentSize(NSSize(width: width, height: height))
         deckPanel = panel
@@ -136,7 +136,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         MessageCenter.shared.deckVisible = false
     }
 
-    /// 刘海在记结果时这里不记第二份。甲板开着画在页面上方；都没开时在屏幕底部放一行。
+    /// 刘海在记结果时这里不记第二份。甲板开着不再另画提示；都没开时在屏幕底部放一行。
     private func presentDirectResult(title: String, message: String, isFailure: Bool) {
         guard !ShellMessageRoute.notchPresents(kernel: Kernel.shared) else { return }
         ShellMessageRoute.record(kernel: Kernel.shared, title: title, message: message, isFailure: isFailure)
@@ -191,13 +191,15 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         }
     }
 
-    private func makeDeckPanel(content: NSView) -> NSPanel {
-        let panel = NSPanel(
-            contentRect: content.frame,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
+    private func makeDeckPanel(content: NSView, acceptsKey: Bool) -> NSPanel {
+        let panel: NSPanel = acceptsKey
+            ? DeckPanel(contentRect: content.frame)
+            : NSPanel(
+                contentRect: content.frame,
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -237,7 +239,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         let height = FluidTheme.Dimension.MESSAGE_HUD_HEIGHT
         let host = NSHostingView(rootView: MessageHUDView())
         host.frame = NSRect(x: 0, y: 0, width: width, height: height)
-        let panel = hudPanel ?? makeDeckPanel(content: host)
+        let panel = hudPanel ?? makeDeckPanel(content: host, acceptsKey: false)
         panel.contentView = host
         panel.setContentSize(NSSize(width: width, height: height))
         hudPanel = panel
@@ -363,6 +365,22 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         window.center()
         return window
     }
+}
+
+/// 无边框面板默认不能成为键窗。甲板打开后要能在搜索框里打字，所以这里放开。
+private final class DeckPanel: NSPanel {
+    init(contentRect: NSRect) {
+        super.init(
+            contentRect: contentRect,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+    }
+
+    override var canBecomeKey: Bool { true }
+
+    override var canBecomeMain: Bool { false }
 }
 
 /// 贴在状态项下面的甲板。页面和岛的展开主槽是同一块，窗口本身再补圆角和黑底。

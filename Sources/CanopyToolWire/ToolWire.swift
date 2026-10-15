@@ -5,7 +5,8 @@ public enum ToolEnvelope: Codable, Sendable, Equatable {
     case hello(ToolManifest)
     case status(ToolStatusLine)
     case panelItems(panelID: String, items: [ToolListItem])
-    case result(requestID: String, message: String, items: [ToolListItem])
+    /// `paste` 为真时，宿主在辅助功能已经授权的前提下，把当前剪贴板粘进先前的应用。缺省不粘贴。
+    case result(requestID: String, message: String, items: [ToolListItem], paste: Bool = false)
     case log(String)
     case perform(requestID: String, commandID: String, paths: [String])
     case dropFiles(requestID: String, dropID: String, paths: [String])
@@ -142,6 +143,10 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
     public var pinCommandID: String?
     /// 删除一条时要执行的命令。参数是这条的标识。缺席表示没有删除。
     public var deleteCommandID: String?
+    /// 画在搜索行右侧的命令。外壳不再把它另画成一张命令卡。
+    public var toolbarCommandID: String?
+    /// 条目带打开标记时，行内要执行的命令。参数是这条的标识。
+    public var openCommandID: String?
 
     public init(
         id: String,
@@ -152,7 +157,9 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         searchable: Bool = false,
         categories: [String] = [],
         pinCommandID: String? = nil,
-        deleteCommandID: String? = nil
+        deleteCommandID: String? = nil,
+        toolbarCommandID: String? = nil,
+        openCommandID: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -163,6 +170,8 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         self.categories = categories
         self.pinCommandID = pinCommandID
         self.deleteCommandID = deleteCommandID
+        self.toolbarCommandID = toolbarCommandID
+        self.openCommandID = openCommandID
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -175,6 +184,8 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         case categories
         case pinCommandID
         case deleteCommandID
+        case toolbarCommandID
+        case openCommandID
     }
 
     public init(from decoder: Decoder) throws {
@@ -188,6 +199,8 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         categories = try container.decodeIfPresent([String].self, forKey: .categories) ?? []
         pinCommandID = try container.decodeIfPresent(String.self, forKey: .pinCommandID)
         deleteCommandID = try container.decodeIfPresent(String.self, forKey: .deleteCommandID)
+        toolbarCommandID = try container.decodeIfPresent(String.self, forKey: .toolbarCommandID)
+        openCommandID = try container.decodeIfPresent(String.self, forKey: .openCommandID)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -201,6 +214,8 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         try container.encode(categories, forKey: .categories)
         try container.encodeIfPresent(pinCommandID, forKey: .pinCommandID)
         try container.encodeIfPresent(deleteCommandID, forKey: .deleteCommandID)
+        try container.encodeIfPresent(toolbarCommandID, forKey: .toolbarCommandID)
+        try container.encodeIfPresent(openCommandID, forKey: .openCommandID)
     }
 }
 
@@ -392,6 +407,8 @@ public struct ToolListItem: Codable, Sendable, Equatable {
     public var category: String
     /// 固定的条目排在未固定之前。外壳只按这个标记画，不自己排序。
     public var pinned: Bool
+    /// 为真且面板声明了打开命令时，外壳在行内放打开按钮。外壳不自己打开地址。
+    public var opens: Bool
 
     public init(
         id: String,
@@ -399,7 +416,8 @@ public struct ToolListItem: Codable, Sendable, Equatable {
         subtitle: String = "",
         imagePath: String? = nil,
         category: String = "",
-        pinned: Bool = false
+        pinned: Bool = false,
+        opens: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -407,6 +425,7 @@ public struct ToolListItem: Codable, Sendable, Equatable {
         self.imagePath = imagePath
         self.category = category
         self.pinned = pinned
+        self.opens = opens
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -416,6 +435,7 @@ public struct ToolListItem: Codable, Sendable, Equatable {
         case imagePath
         case category
         case pinned
+        case opens
     }
 
     public init(from decoder: Decoder) throws {
@@ -426,6 +446,7 @@ public struct ToolListItem: Codable, Sendable, Equatable {
         imagePath = try container.decodeIfPresent(String.self, forKey: .imagePath)
         category = try container.decodeIfPresent(String.self, forKey: .category) ?? ""
         pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
+        opens = try container.decodeIfPresent(Bool.self, forKey: .opens) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -436,6 +457,7 @@ public struct ToolListItem: Codable, Sendable, Equatable {
         try container.encodeIfPresent(imagePath, forKey: .imagePath)
         try container.encode(category, forKey: .category)
         try container.encode(pinned, forKey: .pinned)
+        try container.encode(opens, forKey: .opens)
     }
 }
 
