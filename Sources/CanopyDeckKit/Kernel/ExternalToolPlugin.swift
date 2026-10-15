@@ -91,13 +91,13 @@ public final class ExternalToolPlugin: CanopyPlugin {
                     shortcut: spec.shortcut,
                     needsFinderTargets: spec.needsFinderTargets,
                     showsPage: spec.showsPage,
-                    finderPathUse: spec.finderPathUse
+                    finderPathUse: spec.finderPathUse,
+                    listed: spec.listed
                 ) { [weak self] context in
                     guard let self, let kernel = self.kernel else { return "工具无响应" }
                     let response = await self.session?.perform(commandID: spec.id, paths: context.paths)
-                    let items = response?.items ?? []
-                    if !items.isEmpty {
-                        kernel.storeItems(items.map(Self.item), for: spec.id)
+                    if let response {
+                        kernel.storeItems(response.items.map(Self.item), for: spec.id)
                     }
                     return response?.message ?? "工具无响应"
                 }
@@ -115,7 +115,11 @@ public final class ExternalToolPlugin: CanopyPlugin {
                     title: spec.title,
                     systemImage: spec.systemImage,
                     pageURL: spec.pageURL,
-                    itemCommandID: spec.itemCommandID
+                    itemCommandID: spec.itemCommandID,
+                    searchable: spec.searchable,
+                    categories: spec.categories,
+                    pinCommandID: spec.pinCommandID,
+                    deleteCommandID: spec.deleteCommandID
                 )
             })
             kernel.replacePreferenceFields(
@@ -135,7 +139,10 @@ public final class ExternalToolPlugin: CanopyPlugin {
                     readings: line.readings.map { ($0.label, $0.value) },
                     samples: line.samples,
                     indicator: line.indicator,
-                    figures: line.figures
+                    figures: line.figures,
+                    alertOnly: line.alertOnly,
+                    detail: line.detail,
+                    imagePath: line.imagePath
                 )
             ])
         case .panelItems(let panelID, let items):
@@ -171,7 +178,14 @@ public final class ExternalToolPlugin: CanopyPlugin {
     }
 
     private static func item(_ raw: ToolListItem) -> ResultItem {
-        ResultItem(id: raw.id, title: raw.title, subtitle: raw.subtitle, imagePath: raw.imagePath)
+        ResultItem(
+            id: raw.id,
+            title: raw.title,
+            subtitle: raw.subtitle,
+            imagePath: raw.imagePath,
+            category: raw.category,
+            pinned: raw.pinned
+        )
     }
 }
 

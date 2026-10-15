@@ -17,21 +17,25 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
     private var refreshTimer: Timer?
     private var settingsWindow: NSWindow?
     private var deckPanel: NSPanel?
+    private var hudPanel: NSPanel?
     private var deckMonitors: [Any] = []
-    private var resultPanel: NSPanel?
-    private var resultTimer: Timer?
-
     func activate(_ kernel: Kernel) {
         ensureItem()
         startRefresh()
+        ShellMessageRoute.install(kernel: kernel)
+        MessageCenter.shared.onPresentationChange = { [weak self] in
+            self?.syncHUD()
+        }
         kernel.addResultHandler(id: id) { [weak self] title, message, isFailure in
             self?.presentDirectResult(title: title, message: message, isFailure: isFailure)
         }
+        syncHUD()
     }
 
     func deactivate() {
         closeDeck()
-        closeDirectResult()
+        closeHUD()
+        MessageCenter.shared.onPresentationChange = nil
         Kernel.shared.removeResultHandler(id: id)
         ensureItem()
     }
@@ -122,41 +126,20 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         panel.makeKey()
         NotchShell.shared.setHoverExpandSuspended(true)
         installDeckMonitors()
+        MessageCenter.shared.deckVisible = true
     }
 
     func closeDeck() {
         removeDeckMonitors()
         deckPanel?.orderOut(nil)
         NotchShell.shared.setHoverExpandSuspended(false)
+        MessageCenter.shared.deckVisible = false
     }
 
-    /// 刘海开着时结果由刘海的轻提示画。这里只在刘海关掉时，在状态项下短暂显示。
+    /// 刘海在记结果时这里不记第二份。甲板开着画在页面上方；都没开时在屏幕底部放一行。
     private func presentDirectResult(title: String, message: String, isFailure: Bool) {
-        guard !Kernel.shared.isEnabled(ShellID.notch), !message.isEmpty else { return }
-        let width = FluidTheme.Dimension.TOAST_EXPANDED_WIDTH
-        let height = FluidTheme.Dimension.TOAST_EXPANDED_HEIGHT
-        let host = NSHostingView(rootView: DirectResultView(title: title, message: message, isFailure: isFailure))
-        host.frame = NSRect(x: 0, y: 0, width: width, height: height)
-        let panel = resultPanel ?? makeDeckPanel(content: host)
-        panel.contentView = host
-        panel.setContentSize(NSSize(width: width, height: height))
-        resultPanel = panel
-        placeDeck(panel)
-        panel.orderFrontRegardless()
-        resultTimer?.invalidate()
-        let timer = Timer(timeInterval: FluidTheme.Timing.TOAST_DISPLAY_DURATION, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.closeDirectResult()
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        resultTimer = timer
-    }
-
-    private func closeDirectResult() {
-        resultTimer?.invalidate()
-        resultTimer = nil
-        resultPanel?.orderOut(nil)
+        guard !ShellMessageRoute.notchPresents(kernel: Kernel.shared) else { return }
+        ShellMessageRoute.record(kernel: Kernel.shared, title: title, message: message, isFailure: isFailure)
     }
 
     private func popUpChromeMenu() {
@@ -226,6 +209,49 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         panel.isMovable = false
         panel.contentView = content
         return panel
+    }
+
+    /// 刘海不在、甲板也没开时，在光标所在屏的底部正中放一行。不挂在状态项下面。
+    private func syncHUD() {
+        let visible = Kernel.shared.isEnabled(id)
+            && !ShellMessageRoute.notchPresents(kernel: Kernel.shared)
+            && !MessageCenter.shared.deckVisible
+            && MessageCenter.shared.hasPrompts
+        guard visible else {
+            closeHUD()
+            return
+        }
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+        guard let screen else { return }
+        let margin = FluidTheme.Dimension.MESSAGE_HUD_SCREEN_MARGIN
+        let limit = min(
+            FluidTheme.Dimension.TOAST_EXPANDED_WIDTH,
+            screen.visibleFrame.width - margin * 2
+        )
+        guard limit > 0 else {
+            closeHUD()
+            return
+        }
+        let width = MessageCenter.shared.hudWidth(maxWidth: limit)
+        let height = FluidTheme.Dimension.MESSAGE_HUD_HEIGHT
+        let host = NSHostingView(rootView: MessageHUDView())
+        host.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        let panel = hudPanel ?? makeDeckPanel(content: host)
+        panel.contentView = host
+        panel.setContentSize(NSSize(width: width, height: height))
+        hudPanel = panel
+        let visibleFrame = screen.visibleFrame
+        let origin = NSPoint(
+            x: visibleFrame.midX - width / 2,
+            y: visibleFrame.minY + margin
+        )
+        panel.setFrameOrigin(origin)
+        panel.orderFrontRegardless()
+    }
+
+    private func closeHUD() {
+        hudPanel?.orderOut(nil)
     }
 
     private func placeDeck(_ panel: NSPanel) {
@@ -348,25 +374,3 @@ private struct DeckPanelView: View {
     }
 }
 
-/// 刘海关掉时，直接执行的结果贴在状态项下面。
-private struct DirectResultView: View {
-    let title: String
-    let message: String
-    let isFailure: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-            Text(title)
-                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
-                .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
-            Text(message)
-                .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
-                .foregroundStyle(isFailure ? FluidTheme.ColorPalette.ACCENT : .white)
-                .lineLimit(2)
-        }
-        .padding(FluidTheme.Panel.CARD_PADDING)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(FluidTheme.ColorPalette.BACKGROUND)
-        .clipShape(RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous))
-    }
-}

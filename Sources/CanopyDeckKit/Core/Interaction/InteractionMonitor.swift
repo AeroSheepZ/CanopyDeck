@@ -322,13 +322,18 @@ public final class InteractionMonitor {
             return false
         }
         let wingVisibility = surface.compactWingVisibility(settings: preferences)
+        // 紧凑提示会把胶囊撑宽。悬停仍按未撑开的紧凑胶囊，避免提示把菜单栏整段变成唤出区。
+        // 渲染和命中测试传入 showsPrompt，点在撑开的黑底上不会穿透。
         let islandRect = IslandLayoutEngine.capsuleScreenRect(
             for: geometry,
             state: machine.currentState,
             expandedSize: surface.preferredExpandedSize,
             isAwakened: machine.isAwakened,
             showsLeadingWingContent: wingVisibility.leading,
-            showsTrailingWingContent: wingVisibility.trailing
+            showsTrailingWingContent: wingVisibility.trailing,
+            showsPrompt: false,
+            promptTrailingSpan: 0,
+            promptExtraHeight: 0
         )
         guard !islandRect.isEmpty else { return false }
         return islandRect.contains(mouseLocation)

@@ -91,13 +91,23 @@ struct IslandHostView: View {
         // 布局唯一事实源：渲染与 Hit-Test 由同一引擎驱动，杜绝双份算法漂移。
         // 每侧展示判定收敛于 `compactWingVisibility(settings:)` 单一出处（总开关 && 子开关 && 有内容）。
         let wingVisibility = surface.compactWingVisibility(settings: settingsStore.settings)
+        let sneak = MessageSneak.input(
+            isExpanded: isExpanded,
+            isAwakened: stateMachine.isAwakened,
+            geometry: geometry,
+            showsLeadingWingContent: wingVisibility.leading,
+            showsTrailingWingContent: wingVisibility.trailing
+        )
         let layout = IslandLayoutEngine.layout(
             geometry: geometry,
             state: stateMachine.currentState,
             expandedSize: surface.preferredExpandedSize,
             isAwakened: stateMachine.isAwakened,
             showsLeadingWingContent: wingVisibility.leading,
-            showsTrailingWingContent: wingVisibility.trailing
+            showsTrailingWingContent: wingVisibility.trailing,
+            showsPrompt: sneak.shows,
+            promptTrailingSpan: sneak.trailingSpan,
+            promptExtraHeight: sneak.extraHeight
         )
         let spatial = layout.spatial
         let wingVisible = stateMachine.isAwakened || isExpanded
@@ -125,32 +135,48 @@ struct IslandHostView: View {
                         // 2a. 左耳翼插槽 (Leading Slot)：精准布局于硬件刘海左侧安全区
                         if spatial.leadingWingBounds.width > 0 {
                             WingSlotContainer(bounds: spatial.leadingWingBounds, isVisible: wingVisible) {
-                                leadingWingContent(surface: surface, context: context, isExpanded: isExpanded)
+                                leadingWingContent(
+                                    surface: surface,
+                                    context: context,
+                                    isExpanded: isExpanded
+                                )
                             }
                         }
                         
                         // 2b. 右耳翼插槽 (Trailing Slot)：精准布局于硬件刘海右侧安全区
                         if spatial.trailingWingBounds.width > 0 {
                             WingSlotContainer(bounds: spatial.trailingWingBounds, isVisible: wingVisible) {
-                                trailingWingContent(surface: surface,
-                                                    context: context,
-                                                    isExpanded: isExpanded,
-                                                    switchers: switchers)
+                                trailingWingContent(
+                                    surface: surface,
+                                    context: context,
+                                    isExpanded: isExpanded,
+                                    switchers: switchers,
+                                    prompt: sneak.showsOnWing ? sneak.message : nil
+                                )
                             }
                         }
                         
                         // 2c. 刘海下方全宽安全内容插槽 (Sub-Notch Content Slot)
-                        if isExpanded && spatial.subNotchContentBounds.height > 0 {
-                            surface.expandedMainView(context: context)
-                                .frame(width: spatial.subNotchContentBounds.width, height: spatial.subNotchContentBounds.height)
-                                .position(
-                                    x: spatial.subNotchContentBounds.midX,
-                                    y: spatial.subNotchContentBounds.midY
-                                )
-                                .transition(.asymmetric(
-                                    insertion: .opacity.combined(with: .scale(scale: FluidTheme.Scale.EXPANDED_CONTENT_ENTRY, anchor: .top)),
-                                    removal: .opacity
-                                ))
+                        if spatial.subNotchContentBounds.height > 0 {
+                            if isExpanded {
+                                surface.expandedMainView(context: context)
+                                    .frame(width: spatial.subNotchContentBounds.width, height: spatial.subNotchContentBounds.height)
+                                    .position(
+                                        x: spatial.subNotchContentBounds.midX,
+                                        y: spatial.subNotchContentBounds.midY
+                                    )
+                                    .transition(.asymmetric(
+                                        insertion: .opacity.combined(with: .scale(scale: FluidTheme.Scale.EXPANDED_CONTENT_ENTRY, anchor: .top)),
+                                        removal: .opacity
+                                    ))
+                            } else if let message = sneak.message, sneak.shows, !sneak.showsOnWing {
+                                SneakPromptDetail(message: message)
+                                    .frame(width: spatial.subNotchContentBounds.width, height: spatial.subNotchContentBounds.height)
+                                    .position(
+                                        x: spatial.subNotchContentBounds.midX,
+                                        y: spatial.subNotchContentBounds.midY
+                                    )
+                            }
                         }
                     }
                     .frame(width: layout.capsuleWidth, height: layout.capsuleHeight)
@@ -232,9 +258,13 @@ struct IslandHostView: View {
         surface: any IslandSurface,
         context: IslandSurfaceContext,
         isExpanded: Bool,
-        switchers: [IslandSwitchDescriptor]
+        switchers: [IslandSwitchDescriptor],
+        prompt: ShellMessage?
     ) -> some View {
-        if isExpanded {
+        if let prompt, !isExpanded {
+            SneakPromptWing(message: prompt)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+        } else if isExpanded {
             HStack(spacing: FluidTheme.Chrome.TRAILING_WING_SPACING) {
                 if let content = surface.expandedTrailingView(context: context) {
                     // 只提供固有尺寸内容：贴外沿排布由组合容器统一施加（见下方 HStack frame）

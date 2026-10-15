@@ -17,12 +17,14 @@ public final class NotchShell: CanopyPlugin {
     public func activate(_ kernel: Kernel) {
         guard !running else { return }
         IslandSurfaceResolver.shared.registerBuiltin(PluginToastSurface(), for: .pluginToast)
+        ShellMessageRoute.install(kernel: kernel)
         kernel.addResultHandler(id: id) { [weak self] title, message, isFailure in
             self?.present(title: title, message: message, isFailure: isFailure)
         }
         running = true
         forwardExpanded()
         IslandWindowCoordinator.shared.start()
+        MessageCenter.shared.notePresentationChanged()
     }
 
     public func deactivate() {
@@ -31,6 +33,7 @@ public final class NotchShell: CanopyPlugin {
         Kernel.shared.removeResultHandler(id: id)
         IslandSurfaceResolver.shared.unregister(id: .pluginToast)
         IslandWindowCoordinator.shared.stop()
+        MessageCenter.shared.notePresentationChanged()
     }
 
     /// 当前拓扑里是否有物理刘海屏。
@@ -63,14 +66,8 @@ public final class NotchShell: CanopyPlugin {
     }
 
     private func present(title: String, message: String, isFailure: Bool) {
-        guard running else { return }
-        PluginToastSurface.current = PluginToastModel(
-            iconSystemName: isFailure ? "exclamationmark.triangle" : "checkmark.circle",
-            title: title,
-            message: message,
-            isFailure: isFailure
-        )
-        IslandWindowCoordinator.shared.showToast()
+        guard running, ShellMessageRoute.notchPresents(kernel: Kernel.shared) else { return }
+        ShellMessageRoute.record(kernel: Kernel.shared, title: title, message: message, isFailure: isFailure)
     }
 
     private func forwardExpanded() {

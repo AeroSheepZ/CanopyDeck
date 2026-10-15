@@ -90,13 +90,25 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
         }
         
         let wingVisibility = surface.compactWingVisibility(settings: SettingsStore.shared.settings)
+        let sneak = MainActor.assumeIsolated {
+            MessageSneak.input(
+                isExpanded: machine.currentState.isExpanded,
+                isAwakened: machine.isAwakened,
+                geometry: geom,
+                showsLeadingWingContent: wingVisibility.leading,
+                showsTrailingWingContent: wingVisibility.trailing
+            )
+        }
         let layout = IslandLayoutEngine.layout(
             geometry: geom,
             state: machine.currentState,
             expandedSize: surface.preferredExpandedSize,
             isAwakened: machine.isAwakened,
             showsLeadingWingContent: wingVisibility.leading,
-            showsTrailingWingContent: wingVisibility.trailing
+            showsTrailingWingContent: wingVisibility.trailing,
+            showsPrompt: sneak.shows,
+            promptTrailingSpan: sneak.trailingSpan,
+            promptExtraHeight: sneak.extraHeight
         )
         // 平直外接屏未展开常态严格归零，100% 物理穿透
         let bounds = layout.interactiveRect(inViewportSize: self.bounds.size)
@@ -144,5 +156,9 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
         _ = settings.showTrailingWingContent
         _ = surface.hasCompactLeadingContent
         _ = surface.hasCompactTrailingContent
+        MainActor.assumeIsolated {
+            _ = MessageCenter.shared.prompts
+            _ = MessageCenter.shared.deckVisible
+        }
     }
 }

@@ -87,7 +87,10 @@ enum IslandLayoutEngine {
         expandedSize: CGSize,
         isAwakened: Bool = true,
         showsLeadingWingContent: Bool,
-        showsTrailingWingContent: Bool
+        showsTrailingWingContent: Bool,
+        showsPrompt: Bool = false,
+        promptTrailingSpan: CGFloat = 0,
+        promptExtraHeight: CGFloat = 0
     ) -> CGRect {
         let layout = layout(
             geometry: geometry,
@@ -95,12 +98,68 @@ enum IslandLayoutEngine {
             expandedSize: expandedSize,
             isAwakened: isAwakened,
             showsLeadingWingContent: showsLeadingWingContent,
-            showsTrailingWingContent: showsTrailingWingContent
+            showsTrailingWingContent: showsTrailingWingContent,
+            showsPrompt: showsPrompt,
+            promptTrailingSpan: promptTrailingSpan,
+            promptExtraHeight: promptExtraHeight
         )
         let viewportFrame = viewportFrame(for: geometry)
         let localRect = layout.interactiveRect(inViewportSize: viewportFrame.size)
         guard !localRect.isEmpty else { return .zero }
         return localRect.offsetBy(dx: viewportFrame.minX, dy: viewportFrame.minY)
+    }
+
+    /// 右耳翼一行内容最多能放多宽。跨度不超过轻提示上限，并且留在视口内。
+    static func maxPromptWingContentWidth(geometry: NotchGeometry) -> CGFloat {
+        let room = promptRoom(geometry: geometry)
+        let maxSpan = min(room.roomOnRight, FluidTheme.Dimension.TOAST_EXPANDED_WIDTH)
+        let chrome = FluidTheme.CornerRadius.topEarRadius(hasPhysicalNotch: geometry.hasPhysicalNotch)
+            + FluidTheme.Dimension.WING_CONTENT_PADDING * 2
+        return max(0, maxSpan - chrome)
+    }
+
+    /// 由内容宽度得到右耳翼跨度。`fillsCapsule` 为真时，宽度是主槽位内容宽；否则是右耳翼一行的内容宽。
+    static func promptTrailingSpan(
+        geometry: NotchGeometry,
+        showsLeadingWingContent: Bool,
+        showsTrailingWingContent: Bool,
+        contentWidth: CGFloat,
+        fillsCapsule: Bool
+    ) -> CGFloat {
+        let leadingSpan = showsLeadingWingContent ? FluidTheme.Dimension.EAR_WING_SPAN : 0
+        let room = promptRoom(geometry: geometry)
+        let trailing: CGFloat
+        if fillsCapsule {
+            let horizontal = FluidTheme.Dimension.EXPANDED_HORIZONTAL_PADDING * 2
+            let desired = min(
+                max(contentWidth + horizontal, room.notchWidth + leadingSpan),
+                room.maxCapsule
+            )
+            trailing = max(0, desired - room.notchWidth - leadingSpan)
+        } else {
+            let chrome = FluidTheme.CornerRadius.topEarRadius(hasPhysicalNotch: geometry.hasPhysicalNotch)
+                + FluidTheme.Dimension.WING_CONTENT_PADDING * 2
+            trailing = max(0, contentWidth) + chrome
+        }
+        var span = min(trailing, room.roomOnRight, FluidTheme.Dimension.TOAST_EXPANDED_WIDTH)
+        if fillsCapsule && showsTrailingWingContent {
+            span = max(span, min(FluidTheme.Dimension.EAR_WING_SPAN, room.roomOnRight))
+        }
+        return max(0, span)
+    }
+
+    private static func promptRoom(
+        geometry: NotchGeometry
+    ) -> (notchWidth: CGFloat, roomOnRight: CGFloat, maxCapsule: CGFloat) {
+        let viewportWidth = min(geometry.screenFrame.width, FluidTheme.Dimension.MAX_VIEWPORT_WIDTH)
+        let notchWidth = geometry.physicalNotchRect.width
+        let notchX = (viewportWidth - notchWidth) / 2
+        let roomOnRight = max(0, viewportWidth - (notchX + notchWidth) - FluidTheme.Dimension.WING_CONTENT_PADDING)
+        let maxCapsule = min(
+            FluidTheme.Dimension.TOAST_EXPANDED_WIDTH,
+            max(0, viewportWidth - FluidTheme.Dimension.WING_CONTENT_PADDING * 2)
+        )
+        return (notchWidth, roomOnRight, maxCapsule)
     }
     
     /// 计算当前灵动岛布局
@@ -113,13 +172,20 @@ enum IslandLayoutEngine {
     ///   - showsTrailingWingContent: 紧凑态右耳翼是否展示内容（单一来源：同上）。
     ///     故意**不给默认值**：这是偏好驱动几何的入参，任何调用点都必须显式表态，
     ///     否则「偏好忘记下达、耳翼静默常驻」这类缺陷会重新出现
+    ///   - showsPrompt: 紧凑态是否正在显示提示。为真时左耳翼仍是指标跨度，右耳翼用 `promptTrailingSpan`。
+    ///     物理刘海保持原位。默认假，测绘测试保持指标几何。
+    ///   - promptTrailingSpan: 提示需要的右耳翼跨度。由内容宽度算出，调用前已经按上限钳过。
+    ///   - promptExtraHeight: 提示需要在状态栏下方占用的高度。0 表示只在右耳翼，胶囊高度仍是状态栏高度。
     static func layout(
         geometry: NotchGeometry,
         state: IslandState,
         expandedSize: CGSize,
         isAwakened: Bool = true,
         showsLeadingWingContent: Bool,
-        showsTrailingWingContent: Bool
+        showsTrailingWingContent: Bool,
+        showsPrompt: Bool = false,
+        promptTrailingSpan: CGFloat = 0,
+        promptExtraHeight: CGFloat = 0
     ) -> IslandLayout {
         let isExpanded = state.isExpanded
         
@@ -133,14 +199,30 @@ enum IslandLayoutEngine {
             // （与冷启动隐匿态 AGENTS.md 2.11 收敛到同一几何目标）。
             // 耳翼是紧凑态插件内容的**唯一**落点：无内容可承载的一侧没有任何存在理由。
             // 判定唯一定夺于布局引擎的入参，严禁在渲染层或交互层另立同义判定。
-            leadingSpan = (isAwakened && showsLeadingWingContent)
-                ? FluidTheme.Dimension.EAR_WING_SPAN
-                : 0
-            trailingSpan = (isAwakened && showsTrailingWingContent)
-                ? FluidTheme.Dimension.EAR_WING_SPAN
-                : 0
-            compactWidth = geometry.physicalNotchRect.width + leadingSpan + trailingSpan
-            compactHeight = geometry.statusBarHeight
+            // 提示是另一件事：左耳翼保持指标跨度，右耳翼跨度由内容宽度决定，只受上限约束。
+            let prompt = showsPrompt && isAwakened && !isExpanded
+            if prompt {
+                leadingSpan = showsLeadingWingContent
+                    ? FluidTheme.Dimension.EAR_WING_SPAN
+                    : 0
+                let notchWidth = geometry.physicalNotchRect.width
+                trailingSpan = max(0, promptTrailingSpan)
+                compactWidth = notchWidth + leadingSpan + trailingSpan
+                let extra = max(0, promptExtraHeight)
+                compactHeight = min(
+                    geometry.statusBarHeight + extra,
+                    FluidTheme.Dimension.MESSAGE_MAX_HEIGHT
+                )
+            } else {
+                leadingSpan = (isAwakened && showsLeadingWingContent)
+                    ? FluidTheme.Dimension.EAR_WING_SPAN
+                    : 0
+                trailingSpan = (isAwakened && showsTrailingWingContent)
+                    ? FluidTheme.Dimension.EAR_WING_SPAN
+                    : 0
+                compactWidth = geometry.physicalNotchRect.width + leadingSpan + trailingSpan
+                compactHeight = geometry.statusBarHeight
+            }
         } else {
             leadingSpan = 0
             trailingSpan = 0
@@ -151,7 +233,7 @@ enum IslandLayoutEngine {
         let expanded = Self.clampedExpandedSize(expandedSize)
         let capsuleWidth = isExpanded ? expanded.width : compactWidth
         let capsuleHeight = isExpanded ? expanded.height : compactHeight
-        let cornerRadius = isExpanded
+        let cornerRadius = (isExpanded || compactHeight > geometry.statusBarHeight)
             ? FluidTheme.CornerRadius.EXTENDED_BOTTOM
             : FluidTheme.CornerRadius.COMPACT_BOTTOM
         let isVisible = geometry.hasPhysicalNotch || isExpanded
@@ -244,9 +326,9 @@ enum IslandLayoutEngine {
                 height: notchHeight
             )
             
-            // 刘海下方主安全区（仅在展开态下存在延伸）
+            // 刘海下方主安全区。展开态，以及紧凑提示把胶囊向下撑开时，都有这一块。
             let subNotchContentBounds: CGRect
-            if isExpanded {
+            if isExpanded || capsuleHeight > notchHeight {
                 let topInset = notchHeight + FluidTheme.Dimension.NOTCH_CONTENT_SPACING
                 let horizontalPadding = FluidTheme.Dimension.EXPANDED_HORIZONTAL_PADDING
                 let bottomPadding = FluidTheme.Dimension.EXPANDED_BOTTOM_PADDING

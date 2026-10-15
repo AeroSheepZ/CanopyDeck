@@ -32,6 +32,12 @@ public struct StatusContribution: Identifiable, Equatable, Sendable {
     public var readings: [(label: String, value: String)]
     public var samples: [Double]
     public var figures: [StatusFigure]
+    /// 为真时只参与提醒，不当菜单栏图标和左耳翼的指标。内容预览交给提示卡片。
+    public var alertOnly: Bool
+    /// 提示卡片正文。空则外壳改用短指标。
+    public var detail: String
+    /// 提示卡片里的预览图。
+    public var imagePath: String?
 
     public init(
         id: String,
@@ -42,7 +48,10 @@ public struct StatusContribution: Identifiable, Equatable, Sendable {
         readings: [(label: String, value: String)] = [],
         samples: [Double] = [],
         indicator: String = "",
-        figures: [StatusFigure] = []
+        figures: [StatusFigure] = [],
+        alertOnly: Bool = false,
+        detail: String = "",
+        imagePath: String? = nil
     ) {
         self.id = id
         self.ownerID = ownerID
@@ -53,6 +62,9 @@ public struct StatusContribution: Identifiable, Equatable, Sendable {
         self.readings = readings
         self.samples = samples
         self.figures = figures
+        self.alertOnly = alertOnly
+        self.detail = detail
+        self.imagePath = imagePath
     }
 
     public static func == (lhs: StatusContribution, rhs: StatusContribution) -> Bool {
@@ -60,6 +72,9 @@ public struct StatusContribution: Identifiable, Equatable, Sendable {
             && lhs.text == rhs.text
             && lhs.indicator == rhs.indicator
             && lhs.level == rhs.level
+            && lhs.alertOnly == rhs.alertOnly
+            && lhs.detail == rhs.detail
+            && lhs.imagePath == rhs.imagePath
             && lhs.samples == rhs.samples
             && lhs.figures == rhs.figures
             && lhs.readings.map(\.label) == rhs.readings.map(\.label)
@@ -79,6 +94,8 @@ public struct CommandContribution: Identifiable {
     public var showsPage: Bool
     /// 页面上怎样描述这条命令将要使用的访达路径。
     public var finderPathUse: FinderPathUse?
+    /// 为假时只给面板行内动作用，不进页面、设置和本地 MCP。
+    public var listed: Bool
     public var perform: @MainActor (FinderContext) async -> String
 
     public init(
@@ -90,6 +107,7 @@ public struct CommandContribution: Identifiable {
         needsFinderTargets: Bool = false,
         showsPage: Bool = false,
         finderPathUse: FinderPathUse? = nil,
+        listed: Bool = true,
         perform: @escaping @MainActor (FinderContext) async -> String
     ) {
         self.id = id
@@ -100,6 +118,7 @@ public struct CommandContribution: Identifiable {
         self.needsFinderTargets = needsFinderTargets
         self.showsPage = showsPage
         self.finderPathUse = finderPathUse
+        self.listed = listed
         self.perform = perform
     }
 }
@@ -113,6 +132,14 @@ public struct PanelContribution: Identifiable {
     public var pageURL: String?
     /// 点一条时要执行的命令。参数是这条的标识。
     public var itemCommandID: String?
+    /// 为真时外壳在列表上放搜索框，按标题和副标题在本地过滤。
+    public var searchable: Bool
+    /// 分类芯片的顺序。条目里没出现的分类不画。
+    public var categories: [String]
+    /// 固定一条时要执行的命令。参数是这条的标识。
+    public var pinCommandID: String?
+    /// 删除一条时要执行的命令。参数是这条的标识。
+    public var deleteCommandID: String?
 
     public init(
         id: String,
@@ -120,7 +147,11 @@ public struct PanelContribution: Identifiable {
         title: String,
         systemImage: String,
         pageURL: String? = nil,
-        itemCommandID: String? = nil
+        itemCommandID: String? = nil,
+        searchable: Bool = false,
+        categories: [String] = [],
+        pinCommandID: String? = nil,
+        deleteCommandID: String? = nil
     ) {
         self.id = id
         self.ownerID = ownerID
@@ -128,6 +159,10 @@ public struct PanelContribution: Identifiable {
         self.systemImage = systemImage
         self.pageURL = pageURL
         self.itemCommandID = itemCommandID
+        self.searchable = searchable
+        self.categories = categories
+        self.pinCommandID = pinCommandID
+        self.deleteCommandID = deleteCommandID
     }
 }
 
@@ -165,19 +200,31 @@ public struct PluginPageSlot: Identifiable, Equatable, Sendable {
     }
 }
 
-/// 结果条目。命令面板和剪贴板历史共用。
+/// 结果条目。命令结果和列表面板共用。
 public struct ResultItem: Identifiable, Equatable, Sendable {
     public let id: String
     public var title: String
     public var subtitle: String
-
     public var imagePath: String?
+    /// 外壳用来画分类芯片。空字符串表示不参加分类。
+    public var category: String
+    /// 固定的条目由工具排在前面。外壳只按这个标记画。
+    public var pinned: Bool
 
-    public init(id: String, title: String, subtitle: String = "", imagePath: String? = nil) {
+    public init(
+        id: String,
+        title: String,
+        subtitle: String = "",
+        imagePath: String? = nil,
+        category: String = "",
+        pinned: Bool = false
+    ) {
         self.id = id
         self.title = title
         self.subtitle = subtitle
         self.imagePath = imagePath
+        self.category = category
+        self.pinned = pinned
     }
 }
 
@@ -248,6 +295,10 @@ public final class Kernel {
     private var didChooseFocus = false
     public private(set) var lastResultTitle: String = ""
     public private(set) var lastResultMessage: String = ""
+    /// 这一次结果自己的条目。没有列表时是空，不用上一条命令留下的条目。
+    public private(set) var lastResultItems: [ResultItem] = []
+    /// 这一次结果的图标。命令用自己的图标，其余用勾或警示。
+    public private(set) var lastResultSystemImage: String = "checkmark.circle"
     public private(set) var lastResultIsFailure = false
     public private(set) var logs: [String] = []
 
@@ -315,10 +366,10 @@ public final class Kernel {
         }
     }
 
-    /// 对本地助手开放的命令。隐藏集合为空时全部开放。
+    /// 对本地助手开放的命令。行内动作不开放。隐藏集合为空时，其余命令全部开放。
     public func commandsForLocalAgent() -> [CommandContribution] {
         let hidden = SettingsStore.shared.settings.mcpHiddenCommandIDs
-        return commands.filter { !hidden.contains($0.id) }
+        return commands.filter { $0.listed && !hidden.contains($0.id) }
     }
 
     public func isEnabled(_ id: String) -> Bool {
@@ -550,12 +601,14 @@ public final class Kernel {
     }
 
     /// 菜单栏图标和外壳常驻短指标上的那一条。
-    /// 没指定时取显示顺序里的第一条。更靠前的插件若还会登记状态、但第一条还没到，就不改用后面已经先到的状态。
+    /// 没指定时取显示顺序里第一条可作指标的状态。只提醒的状态跳过。
+    /// 更靠前的插件若还会登记可作指标的状态、但第一条还没到，就不改用后面已经先到的状态。
     public func leadingStatus() -> StatusContribution? {
         let settings = SettingsStore.shared.settings
         if let id = settings.leadingStatusID {
-            if let status = status(id: id) { return status }
-            if let owner = pluginID(owningStatus: id), isEnabled(owner) {
+            if let status = status(id: id) {
+                if !status.alertOnly { return status }
+            } else if let owner = pluginID(owningStatus: id), isEnabled(owner) {
                 return nil
             }
         }
@@ -576,14 +629,15 @@ public final class Kernel {
         }
     }
 
-    /// 按显示顺序取第一条状态。遇到还在等待的插件就停，不往后挑已经先到的。
+    /// 按显示顺序取第一条可作指标的状态。只提醒的跳过。遇到还在等待可作指标状态的插件就停。
     private func firstOrderedStatus() -> StatusContribution? {
         for plugin in orderedPlugins() {
             guard pluginGroup(plugin) == .tool, isEnabled(plugin.id) else { continue }
-            if let status = statuses.first(where: { $0.ownerID == plugin.id }) {
+            let owned = statuses.filter { $0.ownerID == plugin.id }
+            if let status = owned.first(where: { !$0.alertOnly }) {
                 return status
             }
-            if statusExpectedOwners.contains(plugin.id) {
+            if owned.isEmpty, statusExpectedOwners.contains(plugin.id) {
                 return nil
             }
         }
@@ -679,9 +733,12 @@ public final class Kernel {
         publishResult(title: command.title, message: message, isFailure: false, commandID: id, items: commandResults[id])
     }
 
-    public func storeItems(_ items: [ResultItem], for commandID: String) {
-        commandResults[commandID] = items
-        activeResultCommandID = commandID
+    /// 写入某个命令或面板的条目。只有命令标识会把结果卡片切过来，面板刷新不盖住上一条命令结果。
+    public func storeItems(_ items: [ResultItem], for id: String) {
+        commandResults[id] = items
+        if commands.contains(where: { $0.id == id }) {
+            activeResultCommandID = id
+        }
         resultGeneration += 1
     }
 
@@ -713,6 +770,9 @@ public final class Kernel {
         lastResultTitle = title
         lastResultMessage = message
         lastResultIsFailure = isFailure
+        lastResultItems = items ?? []
+        lastResultSystemImage = commands.first(where: { $0.id == commandID })?.systemImage
+            ?? (isFailure ? "exclamationmark.triangle" : "checkmark.circle")
         if items != nil {
             activeResultCommandID = commandID
         }

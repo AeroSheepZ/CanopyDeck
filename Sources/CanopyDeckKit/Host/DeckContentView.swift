@@ -30,9 +30,9 @@ public struct DeckContentView: View {
     }
 
     public var body: some View {
-        let _ = kernel.resultGeneration
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
+                MessageCardStack(kernel: kernel)
                 ownerSwitcher
                 if let selectedStatus {
                     statusCard(selectedStatus)
@@ -59,7 +59,6 @@ public struct DeckContentView: View {
                         commandBlock(ownerID: ownerID)
                     }
                     panelBlock(ownerID: ownerID)
-                    resultBlock(ownerID: ownerID)
                 }
             }
             .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
@@ -182,7 +181,7 @@ public struct DeckContentView: View {
 
     @ViewBuilder
     private func commandBlock(ownerID: String) -> some View {
-        let commands = kernel.commands.filter { $0.ownerID == ownerID }
+        let commands = kernel.commands.filter { $0.ownerID == ownerID && $0.listed && !$0.showsPage }
         if !commands.isEmpty {
             VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
                 ForEach(commands) { command in
@@ -263,36 +262,6 @@ public struct DeckContentView: View {
         }
     }
 
-    @ViewBuilder
-    private func resultBlock(ownerID: String) -> some View {
-        if let commandID = kernel.activeResultCommandID,
-           kernel.commands.first(where: { $0.id == commandID })?.ownerID == ownerID {
-            let items = kernel.items(for: commandID)
-            if !kernel.lastResultMessage.isEmpty || !items.isEmpty {
-                VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_LINE_SPACING) {
-                    if !kernel.lastResultTitle.isEmpty {
-                        Text(kernel.lastResultTitle)
-                            .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
-                            .foregroundStyle(.white.opacity(FluidTheme.Chrome.FACE_CARD_CAPTION_OPACITY))
-                    }
-                    if !kernel.lastResultMessage.isEmpty {
-                        Text(kernel.lastResultMessage)
-                            .font(.system(size: FluidTheme.Chrome.FACE_CARD_TITLE_FONT_SIZE))
-                            .foregroundStyle(kernel.lastResultIsFailure ? FluidTheme.ColorPalette.ACCENT : .white)
-                            .lineLimit(2)
-                    }
-                    ForEach(items) { item in
-                        ResultItemRow(item: item)
-                    }
-                }
-                .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.white.opacity(FluidTheme.Chrome.FACE_CARD_BACKGROUND_OPACITY))
-                .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Chrome.FACE_CARD_CORNER_RADIUS, style: .continuous))
-            }
-        }
-    }
-
     private func ownerName(_ id: String) -> String {
         kernel.plugins.first { $0.id == id }?.displayName ?? id
     }
@@ -325,7 +294,7 @@ private struct FinderCommandCard: View {
     var preview: FinderTargetPreview
 
     private var commands: [CommandContribution] {
-        kernel.commands.filter { $0.ownerID == ownerID }
+        kernel.commands.filter { $0.ownerID == ownerID && $0.listed && !$0.showsPage }
     }
 
     var body: some View {

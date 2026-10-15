@@ -36,6 +36,14 @@ public enum FluidTheme {
         public static let TOAST_EXPANDED_WIDTH: CGFloat = 480.0
         /// 轻提示展开高度。要盖住状态栏带、刘海下方呼吸间距、一行正文和展开态底部内边距
         public static let TOAST_EXPANDED_HEIGHT: CGFloat = 112.0
+        /// 提示高度上限。短内容按内容收拢，超过后在这一块里面滚动。紧凑胶囊向下长时也不超过它
+        public static let MESSAGE_MAX_HEIGHT: CGFloat = 220.0
+        /// 提示同时留下的条数。更新的在前，更旧的丢掉
+        public static let MESSAGE_MAX_COUNT: Int = 4
+        /// 没有刘海且甲板没开时，屏幕底部一行提示距可见区域底边的空隙
+        public static let MESSAGE_HUD_SCREEN_MARGIN: CGFloat = 24.0
+        /// 屏幕底部一行提示的高度。一行正文加上上下留白
+        public static let MESSAGE_HUD_HEIGHT: CGFloat = 36.0
         /// 启动器与无主槽声明的插件页展开宽度。低于视口上限，并与常见插件主槽同宽，避免进出插件时岛体横跳
         public static let LAUNCHER_EXPANDED_WIDTH: CGFloat = 440.0
         /// 启动器展开高度。实况滚动区用它，且不得大于 `VIEWPORT_HEIGHT`
@@ -315,6 +323,8 @@ public enum FluidTheme {
         public static let ROW_HIT_AREA_BOTTOM_PADDING: CGFloat = 4.0
         /// 设置行分隔线厚度
         public static let ROW_DIVIDER_HEIGHT: CGFloat = 1.0
+        /// 列表行缩略图边长。图片和文件图标都放进这个正方形。
+        public static let LIST_THUMB_SIZE: CGFloat = 36.0
         /// 设置行标签与右侧控件之间的水平间距
         public static let ROW_HORIZONTAL_SPACING: CGFloat = 6.0
         /// 设置行主标签与次级说明之间的竖向间距

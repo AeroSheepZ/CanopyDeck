@@ -177,14 +177,18 @@ private struct SettingsPluginsForm: View {
         orderedPlugins.filter { !isShell($0.id) && !$0.isService }
     }
 
+    private var metricStatuses: [StatusContribution] {
+        kernel.statuses.filter { !$0.alertOnly }
+    }
+
     var body: some View {
         SettingsPage {
-            if !kernel.statuses.isEmpty {
+            if !metricStatuses.isEmpty {
                 SettingsCard("紧凑显示") {
-                    SettingsRow("菜单栏图标和左耳翼", hint: "没选时用插件顺序里的第一条。右边出现提示、告警和严重") {
+                    SettingsRow("菜单栏图标和左耳翼", hint: "没选时用插件顺序里第一条可作指标的状态。右耳翼只留告警、严重，以及没有标成只提醒的提示") {
                         Picker("", selection: leadingStatusBinding) {
                             Text("按插件顺序").tag(String?.none)
-                            ForEach(kernel.statuses) { status in
+                            ForEach(metricStatuses) { status in
                                 Text(statusChoiceTitle(status)).tag(Optional(status.id))
                             }
                         }
@@ -234,7 +238,8 @@ private struct SettingsPluginsForm: View {
         Binding(
             get: {
                 guard let id = SettingsStore.shared.settings.leadingStatusID,
-                      kernel.statuses.contains(where: { $0.id == id }) else {
+                      let status = kernel.statuses.first(where: { $0.id == id }),
+                      !status.alertOnly else {
                     return nil
                 }
                 return id
@@ -357,7 +362,7 @@ private struct PluginSettingsCard: View {
     }
 
     private var commands: [CommandContribution] {
-        kernel.commands.filter { $0.ownerID == pluginID }
+        kernel.commands.filter { $0.ownerID == pluginID && $0.listed }
     }
 
     private var isPluginEnabled: Bool {

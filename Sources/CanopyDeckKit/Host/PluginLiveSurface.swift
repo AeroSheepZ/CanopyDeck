@@ -38,6 +38,10 @@ final class PluginLiveSurface: IslandSurface {
         return AnyView(StatusLineView(status: status))
     }
 
+    func expandedTrailingView(context _: IslandSurfaceContext) -> AnyView? {
+        nil
+    }
+
     func compactTrailingView() -> AnyView? {
         let statuses = alertStatuses()
         guard !statuses.isEmpty else { return nil }
@@ -58,11 +62,11 @@ final class PluginLiveSurface: IslandSurface {
         !alertStatuses().isEmpty
     }
 
-    /// 提示、告警、严重。已经钉在常驻短指标上的那一条不重复。严重在前。
+    /// 右耳翼只留真正的提醒。只提醒的内容预览走提示卡片，不占耳翼。
     private func alertStatuses() -> [StatusContribution] {
         let leadingID = kernel.leadingStatus()?.id
         let ranked = kernel.statuses.enumerated().filter { _, status in
-            status.id != leadingID && status.level.raisesAlert
+            status.id != leadingID && status.level.raisesAlert && !status.alertOnly
         }.sorted { lhs, rhs in
             let leftRank = lhs.element.level.alertRank
             let rightRank = rhs.element.level.alertRank

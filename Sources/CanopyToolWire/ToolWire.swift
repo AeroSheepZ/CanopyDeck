@@ -58,6 +58,8 @@ public struct ToolCommandSpec: Codable, Sendable, Equatable {
     public var showsPage: Bool
     /// 页面上怎样描述这条命令将要使用的访达路径。
     public var finderPathUse: FinderPathUse?
+    /// 为假时只给面板行内动作用，不进页面、设置和本地 MCP。旧帧缺这个字段时照常列入。
+    public var listed: Bool
 
     public init(
         id: String,
@@ -66,7 +68,8 @@ public struct ToolCommandSpec: Codable, Sendable, Equatable {
         shortcut: String? = nil,
         needsFinderTargets: Bool = false,
         showsPage: Bool = false,
-        finderPathUse: FinderPathUse? = nil
+        finderPathUse: FinderPathUse? = nil,
+        listed: Bool = true
     ) {
         self.id = id
         self.title = title
@@ -75,6 +78,7 @@ public struct ToolCommandSpec: Codable, Sendable, Equatable {
         self.needsFinderTargets = needsFinderTargets
         self.showsPage = showsPage
         self.finderPathUse = finderPathUse
+        self.listed = listed
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -85,6 +89,7 @@ public struct ToolCommandSpec: Codable, Sendable, Equatable {
         case needsFinderTargets
         case showsPage
         case finderPathUse
+        case listed
     }
 
     public init(from decoder: Decoder) throws {
@@ -96,6 +101,7 @@ public struct ToolCommandSpec: Codable, Sendable, Equatable {
         needsFinderTargets = try container.decodeIfPresent(Bool.self, forKey: .needsFinderTargets) ?? false
         showsPage = try container.decodeIfPresent(Bool.self, forKey: .showsPage) ?? false
         finderPathUse = try container.decodeIfPresent(FinderPathUse.self, forKey: .finderPathUse)
+        listed = try container.decodeIfPresent(Bool.self, forKey: .listed) ?? true
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -107,6 +113,7 @@ public struct ToolCommandSpec: Codable, Sendable, Equatable {
         try container.encode(needsFinderTargets, forKey: .needsFinderTargets)
         try container.encode(showsPage, forKey: .showsPage)
         try container.encodeIfPresent(finderPathUse, forKey: .finderPathUse)
+        try container.encode(listed, forKey: .listed)
     }
 }
 
@@ -127,19 +134,35 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
     public var pageURL: String?
     /// 点一条时要执行的命令。参数是这条的标识。缺席表示列表只展示。
     public var itemCommandID: String?
+    /// 为真时外壳在列表上放搜索框，按标题和副标题在本地过滤。
+    public var searchable: Bool
+    /// 分类芯片的顺序。条目里没出现的分类不画。空表示不按分类过滤。
+    public var categories: [String]
+    /// 固定一条时要执行的命令。参数是这条的标识。缺席表示没有固定。
+    public var pinCommandID: String?
+    /// 删除一条时要执行的命令。参数是这条的标识。缺席表示没有删除。
+    public var deleteCommandID: String?
 
     public init(
         id: String,
         title: String,
         systemImage: String,
         pageURL: String? = nil,
-        itemCommandID: String? = nil
+        itemCommandID: String? = nil,
+        searchable: Bool = false,
+        categories: [String] = [],
+        pinCommandID: String? = nil,
+        deleteCommandID: String? = nil
     ) {
         self.id = id
         self.title = title
         self.systemImage = systemImage
         self.pageURL = pageURL
         self.itemCommandID = itemCommandID
+        self.searchable = searchable
+        self.categories = categories
+        self.pinCommandID = pinCommandID
+        self.deleteCommandID = deleteCommandID
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -148,6 +171,10 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         case systemImage
         case pageURL
         case itemCommandID
+        case searchable
+        case categories
+        case pinCommandID
+        case deleteCommandID
     }
 
     public init(from decoder: Decoder) throws {
@@ -157,6 +184,10 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         systemImage = try container.decode(String.self, forKey: .systemImage)
         pageURL = try container.decodeIfPresent(String.self, forKey: .pageURL)
         itemCommandID = try container.decodeIfPresent(String.self, forKey: .itemCommandID)
+        searchable = try container.decodeIfPresent(Bool.self, forKey: .searchable) ?? false
+        categories = try container.decodeIfPresent([String].self, forKey: .categories) ?? []
+        pinCommandID = try container.decodeIfPresent(String.self, forKey: .pinCommandID)
+        deleteCommandID = try container.decodeIfPresent(String.self, forKey: .deleteCommandID)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -166,6 +197,10 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         try container.encode(systemImage, forKey: .systemImage)
         try container.encodeIfPresent(pageURL, forKey: .pageURL)
         try container.encodeIfPresent(itemCommandID, forKey: .itemCommandID)
+        try container.encode(searchable, forKey: .searchable)
+        try container.encode(categories, forKey: .categories)
+        try container.encodeIfPresent(pinCommandID, forKey: .pinCommandID)
+        try container.encodeIfPresent(deleteCommandID, forKey: .deleteCommandID)
     }
 }
 
@@ -259,6 +294,12 @@ public struct ToolStatusLine: Codable, Sendable, Equatable {
     public var samples: [Double]
     /// 有图时外壳画图，不再把标题和短指标各占一行。
     public var figures: [StatusFigure]
+    /// 为真时只参与提醒，不当菜单栏图标和左耳翼的指标。旧帧缺这个字段时仍可作指标。
+    public var alertOnly: Bool
+    /// 提示卡片正文。空则外壳改用短指标。
+    public var detail: String
+    /// 提示卡片里的预览图。没有图时为 nil。
+    public var imagePath: String?
 
     public init(
         id: String,
@@ -268,7 +309,10 @@ public struct ToolStatusLine: Codable, Sendable, Equatable {
         readings: [ToolReading] = [],
         samples: [Double] = [],
         indicator: String = "",
-        figures: [StatusFigure] = []
+        figures: [StatusFigure] = [],
+        alertOnly: Bool = false,
+        detail: String = "",
+        imagePath: String? = nil
     ) {
         self.id = id
         self.text = text
@@ -278,6 +322,9 @@ public struct ToolStatusLine: Codable, Sendable, Equatable {
         self.readings = readings
         self.samples = samples
         self.figures = figures
+        self.alertOnly = alertOnly
+        self.detail = detail
+        self.imagePath = imagePath
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -289,6 +336,9 @@ public struct ToolStatusLine: Codable, Sendable, Equatable {
         case readings
         case samples
         case figures
+        case alertOnly
+        case detail
+        case imagePath
     }
 
     /// 旧帧只有 `isWarning`。真当作告警，假当作静默。有 `level` 时以它为准。
@@ -306,6 +356,9 @@ public struct ToolStatusLine: Codable, Sendable, Equatable {
         readings = try container.decodeIfPresent([ToolReading].self, forKey: .readings) ?? []
         samples = try container.decodeIfPresent([Double].self, forKey: .samples) ?? []
         figures = try container.decodeIfPresent([StatusFigure].self, forKey: .figures) ?? []
+        alertOnly = try container.decodeIfPresent(Bool.self, forKey: .alertOnly) ?? false
+        detail = try container.decodeIfPresent(String.self, forKey: .detail) ?? ""
+        imagePath = try container.decodeIfPresent(String.self, forKey: .imagePath)
         let legacyWarning = try deprecated.decodeIfPresent(Bool.self, forKey: .isWarning)
         if let level = try container.decodeIfPresent(StatusLevel.self, forKey: .level) {
             self.level = level
@@ -324,6 +377,9 @@ public struct ToolStatusLine: Codable, Sendable, Equatable {
         try container.encode(readings, forKey: .readings)
         try container.encode(samples, forKey: .samples)
         try container.encode(figures, forKey: .figures)
+        try container.encode(alertOnly, forKey: .alertOnly)
+        try container.encode(detail, forKey: .detail)
+        try container.encodeIfPresent(imagePath, forKey: .imagePath)
     }
 }
 
@@ -332,12 +388,54 @@ public struct ToolListItem: Codable, Sendable, Equatable {
     public var title: String
     public var subtitle: String
     public var imagePath: String?
+    /// 外壳用来画分类芯片。空字符串表示不参加分类。
+    public var category: String
+    /// 固定的条目排在未固定之前。外壳只按这个标记画，不自己排序。
+    public var pinned: Bool
 
-    public init(id: String, title: String, subtitle: String = "", imagePath: String? = nil) {
+    public init(
+        id: String,
+        title: String,
+        subtitle: String = "",
+        imagePath: String? = nil,
+        category: String = "",
+        pinned: Bool = false
+    ) {
         self.id = id
         self.title = title
         self.subtitle = subtitle
         self.imagePath = imagePath
+        self.category = category
+        self.pinned = pinned
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case title
+        case subtitle
+        case imagePath
+        case category
+        case pinned
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        subtitle = try container.decodeIfPresent(String.self, forKey: .subtitle) ?? ""
+        imagePath = try container.decodeIfPresent(String.self, forKey: .imagePath)
+        category = try container.decodeIfPresent(String.self, forKey: .category) ?? ""
+        pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(title, forKey: .title)
+        try container.encode(subtitle, forKey: .subtitle)
+        try container.encodeIfPresent(imagePath, forKey: .imagePath)
+        try container.encode(category, forKey: .category)
+        try container.encode(pinned, forKey: .pinned)
     }
 }
 
