@@ -567,10 +567,6 @@ public enum CanopySupportPaths {
         return base.appendingPathComponent("CanopyDeck", isDirectory: true)
     }
 
-    public static func pluginsDirectory() -> URL {
-        root().appendingPathComponent("Plugins", isDirectory: true)
-    }
-
     public static func socketFile() -> URL {
         root().appendingPathComponent("mcp.sock")
     }

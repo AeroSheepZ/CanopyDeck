@@ -43,13 +43,7 @@ enum CanopyMCPMain {
                 "paths": ["type": "array", "items": ["type": "string"]]
             ], required: ["commandID"]),
             tool("read_logs", "读取插件日志", [:]),
-            tool("read_status", "读取已登记的指标", [:]),
-            tool("reload_plugins", "重载插件文件夹", [:]),
-            tool("plugin_template", "返回一份脚本插件模板", [:]),
-            tool("write_plugin", "把脚本写进插件文件夹并重载", [
-                "name": ["type": "string"],
-                "contents": ["type": "string"]
-            ], required: ["name", "contents"])
+            tool("read_status", "读取已登记的指标", [:])
         ]
     }
 
@@ -79,16 +73,6 @@ enum CanopyMCPMain {
             return ask(["op": "logs"])
         case "read_status":
             return ask(["op": "status"])
-        case "reload_plugins":
-            return ask(["op": "reload"])
-        case "plugin_template":
-            return ask(["op": "template"])
-        case "write_plugin":
-            return ask([
-                "op": "write",
-                "name": arguments["name"] as? String ?? "",
-                "contents": arguments["contents"] as? String ?? ""
-            ])
         default:
             return "未知工具"
         }

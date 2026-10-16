@@ -28,6 +28,5 @@ extension Kernel {
             displayName: "暂存架",
             executableName: "CanopyAirDrop"
         ))
-        install(ScriptFolderPlugin())
     }
 }

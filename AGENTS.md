@@ -37,13 +37,13 @@
 └── 装卸器 + 登记表 + 事件 + 配置。不创建窗口。装卸器本身不是插件。
         ↑ 登记服务                          ↑ 登记状态 / 命令 / 面板 / 拖放
 服务插件                                  工具插件（不认识任何外壳）
-└── 屏幕、权限、热键、访达路径               └── SysPulse、OpenInTerminal、剪贴板、暂存架、脚本、本地 MCP
+└── 屏幕、权限、热键、访达路径               └── SysPulse、OpenInTerminal、剪贴板、暂存架、本地 MCP
 ```
 
 | 放进内核 | 放进外壳 | 放进工具 |
 | :-- | :-- | :-- |
 | 装卸、依赖、卸载时撤回登记 | 自己的窗口、命中、动画、本外壳的交互规则 | 状态、命令、面板数据、拖放处理 |
-| 配置仓储 | 刘海：几何、状态机、弹簧、穿透 | 采样、打开外部应用、脚本执行 |
+| 配置仓储 | 刘海：几何、状态机、弹簧、穿透 | 采样、打开外部应用 |
 | 事件转发 | 菜单栏：状态项、甲板、设置窗口 | |
 | 登记表：状态 / 命令 / 面板 / 拖放 / 服务 | | |
 
@@ -96,7 +96,7 @@ CanopyDeck 是给自己用的 macOS 工具台。工具登记进内核；刘海�
 | **网络请求**  | 原生 URLSession + async/await                       | 纯标准库实现轻量网络通讯，严禁引入 Alamofire 等冗余第三方网络包。                                                                            |
 | **扩展系统**  | 内核登记表 + 外壳 / 服务 / 工具三类插件（契约与迁移见 `docs/PluginSystemDesign.md`） | 工具逻辑一律独立进程，崩溃不带走应用。应用进程只跑内核与外壳。120Hz 绘制留在刘海外壳插件内。内核源码不得出现刘海、耳翼、唤出区。 |
 | **权限管理**  | Accessibility、ScreenCapture、Finder 自动化三探针        | 统一由 `PermissionManager` 集中检测与引导。辅助功能与访达自动化为当前消费项；屏幕录制仍只是探针。未授权时显式降级并在日志暴露，杜绝隐性失效。插件不自行弹 TCC。 |
-| **测试与质量** | Swift Testing + XCTest                            | 基于 Apple 官方全新 Swift Testing 框架，全量覆盖几何测绘、状态机、持久化仓储、权限探针、工具帧与脚本解析。                                                    |
+| **测试与质量** | Swift Testing + XCTest                            | 基于 Apple 官方全新 Swift Testing 框架，全量覆盖几何测绘、状态机、持久化仓储、权限探针与工具帧。                                                    |
 
 ### 1.2 现行目录
 
@@ -126,7 +126,7 @@ CanopyDeck/
 │   │   ├── Permissions/              # 系统权限检测与授权引导 (PermissionManager, PermissionType)
 │   │   └── Persistence/              # 用户偏好单一真实来源、持久化与取值边界 (SettingsStore, UserSettings, SettingsLimits)
 │   ├── Host/                         # 刘海外壳的槽位视图，以及与甲板共用的实况页 (IslandHostView, PluginLiveSurface, DeckPageView, PluginToastSurface)
-│   ├── Kernel/                       # 装卸、登记、外部工具进程、脚本文件夹、本地套接字
+│   ├── Kernel/                       # 装卸、登记、外部工具进程、本地套接字
 │   ├── Services/                     # 访达路径服务插件
 │   └── Shells/                       # 刘海外壳
 ├── Sources/CanopyToolWire/           # 工具进程与宿主之间的长度前缀帧
@@ -139,7 +139,7 @@ CanopyDeck/
     ├── GlobalHotKeyManagerTests.swift# 全局热键注册、按键事件匹配与冲突检测测试
     ├── SettingsStoreTests.swift      # 偏好默认值、持久化更新重载、schema 演进兼容解码与 Keychain 敏感凭据存取测试
     ├── PermissionManagerTests.swift  # 权限类型枚举、深层路由 URL 与状态判定测试
-    └── ToolWireTests.swift           # 工具帧往返、Raycast 标题与 SwiftBar 输出解析
+    └── ToolWireTests.swift           # 工具帧往返
 ```
 
 ### 1.3 刘海外壳内部的数据流

@@ -92,17 +92,6 @@ public enum KernelMCPBridge {
             text = kernel.logs.joined(separator: "\n")
         case "status":
             text = statusReport(kernel)
-        case "reload":
-            scriptPlugin()?.reload()
-            text = "已重载"
-        case "template":
-            text = ScriptFolderPlugin.templateSource()
-        case "write":
-            guard let name = request.name, let contents = request.contents, let scripts = scriptPlugin() else {
-                text = "脚本插件未安装"
-                break
-            }
-            text = scripts.writeScript(named: name, contents: contents)
         default:
             text = "未知操作"
         }
@@ -162,10 +151,6 @@ public enum KernelMCPBridge {
         }
     }
 
-    private static func scriptPlugin() -> ScriptFolderPlugin? {
-        Kernel.shared.plugins.first { $0.id == ScriptFolderPlugin.PLUGIN_ID } as? ScriptFolderPlugin
-    }
-
     private static func encode(_ reply: MCPReply) -> String {
         guard let data = try? JSONEncoder().encode(reply) else { return "" }
         return String(data: data, encoding: .utf8) ?? ""
@@ -177,8 +162,6 @@ struct MCPRequest: Codable {
     var op: String
     var commandID: String?
     var paths: [String]?
-    var name: String?
-    var contents: String?
 }
 
 struct MCPReply: Codable {
