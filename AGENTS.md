@@ -37,7 +37,7 @@
 └── 装卸器 + 登记表 + 事件 + 配置。不创建窗口。装卸器本身不是插件。
         ↑ 登记服务                          ↑ 登记状态 / 命令 / 面板 / 拖放
 服务插件                                  工具插件（不认识任何外壳）
-└── 屏幕、权限、热键、访达路径               └── SysPulse、OpenInTerminal、剪贴板、AirDrop、脚本、本地 MCP
+└── 屏幕、权限、热键、访达路径               └── SysPulse、OpenInTerminal、剪贴板、暂存架、脚本、本地 MCP
 ```
 
 | 放进内核 | 放进外壳 | 放进工具 |
@@ -130,7 +130,7 @@ CanopyDeck/
 │   ├── Services/                     # 访达路径服务插件
 │   └── Shells/                       # 刘海外壳
 ├── Sources/CanopyToolWire/           # 工具进程与宿主之间的长度前缀帧
-├── Sources/Tools/                    # SysPulse、OpenInTerminal、剪贴板、AirDrop、CanopyMCP，各自独立进程
+├── Sources/Tools/                    # SysPulse、OpenInTerminal、剪贴板、暂存架、CanopyMCP，各自独立进程
 └── Tests/CanopyDeckTests/            # Swift Testing 自动化单元测试套件
     ├── NotchGeometryTests.swift      # 物理刘海居中计算、外接屏 0 宽隐退、热区跨度参数化与几何相等性测试
     ├── IslandStateMachineTests.swift # 紧凑态初始值、手动切换、插槽填充者流转复位与防抖撤销测试
@@ -382,6 +382,8 @@ CanopyDeck/
 - **唤出区只服务物理刘海屏**：光标距离屏幕顶边缘小于等于阈值即判定进入唤出区，阈值唯一出处为 `NotchGeometry.topEdgeHotZoneThreshold(hasPhysicalNotch:externalHotZoneDepth:)` 的刘海分支，取固定浅阈值。平直屏不建岛，运行时不读取已废弃的外接屏热区偏好；
 
 - **悬停意图唯一所有者**：悬停的进入与离开判定**只由** **`InteractionMonitor`** **作出**，判定区域 = 本屏灵动岛胶囊交互矩形（`IslandLayoutEngine.capsuleScreenRect`）∪ 顶边缘唤出区。视图层严禁再自行判定 hover（如 SwiftUI `onHover`）。两个判定源会让各自的可撤销未决定时器互相抵消——视图层刚请求展开，监控层的下一条鼠标事件就把它撤销，表现为「只能点击唤出」。该缺陷属 2.1 单一真实来源被破坏，**是应用层缺陷而非 macOS 机制限制**；
+
+- **拖放展开不是悬停**：文件拖进屏幕顶部正中、范围与展开实况页同宽同高（`FluidTheme.Dimension.LAUNCHER_EXPANDED_WIDTH`、`FluidTheme.Dimension.DECK_PAGE_HEIGHT`）时打开暂存架。刘海外壳开着且当前有物理刘海屏，就展开岛；刘海关着、菜单栏外壳开着，就打开甲板，也认状态项下方甲板即将占据的那一块。这次展开不走悬停定时器，打开甲板时不抢键。拖放进行时岛的窗口层级降到拖放影像之下（`IslandPanel.fileDragLevel`），松手后恢复 `IslandPanel.restingLevel`。系统分享面板开着时降到 `IslandPanel.sharingLevel`，关掉后再恢复。没放下就离开岛，或甲板是这次拖开的并且松手仍没放下，等待 `FluidTheme.Timing.SHELF_DRAG_CLOSE_DELAY` 后收回。分享面板还开着时不收回。菜单栏图标不接收这次拖放；
 
 - **移入意图识别防抖**：悬停响应延迟默认值派生自常量 `FluidTheme.Timing.HOVER_EXPAND_DELAY`，运行时以用户设置 `UserSettings.hoverExpandDelayMs` 为准，光标快速划过顶部不触发展开；
 

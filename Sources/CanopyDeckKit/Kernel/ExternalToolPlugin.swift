@@ -101,6 +101,13 @@ public final class ExternalToolPlugin: CanopyPlugin {
                         if response.paste, await FrontAppPaste.deliver() {
                             return FrontAppPaste.pastedMessage
                         }
+                        if response.share {
+                            let urls = context.paths.map { URL(fileURLWithPath: $0) }
+                            if ShelfShare.shared.sendAirDrop(urls) {
+                                return "已打开分享"
+                            }
+                            return "无法打开分享"
+                        }
                         return response.message
                     }
                     return "工具无响应"
@@ -125,7 +132,8 @@ public final class ExternalToolPlugin: CanopyPlugin {
                     pinCommandID: spec.pinCommandID,
                     deleteCommandID: spec.deleteCommandID,
                     toolbarCommandID: spec.toolbarCommandID,
-                    openCommandID: spec.openCommandID
+                    openCommandID: spec.openCommandID,
+                    shelf: spec.shelf
                 )
             })
             kernel.replacePreferenceFields(
@@ -248,8 +256,8 @@ final class ToolSession: @unchecked Sendable {
                     onEvent(.panelItems(panelID: panelID, items: items))
                 case .log(let line):
                     onEvent(.log(line))
-                case .result(let requestID, let message, let items, let paste):
-                    self?.finish(requestID: requestID, result: ToolCallResult(message: message, items: items, paste: paste))
+                case .result(let requestID, let message, let items, let paste, let share):
+                    self?.finish(requestID: requestID, result: ToolCallResult(message: message, items: items, paste: paste, share: share))
                 case .perform, .dropFiles, .preferences, .shutdown:
                     break
                 }
@@ -316,6 +324,7 @@ struct ToolCallResult: Sendable {
     var message: String
     var items: [ToolListItem]
     var paste: Bool = false
+    var share: Bool = false
 }
 
 enum ToolExecutableLocator {

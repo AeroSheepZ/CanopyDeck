@@ -24,6 +24,7 @@ final class PluginLiveSurface: IslandSurface {
         guard let ownerID = kernel.resolvedOwnerID() else { return nil }
         let name = kernel.plugins.first { $0.id == ownerID }?.displayName ?? ownerID
         let icon = kernel.statuses.first { $0.ownerID == ownerID }?.systemImage
+            ?? kernel.panels.first { $0.ownerID == ownerID }?.systemImage
             ?? kernel.commands.first { $0.ownerID == ownerID }?.systemImage
             ?? "circle"
         return AnyView(wingIdentity(icon: icon, name: name))

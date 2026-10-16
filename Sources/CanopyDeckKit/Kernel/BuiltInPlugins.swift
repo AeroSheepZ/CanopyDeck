@@ -25,7 +25,7 @@ extension Kernel {
         ))
         install(ExternalToolPlugin(
             id: "com.canopydeck.plugin.airdrop",
-            displayName: "AirDrop",
+            displayName: "暂存架",
             executableName: "CanopyAirDrop"
         ))
         install(ScriptFolderPlugin())

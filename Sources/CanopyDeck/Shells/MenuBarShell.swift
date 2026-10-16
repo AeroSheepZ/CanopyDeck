@@ -30,9 +30,32 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
             self?.presentDirectResult(title: title, message: message, isFailure: isFailure)
         }
         syncHUD()
+        NotchShelfDrag.shared.deckIsVisible = { [weak self] in
+            self?.isDeckVisible ?? false
+        }
+        NotchShelfDrag.shared.deckApproachContains = { [weak self] point in
+            self?.dragApproachContains(point) ?? false
+        }
+        NotchShelfDrag.shared.presentDeck = { [weak self] in
+            self?.presentDeckForDrag()
+        }
+        NotchShelfDrag.shared.closeDeck = { [weak self] in
+            self?.closeDeck()
+        }
+        NotchShelfDrag.shared.sharePresentationChanged = { [weak self] presenting in
+            self?.setDeckShareLevel(presenting)
+        }
+        NotchShelfDrag.shared.start()
     }
 
     func deactivate() {
+        NotchShelfDrag.shared.deckIsVisible = nil
+        NotchShelfDrag.shared.deckApproachContains = nil
+        NotchShelfDrag.shared.presentDeck = nil
+        NotchShelfDrag.shared.closeDeck = nil
+        NotchShelfDrag.shared.sharePresentationChanged = nil
+        setDeckShareLevel(false)
+        NotchShelfDrag.shared.stop()
         closeDeck()
         closeHUD()
         MessageCenter.shared.onPresentationChange = nil
@@ -113,17 +136,42 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
     }
 
     func presentDeck() {
+        showDeck(makeKey: true)
+    }
+
+    /// 分享面板开着时甲板降到它下面，关掉后回到菜单层。
+    private func setDeckShareLevel(_ presenting: Bool) {
+        deckPanel?.level = presenting ? NotchShelfDrag.sharingWindowLevel : .popUpMenu
+    }
+
+    /// 拖放把甲板打开。不成为键窗，否则系统会取消这次拖放。
+    private func presentDeckForDrag() {
+        if isDeckVisible {
+            deckPanel?.orderFrontRegardless()
+            return
+        }
+        showDeck(makeKey: false)
+    }
+
+    private var isDeckVisible: Bool {
+        deckPanel?.isVisible == true
+    }
+
+    private func showDeck(makeKey: Bool) {
         let width = FluidTheme.Dimension.LAUNCHER_EXPANDED_WIDTH
         let height = FluidTheme.Dimension.DECK_PAGE_HEIGHT
         let host = NSHostingView(rootView: DeckPanelView())
         host.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        host.registerForDraggedTypes([.fileURL, .URL, .string])
         let panel = deckPanel ?? makeDeckPanel(content: host, acceptsKey: true)
         panel.contentView = host
         panel.setContentSize(NSSize(width: width, height: height))
         deckPanel = panel
         placeDeck(panel)
         panel.orderFrontRegardless()
-        panel.makeKey()
+        if makeKey {
+            panel.makeKey()
+        }
         NotchShell.shared.setHoverExpandSuspended(true)
         installDeckMonitors()
         MessageCenter.shared.deckVisible = true
@@ -257,23 +305,38 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
     }
 
     private func placeDeck(_ panel: NSPanel) {
-        guard let button = statusItem?.button, let buttonWindow = button.window else {
+        guard let frame = deckFrame(forSize: panel.frame.size) else {
             panel.center()
             return
         }
+        panel.setFrameOrigin(frame.origin)
+    }
+
+    /// 甲板即将占据的屏幕区域，外加状态项本身。状态项只负责把甲板唤出来，不接收投放。
+    private func dragApproachContains(_ point: NSPoint) -> Bool {
+        let size = NSSize(
+            width: FluidTheme.Dimension.LAUNCHER_EXPANDED_WIDTH,
+            height: FluidTheme.Dimension.DECK_PAGE_HEIGHT
+        )
+        if let frame = deckFrame(forSize: size), frame.contains(point) {
+            return true
+        }
+        guard let button = statusItem?.button, let buttonWindow = button.window else { return false }
         let rect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
-        let size = panel.frame.size
-        guard let screen = buttonWindow.screen ?? NSScreen.main else {
-            panel.center()
-            return
-        }
+        return rect.contains(point)
+    }
+
+    private func deckFrame(forSize size: NSSize) -> NSRect? {
+        guard let button = statusItem?.button, let buttonWindow = button.window else { return nil }
+        let rect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
+        guard let screen = buttonWindow.screen ?? NSScreen.main else { return nil }
         var origin = NSPoint(x: rect.midX - size.width / 2, y: rect.minY - size.height)
         let visible = screen.visibleFrame
         origin.x = min(max(origin.x, visible.minX), visible.maxX - size.width)
         if origin.y < visible.minY {
             origin.y = rect.maxY
         }
-        panel.setFrameOrigin(origin)
+        return NSRect(origin: origin, size: size)
     }
 
     private func installDeckMonitors() {

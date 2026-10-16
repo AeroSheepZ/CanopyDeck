@@ -81,22 +81,25 @@ private struct PanelItemList: View {
             if categories.count > 1 {
                 categoryChips(categories)
             }
-            if items.isEmpty {
-                hint("没有条目")
-            } else if shown.isEmpty {
-                hint("没有匹配的条目")
-            } else {
-                if panel.itemCommandID != nil, !panel.searchable, panel.pinCommandID == nil {
-                    hint("点按一条即可用")
-                }
-                VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
-                    ForEach(shown) { item in
-                        itemRow(item)
+            ScrollView(.vertical, showsIndicators: false) {
+                if items.isEmpty {
+                    hint("没有条目")
+                } else if shown.isEmpty {
+                    hint("没有匹配的条目")
+                } else {
+                    if panel.itemCommandID != nil, !panel.searchable, panel.pinCommandID == nil {
+                        hint("点按一条即可用")
+                    }
+                    VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
+                        ForEach(shown) { item in
+                            itemRow(item)
+                        }
                     }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onChange(of: categories) { _, names in
             if let category, !names.contains(category) {
                 self.category = nil
@@ -161,6 +164,7 @@ private struct PanelItemList: View {
                 }
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {

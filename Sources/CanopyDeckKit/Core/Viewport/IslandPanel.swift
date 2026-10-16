@@ -5,6 +5,11 @@ import AppKit
 /// 采用 StableViewport 模式：窗口 Frame 固定且常驻吸顶，杜绝频繁创建/销毁导致的渲染撕裂
 final class IslandPanel: NSPanel {
     let displayID: CGDirectDisplayID
+    /// 平时高于全屏窗口。拖放进行时必须降到拖放影像下面，影像才能盖住岛，系统也才会把投放交过来。
+    static let restingLevel = NSWindow.Level.screenSaver
+    static let fileDragLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.draggingWindow)) - 1)
+    /// 系统分享窗口在这一层之上。分享开着时岛降到这里，面板才看得见。
+    static let sharingLevel = NSWindow.Level.floating
 
     init(contentRect: NSRect, displayID: CGDirectDisplayID) {
         self.displayID = displayID
@@ -30,7 +35,7 @@ final class IslandPanel: NSPanel {
         self.isMovableByWindowBackground = false
         
         // 2. 窗口层级：高于普通应用与全屏窗口，但不遮挡系统级安全面板
-        self.level = .screenSaver
+        self.level = Self.restingLevel
         
         // 3. 空间集合行为：漫游所有 Spaces、全屏辅助、不参与 Cmd+` 循环
         self.collectionBehavior = [

@@ -144,6 +144,8 @@ public struct PanelContribution: Identifiable {
     public var toolbarCommandID: String?
     /// 条目带打开标记时，行内要执行的命令。参数是这条的标识。
     public var openCommandID: String?
+    /// 为真时这一页是暂存架，不画成普通列表。
+    public var shelf: Bool
 
     public init(
         id: String,
@@ -157,7 +159,8 @@ public struct PanelContribution: Identifiable {
         pinCommandID: String? = nil,
         deleteCommandID: String? = nil,
         toolbarCommandID: String? = nil,
-        openCommandID: String? = nil
+        openCommandID: String? = nil,
+        shelf: Bool = false
     ) {
         self.id = id
         self.ownerID = ownerID
@@ -171,6 +174,7 @@ public struct PanelContribution: Identifiable {
         self.deleteCommandID = deleteCommandID
         self.toolbarCommandID = toolbarCommandID
         self.openCommandID = openCommandID
+        self.shelf = shelf
     }
 }
 
@@ -275,7 +279,7 @@ public enum HotKeyAction: Equatable, Sendable {
 public protocol CanopyPlugin: AnyObject {
     var id: String { get }
     var displayName: String { get }
-    /// 服务插件为真。设置页据此与工具分开，避免和剪贴板、AirDrop 排在一起。
+    /// 服务插件为真。设置页据此与工具分开，避免和剪贴板、暂存架排在一起。
     var isService: Bool { get }
     var serviceDependencies: [String] { get }
     func activate(_ kernel: Kernel)
@@ -754,9 +758,15 @@ public final class Kernel {
         resultGeneration += 1
     }
 
-    /// 外壳收到文件时转交的拖放。优先 AirDrop。
+    /// 外壳收到文件时转交的拖放。优先暂存架。
     public func preferredDropID() -> String? {
         drops.first { $0.id == "com.canopydeck.plugin.airdrop.send" }?.id ?? drops.first?.id
+    }
+
+    /// 当前优先拖放属于哪一个插件。没有拖放时为 nil。
+    public func preferredDropOwnerID() -> String? {
+        guard let id = preferredDropID() else { return nil }
+        return drops.first { $0.id == id }?.ownerID
     }
 
     public func performDrop(_ id: String, urls: [URL]) async {

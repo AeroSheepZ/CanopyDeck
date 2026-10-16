@@ -31,38 +31,57 @@ public struct DeckContentView: View {
     }
 
     public var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
-                ownerSwitcher
-                if let selectedStatus {
-                    statusCard(selectedStatus)
-                } else if ownerID == nil {
-                    Text("没有正在登记的状态")
-                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                        .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
-                }
-                if let ownerID {
-                    if kernel.commands.contains(where: { $0.ownerID == ownerID && $0.needsFinderTargets }) {
-                        FinderCommandCard(kernel: kernel, ownerID: ownerID, preview: finderPreview)
-                            .task(id: ownerID) {
-                                finderPreview = FinderTargetPreview()
-                                while !Task.isCancelled {
-                                    await refreshFinderTarget()
-                                    do {
-                                        try await Task.sleep(for: .seconds(FluidTheme.Timing.FINDER_TARGET_REFRESH_INTERVAL))
-                                    } catch {
-                                        break
-                                    }
-                                }
-                            }
-                    } else {
-                        commandBlock(ownerID: ownerID)
-                    }
-                    panelBlock(ownerID: ownerID)
-                }
+        VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
+            ownerSwitcher
+            if let ownerID {
+                pageBody(ownerID: ownerID)
+            } else if let selectedStatus {
+                statusCard(selectedStatus, fills: true)
+            } else {
+                Text("没有正在登记的状态")
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                    .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
-            .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    /// 切换条以下的一块铺满剩余宽高。有面板时面板吃掉剩余高度，否则状态或命令卡片自己铺满。
+    @ViewBuilder
+    private func pageBody(ownerID: String) -> some View {
+        let hasPanel = kernel.panels.contains { $0.ownerID == ownerID }
+        let showsFinder = kernel.commands.contains { $0.ownerID == ownerID && $0.needsFinderTargets && $0.listed }
+        let showsCommands = !showsFinder && hasLooseCommands(ownerID)
+        if let selectedStatus {
+            statusCard(selectedStatus, fills: !hasPanel && !showsFinder && !showsCommands)
+        }
+        if showsFinder {
+            FinderCommandCard(kernel: kernel, ownerID: ownerID, preview: finderPreview, fills: !hasPanel)
+                .task(id: ownerID) {
+                    finderPreview = FinderTargetPreview()
+                    while !Task.isCancelled {
+                        await refreshFinderTarget()
+                        do {
+                            try await Task.sleep(for: .seconds(FluidTheme.Timing.FINDER_TARGET_REFRESH_INTERVAL))
+                        } catch {
+                            break
+                        }
+                    }
+                }
+        } else {
+            commandBlock(ownerID: ownerID, fills: !hasPanel)
+        }
+        if hasPanel {
+            panelBlock(ownerID: ownerID)
+        }
+    }
+
+    private func hasLooseCommands(_ ownerID: String) -> Bool {
+        let claimed = Set(kernel.panels.filter { $0.ownerID == ownerID }.compactMap(\.toolbarCommandID))
+        return kernel.commands.contains {
+            $0.ownerID == ownerID && $0.listed && !$0.showsPage && !claimed.contains($0.id)
         }
     }
 
@@ -91,7 +110,7 @@ public struct DeckContentView: View {
                             let panel = kernel.panels.first { $0.ownerID == slot.ownerID }
                             ownerChip(
                                 title: ownerName(slot.ownerID),
-                                systemImage: command?.systemImage ?? panel?.systemImage ?? "square.grid.2x2",
+                                systemImage: panel?.systemImage ?? command?.systemImage ?? "square.grid.2x2",
                                 warning: false,
                                 selected: ownerID == slot.ownerID
                             ) {
@@ -101,6 +120,7 @@ public struct DeckContentView: View {
                     }
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -146,11 +166,11 @@ public struct DeckContentView: View {
         return status.indicator.isEmpty ? name : singleLine(status.indicator)
     }
 
-    private func statusCard(_ status: StatusContribution) -> some View {
+    private func statusCard(_ status: StatusContribution, fills: Bool) -> some View {
         let owner = ownerName(status.ownerID)
         let switcherVisible = pageSlots.count > 1
         let showName = showsOwnerName && !switcherVisible
-        return VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_ITEM_SPACING) {
+        let content = VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_ITEM_SPACING) {
             if showName {
                 Text(owner)
                     .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
@@ -173,20 +193,31 @@ public struct DeckContentView: View {
             }
             StatusDetailView(status: status)
         }
-        .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
         .frame(maxWidth: .infinity, alignment: .leading)
+        return Group {
+            if fills {
+                ScrollView(.vertical, showsIndicators: false) {
+                    content
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                content
+            }
+        }
+        .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
+        .frame(maxWidth: .infinity, maxHeight: fills ? .infinity : nil, alignment: .topLeading)
         .background(Color.white.opacity(FluidTheme.Chrome.FACE_CARD_BACKGROUND_OPACITY))
         .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Chrome.FACE_CARD_CORNER_RADIUS, style: .continuous))
     }
 
     @ViewBuilder
-    private func commandBlock(ownerID: String) -> some View {
+    private func commandBlock(ownerID: String, fills: Bool) -> some View {
         let claimed = Set(kernel.panels.filter { $0.ownerID == ownerID }.compactMap(\.toolbarCommandID))
         let commands = kernel.commands.filter {
             $0.ownerID == ownerID && $0.listed && !$0.showsPage && !claimed.contains($0.id)
         }
         if !commands.isEmpty {
-            VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
+            let rows = VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
                 ForEach(commands) { command in
                     Button {
                         let id = command.id
@@ -212,8 +243,19 @@ public struct DeckContentView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
             .frame(maxWidth: .infinity, alignment: .leading)
+            Group {
+                if fills {
+                    ScrollView(.vertical, showsIndicators: false) {
+                        rows
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                } else {
+                    rows
+                }
+            }
+            .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
+            .frame(maxWidth: .infinity, maxHeight: fills ? .infinity : nil, alignment: .topLeading)
             .background(Color.white.opacity(FluidTheme.Chrome.FACE_CARD_BACKGROUND_OPACITY))
             .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Chrome.FACE_CARD_CORNER_RADIUS, style: .continuous))
         }
@@ -254,13 +296,20 @@ public struct DeckContentView: View {
                         }
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
             }
-            if let shownID, panels.contains(where: { $0.id == shownID }) {
-                PanelContentView(kernel: kernel, panelID: shownID)
-                    .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.white.opacity(FluidTheme.Chrome.FACE_CARD_BACKGROUND_OPACITY))
-                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Chrome.FACE_CARD_CORNER_RADIUS, style: .continuous))
+            if let shownID, let panel = panels.first(where: { $0.id == shownID }) {
+                Group {
+                    if panel.shelf {
+                        ShelfPage()
+                    } else {
+                        PanelContentView(kernel: kernel, panelID: shownID, fillsContainer: true)
+                    }
+                }
+                .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(Color.white.opacity(FluidTheme.Chrome.FACE_CARD_BACKGROUND_OPACITY))
+                .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Chrome.FACE_CARD_CORNER_RADIUS, style: .continuous))
             }
         }
     }
@@ -295,13 +344,14 @@ private struct FinderCommandCard: View {
     var kernel: Kernel
     var ownerID: String
     var preview: FinderTargetPreview
+    var fills: Bool
 
     private var commands: [CommandContribution] {
         kernel.commands.filter { $0.ownerID == ownerID && $0.listed && !$0.showsPage }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
+        let rows = VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
             targetHeader
             if !commands.isEmpty {
                 Rectangle()
@@ -312,8 +362,19 @@ private struct FinderCommandCard: View {
                 commandRow(command)
             }
         }
-        .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
         .frame(maxWidth: .infinity, alignment: .leading)
+        Group {
+            if fills {
+                ScrollView(.vertical, showsIndicators: false) {
+                    rows
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                rows
+            }
+        }
+        .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
+        .frame(maxWidth: .infinity, maxHeight: fills ? .infinity : nil, alignment: .topLeading)
         .background(Color.white.opacity(FluidTheme.Chrome.FACE_CARD_BACKGROUND_OPACITY))
         .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Chrome.FACE_CARD_CORNER_RADIUS, style: .continuous))
     }

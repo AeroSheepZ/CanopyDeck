@@ -24,12 +24,14 @@ public final class NotchShell: CanopyPlugin {
         running = true
         forwardExpanded()
         IslandWindowCoordinator.shared.start()
+        NotchShelfDrag.shared.start()
         MessageCenter.shared.notePresentationChanged()
     }
 
     public func deactivate() {
         guard running else { return }
         running = false
+        NotchShelfDrag.shared.stop()
         Kernel.shared.removeResultHandler(id: id)
         IslandSurfaceResolver.shared.unregister(id: .pluginToast)
         IslandWindowCoordinator.shared.stop()

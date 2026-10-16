@@ -66,6 +66,7 @@ public struct DeckPageView: View {
                 .overlay(Color.white.opacity(FluidTheme.Chrome.FACE_CARD_BACKGROUND_OPACITY))
             footer
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private var footer: some View {

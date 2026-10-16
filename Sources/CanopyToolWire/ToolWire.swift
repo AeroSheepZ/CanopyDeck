@@ -6,7 +6,8 @@ public enum ToolEnvelope: Codable, Sendable, Equatable {
     case status(ToolStatusLine)
     case panelItems(panelID: String, items: [ToolListItem])
     /// `paste` 为真时，宿主在辅助功能已经授权的前提下，把当前剪贴板粘进先前的应用。缺省不粘贴。
-    case result(requestID: String, message: String, items: [ToolListItem], paste: Bool = false)
+    /// `share` 为真时，宿主用隔空投送发送这次命令带回的路径。缺省不分享。
+    case result(requestID: String, message: String, items: [ToolListItem], paste: Bool = false, share: Bool = false)
     case log(String)
     case perform(requestID: String, commandID: String, paths: [String])
     case dropFiles(requestID: String, dropID: String, paths: [String])
@@ -147,6 +148,8 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
     public var toolbarCommandID: String?
     /// 条目带打开标记时，行内要执行的命令。参数是这条的标识。
     public var openCommandID: String?
+    /// 为真时外壳把这一页画成暂存架：左侧分享区，右侧留下拖进来的文件。
+    public var shelf: Bool
 
     public init(
         id: String,
@@ -159,7 +162,8 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         pinCommandID: String? = nil,
         deleteCommandID: String? = nil,
         toolbarCommandID: String? = nil,
-        openCommandID: String? = nil
+        openCommandID: String? = nil,
+        shelf: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -172,6 +176,7 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         self.deleteCommandID = deleteCommandID
         self.toolbarCommandID = toolbarCommandID
         self.openCommandID = openCommandID
+        self.shelf = shelf
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -186,6 +191,7 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         case deleteCommandID
         case toolbarCommandID
         case openCommandID
+        case shelf
     }
 
     public init(from decoder: Decoder) throws {
@@ -201,6 +207,7 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         deleteCommandID = try container.decodeIfPresent(String.self, forKey: .deleteCommandID)
         toolbarCommandID = try container.decodeIfPresent(String.self, forKey: .toolbarCommandID)
         openCommandID = try container.decodeIfPresent(String.self, forKey: .openCommandID)
+        shelf = try container.decodeIfPresent(Bool.self, forKey: .shelf) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -216,6 +223,9 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         try container.encodeIfPresent(deleteCommandID, forKey: .deleteCommandID)
         try container.encodeIfPresent(toolbarCommandID, forKey: .toolbarCommandID)
         try container.encodeIfPresent(openCommandID, forKey: .openCommandID)
+        if shelf {
+            try container.encode(shelf, forKey: .shelf)
+        }
     }
 }
 

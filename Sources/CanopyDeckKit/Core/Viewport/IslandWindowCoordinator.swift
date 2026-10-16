@@ -14,6 +14,10 @@ public final class IslandWindowCoordinator {
     private var machinesByDisplay: [CGDirectDisplayID: IslandStateMachine] = [:]
     /// 允许成为 key window 的那块屏。悬停展开不写这里
     private var keyboardDisplayID: CGDirectDisplayID?
+    /// 正在拖文件。新出现的岛也要落在拖放影像下面。
+    private var acceptingFileDrag = false
+    /// 系统分享面板开着。这段时间岛不能盖回去。
+    private var presentingShare = false
     /// 岛从紧凑进入展开。菜单栏外壳用来关掉甲板
     public var onIslandExpanded: (() -> Void)?
     
@@ -166,6 +170,54 @@ public final class IslandWindowCoordinator {
         }
     }
 
+    /// 是否已有一块刘海处于展开。拖放展开用它判断这次是不是自己打开的。
+    public var hasExpandedIsland: Bool {
+        machinesByDisplay.values.contains { $0.currentState.isExpanded }
+    }
+
+    /// 拖放进行时把岛降到拖放影像下面。松手后由 `endFileDrag` 恢复。分享开着时不动层级。
+    func beginFileDrag() {
+        acceptingFileDrag = true
+        guard !presentingShare else { return }
+        applyPanelLevel()
+        for panel in panelsByDisplay.values {
+            panel.orderFrontRegardless()
+        }
+    }
+
+    /// 拖放结束。分享还开着就保持低层级。
+    func endFileDrag() {
+        acceptingFileDrag = false
+        guard !presentingShare else { return }
+        applyPanelLevel()
+    }
+
+    /// 弹出系统分享前把岛降到分享窗口下面。
+    func beginSharePresentation() {
+        presentingShare = true
+        applyPanelLevel()
+    }
+
+    /// 分享面板关闭后恢复。拖放还没结束就回到拖放层级。
+    func endSharePresentation() {
+        presentingShare = false
+        applyPanelLevel()
+    }
+
+    private func applyPanelLevel() {
+        let level: NSWindow.Level
+        if presentingShare {
+            level = IslandPanel.sharingLevel
+        } else if acceptingFileDrag {
+            level = IslandPanel.fileDragLevel
+        } else {
+            level = IslandPanel.restingLevel
+        }
+        for panel in panelsByDisplay.values {
+            panel.level = level
+        }
+    }
+
     /// 在刘海屏上展开实况。没有刘海屏时什么都不做。
     public func expandLiveSurface() {
         guard let displayID = preferredNotchDisplayID() else { return }
@@ -223,6 +275,11 @@ public final class IslandWindowCoordinator {
     private func createPanel(for geometry: NotchGeometry, machine: IslandStateMachine) -> IslandPanel {
         let frame = calculateViewportFrame(for: geometry)
         let panel = IslandPanel(contentRect: frame, displayID: geometry.displayID)
+        if presentingShare {
+            panel.level = IslandPanel.sharingLevel
+        } else if acceptingFileDrag {
+            panel.level = IslandPanel.fileDragLevel
+        }
         
         let rootView = IslandHostView(displayID: geometry.displayID, stateMachine: machine)
         let hostingView = IslandHostingView(rootView: rootView, displayID: geometry.displayID)

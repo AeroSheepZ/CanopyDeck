@@ -295,6 +295,8 @@ public enum FluidTheme {
         public static let LAUNCHER_CONTEXT_INTERVAL: TimeInterval = 2.0
         /// 访达目标页可见时，两次读取之间的间隔。上一次读完才开始计时，页面消失即停。
         public static let FINDER_TARGET_REFRESH_INTERVAL: TimeInterval = 2.0
+        /// 文件拖进顶部区域后又离开、且没有放下时，暂存架收回前的等待。
+        public static let SHELF_DRAG_CLOSE_DELAY: TimeInterval = 0.5
     }
     
     /// 岛内面板通用视觉度量

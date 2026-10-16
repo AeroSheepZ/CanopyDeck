@@ -17,7 +17,7 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
     init(rootView: Content, displayID: CGDirectDisplayID) {
         self.displayID = displayID
         super.init(rootView: rootView)
-        registerForDraggedTypes([.fileURL])
+        registerForDraggedTypes([.fileURL, .URL, .string])
         registerBoundsInvalidation()
     }
     
@@ -41,6 +41,11 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
     }
     
     override func hitTest(_ point: NSPoint) -> NSView? {
+        if let screenPoint = screenPoint(fromLocal: point),
+           NotchShelfDrag.shared.claims(screenPoint),
+           !isExpanded {
+            return self
+        }
         let islandBounds = currentIslandBounds
         guard !islandBounds.isEmpty else {
             return nil
@@ -55,23 +60,57 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        currentIslandBounds.contains(convert(sender.draggingLocation, from: nil)) ? .copy : []
+        dragOperation(for: sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        dragOperation(for: sender)
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if isExpanded { return false }
         let point = convert(sender.draggingLocation, from: nil)
-        guard currentIslandBounds.contains(point) else { return false }
+        guard acceptsShelfDrop(at: point) else { return false }
         guard let urls = sender.draggingPasteboard.readObjects(
             forClasses: [NSURL.self],
             options: [.urlReadingFileURLsOnly: true]
         ) as? [URL], !urls.isEmpty else {
             return false
         }
-        Task { @MainActor in
-            guard let id = Kernel.shared.preferredDropID() else { return }
-            await Kernel.shared.performDrop(id, urls: urls)
+        MainActor.assumeIsolated {
+            NotchShelfDrag.shared.noteDropped()
+            ShelfStore.shared.add(files: urls)
+            if let ownerID = Kernel.shared.preferredDropOwnerID() {
+                Kernel.shared.focus(ownerID: ownerID)
+            }
+            NotchShell.shared.expand()
         }
         return true
+    }
+
+    /// 紧凑时由窗口接住拖放。展开后交回暂存架上的分享区和托盘。
+    private func dragOperation(for sender: NSDraggingInfo) -> NSDragOperation {
+        if isExpanded { return [] }
+        let point = convert(sender.draggingLocation, from: nil)
+        return acceptsShelfDrop(at: point) ? .copy : []
+    }
+
+    /// 紧凑时，文件拖进顶部展开页范围也要接住。
+    private func acceptsShelfDrop(at point: NSPoint) -> Bool {
+        if let screenPoint = screenPoint(fromLocal: point), NotchShelfDrag.shared.claims(screenPoint), !isExpanded {
+            return true
+        }
+        return currentIslandBounds.contains(point)
+    }
+
+    private var isExpanded: Bool {
+        IslandWindowCoordinator.shared.stateMachine(for: displayID)?.currentState.isExpanded ?? false
+    }
+
+    private func screenPoint(fromLocal point: NSPoint) -> NSPoint? {
+        guard let window else { return nil }
+        let inWindow = convert(point, to: nil)
+        return window.convertToScreen(NSRect(origin: inWindow, size: .zero)).origin
     }
     
     /// 计算当前在本地视图坐标系内的有效灵动岛胶囊区域（布局由 IslandLayoutEngine 统一驱动）
