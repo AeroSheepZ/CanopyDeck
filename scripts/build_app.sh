@@ -7,7 +7,7 @@ cd "${PROJECT_DIR}"
 
 APP_NAME="CanopyDeck"
 # 营销版本与构建号。何时修改见 AGENTS.md 4.3。
-APP_VERSION="0.10.14"
+APP_VERSION="0.11.0"
 APP_BUILD_VERSION="26"
 
 # 版本一致性闸门
