@@ -19,7 +19,7 @@ final class HotKeyServicePlugin: CanopyPlugin {
 
     func activate(_ kernel: Kernel) {
         self.kernel = kernel
-        kernel.syncHotKeys = { [weak self] bindings in
+        kernel.hooks.hotKey = { [weak self] bindings in
             self?.apply(bindings)
         }
         apply(kernel.hotKeyBindings)
@@ -27,7 +27,7 @@ final class HotKeyServicePlugin: CanopyPlugin {
 
     func deactivate() {
         releaseApplied()
-        kernel?.syncHotKeys = nil
+        kernel?.hooks.hotKey = nil
         kernel = nil
     }
 

@@ -125,7 +125,7 @@ public enum KernelMCPBridge {
         return lines.joined(separator: "\n")
     }
 
-    private static func figureLines(_ figures: [StatusFigure]) -> [String] {
+    private static func figureLines(_ figures: [CanopyDeckKit.StatusFigure]) -> [String] {
         figures.flatMap { figure -> [String] in
             switch figure {
             case .cores(let label, _, let detail, _, _):
@@ -142,7 +142,7 @@ public enum KernelMCPBridge {
         }
     }
 
-    private static func levelTitle(_ level: StatusLevel) -> String {
+    private static func levelTitle(_ level: CanopyDeckKit.StatusLevel) -> String {
         switch level {
         case .quiet: return "静默"
         case .notice: return "提示"

@@ -17,7 +17,7 @@ extension Kernel {
             executableName: "CanopyOpenInTerminal",
             serviceDependencies: ["com.canopydeck.service.finder"]
         ))
-        // 剪贴板只提醒，不占左耳翼的名额，所以不预留指标位。
+        // 剪贴板只提醒，不预留指标位。
         install(ExternalToolPlugin(
             id: "com.canopydeck.plugin.clipboard",
             displayName: "剪贴板",

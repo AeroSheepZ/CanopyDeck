@@ -131,7 +131,7 @@ public enum ShellMessageRoute {
     private static func absorb(_ kernel: Kernel) {
         let showing = kernel.isEnabled(ShellID.notch) || kernel.isEnabled(ShellID.menuBar)
         var live: Set<String> = []
-        for status in kernel.statuses where status.alertOnly {
+        for status in kernel.statuses where StatusRole.isPrompt(status) {
             live.insert(status.id)
             let token = "\(status.imagePath ?? "")\n\(status.detail)"
             let previous = seenAlertOnly[status.id]

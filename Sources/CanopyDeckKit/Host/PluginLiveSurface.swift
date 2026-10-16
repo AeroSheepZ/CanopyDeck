@@ -1,5 +1,4 @@
 import AppKit
-import CanopyToolWire
 import SwiftUI
 
 /// 刘海外壳看到的实况。状态来自内核登记表，展开主槽与菜单栏甲板是同一块内容。
@@ -63,11 +62,11 @@ final class PluginLiveSurface: IslandSurface {
         !alertStatuses().isEmpty
     }
 
-    /// 右耳翼只留真正的提醒。只提醒的内容预览走提示卡片，不占耳翼。
+    /// 提醒位只留真正的提醒。只提醒的内容走提示，不占这个位置。
     private func alertStatuses() -> [StatusContribution] {
         let leadingID = kernel.leadingStatus()?.id
         let ranked = kernel.statuses.enumerated().filter { _, status in
-            status.id != leadingID && status.level.raisesAlert && !status.alertOnly
+            status.id != leadingID && StatusRole.isAlert(status)
         }.sorted { lhs, rhs in
             let leftRank = lhs.element.level.alertRank
             let rightRank = rhs.element.level.alertRank

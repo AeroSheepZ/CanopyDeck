@@ -204,7 +204,7 @@ enum ShelfPlugin {
 @MainActor
 public enum ShelfHost {
     public static func install(_ kernel: Kernel) {
-        kernel.onSharePaths = { urls in
+        kernel.hooks.share = { urls in
             ShelfShare.shared.sendAirDrop(urls)
         }
         kernel.onPanelsReplaced = { owner, panels in

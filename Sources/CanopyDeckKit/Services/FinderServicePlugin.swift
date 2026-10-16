@@ -1,6 +1,6 @@
 import Foundation
 
-/// 访达路径服务。工具按内核上的闭包取用，不自己发 Apple Event。
+/// 访达路径服务。工具按内核的访达钩子取用，不自己发 Apple Event。
 @MainActor
 final class FinderServicePlugin: CanopyPlugin {
     let id = "com.canopydeck.service.finder"
@@ -8,7 +8,7 @@ final class FinderServicePlugin: CanopyPlugin {
     let isService = true
 
     func activate(_ kernel: Kernel) {
-        kernel.resolveFinderTargets = {
+        kernel.hooks.finder = {
             do {
                 let paths = try await FinderTargetResolver.resolve()
                 return FinderContext(paths: paths, failure: nil)
@@ -21,6 +21,6 @@ final class FinderServicePlugin: CanopyPlugin {
     }
 
     func deactivate() {
-        Kernel.shared.resolveFinderTargets = nil
+        Kernel.shared.hooks.finder = nil
     }
 }

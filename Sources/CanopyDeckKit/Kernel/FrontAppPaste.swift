@@ -8,13 +8,13 @@ public enum FrontAppPaste {
     public static let pastedMessage = "已粘贴"
     /// 美式键盘 V。粘贴是 Command 加这一键。
     private static let ANSI_V: CGKeyCode = 9
-    /// 激活先前的应用之后再发键。甲板当时可能正是键窗，不等的话按键会进搜索框。
+    /// 激活先前的应用之后再发键。实况窗口当时可能正是键窗，不等的话按键会进搜索框。
     private static let PASTE_ACTIVATE_SETTLE: TimeInterval = 0.15
 
     private static var remembered: NSRunningApplication?
     private static var observer: NSObjectProtocol?
 
-    /// 从启动就开始记前台应用。甲板成为键窗时不能把目标盖掉。
+    /// 从启动就开始记前台应用。实况窗口成为键窗时不能把目标盖掉。
     public static func start() {
         guard observer == nil else { return }
         if let front = NSWorkspace.shared.frontmostApplication {

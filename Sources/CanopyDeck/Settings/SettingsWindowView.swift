@@ -178,11 +178,12 @@ private struct SettingsPluginsForm: View {
     }
 
     private var metricStatuses: [StatusContribution] {
-        kernel.statuses.filter { !$0.alertOnly }
+        kernel.statuses.filter(StatusRole.isIndicator)
     }
 
     var body: some View {
         SettingsPage {
+            ExternalToolInstallSection()
             if !metricStatuses.isEmpty {
                 SettingsCard("紧凑显示") {
                     SettingsRow("菜单栏图标和左耳翼", hint: "没选时用插件顺序里第一条可作指标的状态。右耳翼只留告警、严重，以及没有标成只提醒的提示") {
@@ -239,7 +240,7 @@ private struct SettingsPluginsForm: View {
             get: {
                 guard let id = SettingsStore.shared.settings.leadingStatusID,
                       let status = kernel.statuses.first(where: { $0.id == id }),
-                      !status.alertOnly else {
+                      StatusRole.isIndicator(status) else {
                     return nil
                 }
                 return id
@@ -392,10 +393,24 @@ private struct PluginSettingsCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
             header
+            if let note = externalNote {
+                SettingsFootnote(text: note)
+            }
             if isExpanded, hasDetails {
                 details
             }
         }
+    }
+
+    private var externalNote: String? {
+        guard let tool = settingsStore.settings.installedExternalTools.first(where: { $0.id == pluginID }) else {
+            return nil
+        }
+        let prefix = String(tool.commit.prefix(InstalledExternalTool.COMMIT_PREFIX_LENGTH))
+        let permissions = tool.permissions.isEmpty
+            ? "未声明权限"
+            : tool.permissions.map { PermissionType(rawValue: $0)?.displayName ?? $0 }.joined(separator: "、")
+        return "来自 \(tool.repository) \(prefix)。未经审核。权限：\(permissions)"
     }
 
     private var header: some View {

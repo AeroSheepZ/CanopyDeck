@@ -7,6 +7,7 @@ public final class NotchShell: CanopyPlugin {
 
     public let id = ShellID.notch
     public let displayName = "刘海"
+    public let isViewport = true
     /// 岛从紧凑进入展开。菜单栏外壳用来关掉甲板。
     public var onExpanded: (() -> Void)? {
         didSet { forwardExpanded() }

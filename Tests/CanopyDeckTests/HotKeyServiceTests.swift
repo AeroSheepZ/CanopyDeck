@@ -13,7 +13,7 @@ struct HotKeyServiceTests {
         let kernel = Kernel()
         let tool = HotKeyFixturePlugin(id: pluginID, displayName: "测试工具")
         let disabled = HotKeyFixturePlugin(id: "com.canopydeck.test.disabled", displayName: "停用")
-        let shell = HotKeyFixturePlugin(id: ShellID.notch, displayName: "刘海")
+        let shell = HotKeyFixturePlugin(id: ShellID.notch, displayName: "刘海", isViewport: true)
         kernel.install(tool)
         kernel.install(disabled)
         kernel.install(shell)
@@ -98,7 +98,7 @@ struct HotKeyServiceTests {
 
         service.deactivate()
         #expect(manager.registeredShortcuts.isEmpty)
-        #expect(kernel.syncHotKeys == nil)
+        #expect(kernel.hooks.hotKey == nil)
     }
 
     @Test("同一组合后来的登记失败并留下日志，先登记的仍然有效")
@@ -179,10 +179,12 @@ struct HotKeyServiceTests {
 private final class HotKeyFixturePlugin: CanopyPlugin {
     let id: String
     let displayName: String
+    let isViewport: Bool
 
-    init(id: String, displayName: String) {
+    init(id: String, displayName: String, isViewport: Bool = false) {
         self.id = id
         self.displayName = displayName
+        self.isViewport = isViewport
     }
 
     func activate(_ kernel: Kernel) {}

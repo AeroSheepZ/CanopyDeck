@@ -10,6 +10,7 @@ private let DECK_ESCAPE_KEY_CODE: UInt16 = 53
 final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked Sendable {
     let id = ShellID.menuBar
     let displayName = "指标和甲板"
+    let isViewport = true
 
     private var statusItem: NSStatusItem?
     /// 状态项当前这张图的内容。指标数字没变就不重画。

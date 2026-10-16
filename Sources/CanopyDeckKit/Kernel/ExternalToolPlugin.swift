@@ -8,6 +8,8 @@ public final class ExternalToolPlugin: CanopyPlugin {
     public let displayName: String
     public let serviceDependencies: [String]
     private let executableName: String
+    /// 外部安装直接给出文件地址。为空时仍按可执行文件名在应用旁查找。
+    let executableURL: URL?
     /// 这个工具会登记状态。进程还没送来第一条时，常驻短指标不改用后面已经先到的状态。
     private let publishesStatus: Bool
     private var session: ToolSession?
@@ -17,12 +19,14 @@ public final class ExternalToolPlugin: CanopyPlugin {
         id: String,
         displayName: String,
         executableName: String,
+        executableURL: URL? = nil,
         serviceDependencies: [String] = [],
         publishesStatus: Bool = false
     ) {
         self.id = id
         self.displayName = displayName
         self.executableName = executableName
+        self.executableURL = executableURL
         self.serviceDependencies = serviceDependencies
         self.publishesStatus = publishesStatus
     }
@@ -32,7 +36,8 @@ public final class ExternalToolPlugin: CanopyPlugin {
         if publishesStatus {
             kernel.setStatusExpected(id, expected: true)
         }
-        guard let url = ToolExecutableLocator.url(named: executableName) else {
+        let resolved = executableURL ?? ToolExecutableLocator.url(named: executableName)
+        guard let url = resolved, FileManager.default.isExecutableFile(atPath: url.path) else {
             kernel.setStatusExpected(id, expected: false)
             kernel.log("找不到工具进程 \(executableName)")
             return
@@ -91,19 +96,19 @@ public final class ExternalToolPlugin: CanopyPlugin {
                     shortcut: spec.shortcut,
                     needsFinderTargets: spec.needsFinderTargets,
                     showsPage: spec.showsPage,
-                    finderPathUse: spec.finderPathUse,
+                    finderPathUse: Self.registryPathUse(spec.finderPathUse),
                     listed: spec.listed
                 ) { [weak self] context in
                     guard let self, let kernel = self.kernel else { return "工具无响应" }
                     let response = await self.session?.perform(commandID: spec.id, paths: context.paths)
                     if let response {
                         kernel.storeItems(response.items.map(Self.item), for: spec.id)
-                        if response.paste, await FrontAppPaste.deliver() {
+                        if response.paste, let paste = kernel.hooks.paste, await paste() {
                             return FrontAppPaste.pastedMessage
                         }
                         if response.share {
                             let urls = context.paths.map { URL(fileURLWithPath: $0) }
-                            if kernel.onSharePaths?(urls) == true {
+                            if kernel.hooks.share?(urls) == true {
                                 return "已打开分享"
                             }
                             return "无法打开分享"
@@ -149,11 +154,11 @@ public final class ExternalToolPlugin: CanopyPlugin {
                     ownerID: id,
                     text: line.text,
                     systemImage: line.systemImage,
-                    level: line.level,
+                    level: Self.registryLevel(line.level),
                     readings: line.readings.map { ($0.label, $0.value) },
                     samples: line.samples,
                     indicator: line.indicator,
-                    figures: line.figures,
+                    figures: line.figures.map(Self.registryFigure),
                     alertOnly: line.alertOnly,
                     detail: line.detail,
                     imagePath: line.imagePath
@@ -187,6 +192,47 @@ public final class ExternalToolPlugin: CanopyPlugin {
                 label: label,
                 options: options.map { PluginPreferenceOption(value: $0.value, label: $0.label) },
                 defaultValue: defaultValue
+            )
+        }
+    }
+
+    private static func registryLevel(_ level: CanopyToolWire.StatusLevel) -> CanopyDeckKit.StatusLevel {
+        switch level {
+        case .quiet: return .quiet
+        case .notice: return .notice
+        case .warning: return .warning
+        case .critical: return .critical
+        }
+    }
+
+    private static func registryPathUse(_ use: CanopyToolWire.FinderPathUse?) -> CanopyDeckKit.FinderPathUse? {
+        switch use {
+        case .item: return .item
+        case .parent: return .parent
+        case .all: return .all
+        case nil: return nil
+        }
+    }
+
+    private static func registryFigure(_ figure: CanopyToolWire.StatusFigure) -> CanopyDeckKit.StatusFigure {
+        switch figure {
+        case .cores(let label, let fractions, let detail, let history, let accent):
+            return .cores(label: label, fractions: fractions, detail: detail, history: history, accent: accent)
+        case .stacked(let label, let segments, let detail, let accent):
+            return .stacked(
+                label: label,
+                segments: segments.map { CanopyDeckKit.StatusMeter(label: $0.label, fraction: $0.fraction) },
+                detail: detail,
+                accent: accent
+            )
+        case .meter(let label, let fraction, let detail, let accent):
+            return .meter(label: label, fraction: fraction, detail: detail, accent: accent)
+        case .rates(let label, let detail, let history):
+            return .rates(label: label, detail: detail, history: history)
+        case .ranks(let label, let rows):
+            return .ranks(
+                label: label,
+                rows: rows.map { CanopyDeckKit.StatusRank(name: $0.name, fraction: $0.fraction, value: $0.value) }
             )
         }
     }

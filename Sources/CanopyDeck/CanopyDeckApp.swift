@@ -36,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let kernel = Kernel.shared
         ShelfHost.install(kernel)
         kernel.installBuiltInTools()
+        kernel.installSavedExternalTools()
         kernel.install(NotchShell.shared)
         let menuBar = MenuBarShell()
         self.menuBar = menuBar

@@ -1,5 +1,4 @@
 import AppKit
-import CanopyToolWire
 import SwiftUI
 
 /// 实况甲板。刘海展开主槽和菜单栏窗口画的是同一块内容。
@@ -24,10 +23,10 @@ public struct DeckContentView: View {
         if let id = kernel.selectedStatusID,
            let status = kernel.status(id: id),
            status.ownerID == ownerID,
-           !status.alertOnly {
+           StatusRole.isIndicator(status) {
             return status
         }
-        return kernel.statuses.first { $0.ownerID == ownerID && !$0.alertOnly }
+        return kernel.statuses.first { $0.ownerID == ownerID && StatusRole.isIndicator($0) }
     }
 
     public var body: some View {
@@ -319,7 +318,7 @@ public struct DeckContentView: View {
     }
 
     private func refreshFinderTarget() async {
-        let context = await kernel.resolveFinderTargets?() ?? FinderContext(paths: [], failure: "访达服务未安装")
+        let context = await kernel.finderContext()
         let next: FinderTargetPreview
         if let failure = context.failure, !failure.isEmpty {
             next = FinderTargetPreview(hasLoaded: true, failure: failure, paths: [])

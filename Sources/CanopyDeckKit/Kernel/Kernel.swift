@@ -1,12 +1,5 @@
-import CanopyToolWire
 import Foundation
 import Observation
-
-/// 外壳标识。内核只拿字符串，不认识任何窗口。
-public enum ShellID {
-    public static let notch = "com.canopydeck.shell.notch"
-    public static let menuBar = "com.canopydeck.shell.menubar"
-}
 
 /// 命令执行前，宿主服务代取的访达目标。
 public struct FinderContext: Sendable, Equatable {
@@ -32,7 +25,7 @@ public struct StatusContribution: Identifiable, Equatable, Sendable {
     public var readings: [(label: String, value: String)]
     public var samples: [Double]
     public var figures: [StatusFigure]
-    /// 为真时只参与提醒，不当菜单栏图标和左耳翼的指标。内容预览交给提示卡片。
+    /// 为真时只走提示，不当常驻短指标，也不画成状态卡。
     public var alertOnly: Bool
     /// 提示卡片正文。空则外壳改用短指标。
     public var detail: String
@@ -285,6 +278,8 @@ public protocol CanopyPlugin: AnyObject {
     var displayName: String { get }
     /// 服务插件为真。设置页据此与工具分开，避免和剪贴板、暂存架排在一起。
     var isService: Bool { get }
+    /// 视窗为真。启用状态记在视窗集合里，不跟工具混在一起。
+    var isViewport: Bool { get }
     var serviceDependencies: [String] { get }
     func activate(_ kernel: Kernel)
     func deactivate()
@@ -292,7 +287,22 @@ public protocol CanopyPlugin: AnyObject {
 
 extension CanopyPlugin {
     public var isService: Bool { false }
+    public var isViewport: Bool { false }
     public var serviceDependencies: [String] { [] }
+}
+
+/// 平台上的服务钩子。工具按这些名字调用，实现留在平台里。
+public struct ServiceHooks {
+    /// 访达路径。
+    public var finder: (@MainActor () async -> FinderContext)?
+    /// 把当前剪贴板粘进先前的应用。返回是否粘上。
+    public var paste: (@MainActor () async -> Bool)?
+    /// 分享一组路径。返回是否打开了分享。
+    public var share: (@MainActor ([URL]) -> Bool)?
+    /// 把快捷键绑定表交给热键实现。卸下后清空。
+    public var hotKey: (@MainActor ([HotKeyBinding]) -> Void)?
+
+    public init() {}
 }
 
 /// 内核：装卸、登记、事件、配置。不创建窗口。
@@ -300,6 +310,9 @@ extension CanopyPlugin {
 @Observable
 public final class Kernel {
     public static let shared = Kernel()
+
+    /// 访达、粘贴、分享、热键。粘贴在内核建立时接上，其余由对应实现接上。
+    public var hooks = ServiceHooks()
 
     public private(set) var statuses: [StatusContribution] = []
     public private(set) var commands: [CommandContribution] = []
@@ -309,7 +322,7 @@ public final class Kernel {
     /// 有字段的插件把字段表留在这里。停用后保留，避免字段跟着进程一起消失。设置窗口画在该插件下面。
     public private(set) var preferencePages: [PluginPreferencePage] = []
     public var selectedStatusID: String?
-    /// 当前要在甲板里展开的插件。没有状态的插件也靠它被选中。
+    /// 当前要展开的插件。没有状态的插件也靠它被选中。
     public var focusedOwnerID: String?
     /// 用户点过芯片或用快捷键打开过某个插件。在此之前，展开页跟着插件顺序里的第一页走。
     private var didChooseFocus = false
@@ -322,8 +335,10 @@ public final class Kernel {
     public private(set) var lastResultIsFailure = false
     public private(set) var logs: [String] = []
 
-    /// 命令需要访达路径时由服务插件填上。
-    public var resolveFinderTargets: (@MainActor () async -> FinderContext)?
+    init() {
+        hooks.paste = { await FrontAppPaste.deliver() }
+    }
+
     /// 偏好写入、绑定表更新之后通知外壳。
     public var onSettingsSaved: (@MainActor () -> Void)?
     /// 要看页面的命令快捷键。由应用把这个插件展开到当前这一面，不执行命令。
@@ -334,12 +349,8 @@ public final class Kernel {
     public var onSummon: (@MainActor () -> Void)?
     /// 当前应该登记的快捷键。热键服务据此向系统注册。
     public private(set) var hotKeyBindings: [HotKeyBinding] = []
-    /// 绑定表变化时由热键服务接上。服务卸下后清空。
-    var syncHotKeys: (@MainActor ([HotKeyBinding]) -> Void)?
     /// 实况页底栏和状态项菜单里的「设置…」。窗口属于菜单栏外壳，内核只转发。
     public var onOpenSettings: (@MainActor () -> Void)?
-    /// 命令结果要求分享路径。由宿主接上，内核不认识分享面板。
-    public var onSharePaths: (@MainActor ([URL]) -> Bool)?
     /// 某个插件的面板刚被替换。宿主用来给暂存架接上自己的拖放。
     public var onPanelsReplaced: (@MainActor (_ owner: String, _ panels: [PanelContribution]) -> Void)?
     /// 条目或结果更新时加一。外壳读这个值来刷新列表，登记表本身不带窗口。
@@ -376,6 +387,52 @@ public final class Kernel {
         publishHotKeyBindings()
     }
 
+    /// 按已保存的外部工具再装一次。文件要已经在支持目录里，这里不下载，也不弹权限。
+    public func installSavedExternalTools() {
+        for tool in SettingsStore.shared.settings.installedExternalTools {
+            installExternal(tool)
+        }
+    }
+
+    /// 用落盘后的可执行文件装上外部工具。标识若已被内置插件占用，则跳过，不替换它。
+    public func installExternal(_ tool: InstalledExternalTool) {
+        guard RemoteToolInstaller.isSafeComponent(tool.id),
+              RemoteToolInstaller.isSafeComponent(tool.executable) else {
+            log("外部工具名称不安全，已跳过")
+            return
+        }
+        if let existing = plugins.first(where: { $0.id == tool.id }) {
+            guard (existing as? ExternalToolPlugin)?.executableURL != nil else {
+                log("外部工具标识与已有插件冲突 \(tool.id)")
+                return
+            }
+            removeInstalled(tool.id)
+        }
+        install(ExternalToolPlugin(
+            id: tool.id,
+            displayName: tool.name,
+            executableName: tool.executable,
+            executableURL: RemoteToolInstaller.localExecutable(id: tool.id, executable: tool.executable),
+            serviceDependencies: tool.serviceDependencies,
+            publishesStatus: tool.publishesStatus
+        ))
+    }
+
+    /// 卸掉一个已经用文件地址装上的外部工具。内置插件不受影响。
+    public func retireExternal(id: String) {
+        guard (plugins.first(where: { $0.id == id }) as? ExternalToolPlugin)?.executableURL != nil else { return }
+        removeInstalled(id)
+    }
+
+    private func removeInstalled(_ id: String) {
+        if let existing = plugins.first(where: { $0.id == id }) {
+            existing.deactivate()
+        }
+        plugins.removeAll { $0.id == id }
+        heldForService.remove(id)
+        clearContributions(owner: id)
+    }
+
     public func refreshToolPreferences() {
         for plugin in plugins {
             (plugin as? ExternalToolPlugin)?.pushPreferences()
@@ -397,16 +454,13 @@ public final class Kernel {
     }
 
     public func isEnabled(_ id: String) -> Bool {
-        let settings = SettingsStore.shared.settings
-        if id == ShellID.notch || id == ShellID.menuBar {
-            return !settings.disabledShellIDs.contains(id)
-        }
-        return !settings.disabledPluginIDs.contains(id)
+        isEnabled(id, in: SettingsStore.shared.settings)
     }
 
     public func setEnabled(_ enabled: Bool, id: String) {
+        let viewport = isViewport(id)
         SettingsStore.shared.update { settings in
-            if id == ShellID.notch || id == ShellID.menuBar {
+            if viewport {
                 if enabled {
                     settings.disabledShellIDs.remove(id)
                 } else {
@@ -522,7 +576,7 @@ public final class Kernel {
         return peers.indices.contains(target)
     }
 
-    /// 选中某个插件。它有状态时，甲板里的状态卡跟着切到第一条。
+    /// 选中某个插件。它有状态时，状态卡跟着切到第一条。
     public func focus(ownerID: String) {
         didChooseFocus = true
         focusedOwnerID = ownerID
@@ -625,14 +679,14 @@ public final class Kernel {
         statuses.first { $0.id == id }
     }
 
-    /// 菜单栏图标和外壳常驻短指标上的那一条。
+    /// 常驻短指标上的那一条。
     /// 没指定时取显示顺序里第一条可作指标的状态。只提醒的状态跳过。
     /// 更靠前的插件若还会登记可作指标的状态、但第一条还没到，就不改用后面已经先到的状态。
     public func leadingStatus() -> StatusContribution? {
         let settings = SettingsStore.shared.settings
         if let id = settings.leadingStatusID {
             if let status = status(id: id) {
-                if !status.alertOnly { return status }
+                if StatusRole.isIndicator(status) { return status }
             } else if let owner = pluginID(owningStatus: id), isEnabled(owner) {
                 return nil
             }
@@ -659,7 +713,7 @@ public final class Kernel {
         for plugin in orderedPlugins() {
             guard pluginGroup(plugin) == .tool, isEnabled(plugin.id) else { continue }
             let owned = statuses.filter { $0.ownerID == plugin.id }
-            if let status = owned.first(where: { !$0.alertOnly }) {
+            if let status = owned.first(where: StatusRole.isIndicator) {
                 return status
             }
             if owned.isEmpty, statusExpectedOwners.contains(plugin.id) {
@@ -694,7 +748,7 @@ public final class Kernel {
     }
 
     private func pluginGroup(_ plugin: any CanopyPlugin) -> PluginGroup {
-        if plugin.id == ShellID.notch || plugin.id == ShellID.menuBar {
+        if plugin.isViewport {
             return .shell
         }
         if plugin.isService {
@@ -739,13 +793,18 @@ public final class Kernel {
             .max { $0.count < $1.count }
     }
 
+    /// 取访达路径。钩子没接上时返回失败，不猜测路径。
+    func finderContext() async -> FinderContext {
+        await hooks.finder?() ?? FinderContext(paths: [], failure: "访达服务未安装")
+    }
+
     public func performCommand(_ id: String, paths: [String]? = nil) async {
         guard let command = commands.first(where: { $0.id == id }) else { return }
         let context: FinderContext
         if let paths {
             context = FinderContext(paths: paths)
         } else if command.needsFinderTargets {
-            let resolved = await resolveFinderTargets?() ?? FinderContext(paths: [], failure: "访达服务未安装")
+            let resolved = await finderContext()
             if let failure = resolved.failure, !failure.isEmpty {
                 publishResult(title: command.title, message: failure, isFailure: true, commandID: id, items: nil)
                 return
@@ -843,7 +902,7 @@ public final class Kernel {
 
     func publishHotKeyBindings(using settings: UserSettings) {
         hotKeyBindings = makeHotKeyBindings(settings: settings)
-        syncHotKeys?(hotKeyBindings)
+        hooks.hotKey?(hotKeyBindings)
     }
 
     func makeHotKeyBindings(settings: UserSettings) -> [HotKeyBinding] {
@@ -900,7 +959,7 @@ public final class Kernel {
     }
 
     private func appendOpenShortcut(owner: String, settings: UserSettings, to bindings: inout [HotKeyBinding]) {
-        guard owner != ShellID.notch, owner != ShellID.menuBar, isEnabled(owner, in: settings) else { return }
+        guard !isViewport(owner), isEnabled(owner, in: settings) else { return }
         let raw = settings.pluginOpenShortcuts[owner] ?? ""
         guard let hotKey = GlobalHotKey(shortcut: raw) else { return }
         bindings.append(HotKeyBinding(
@@ -912,9 +971,13 @@ public final class Kernel {
     }
 
     private func isEnabled(_ id: String, in settings: UserSettings) -> Bool {
-        if id == ShellID.notch || id == ShellID.menuBar {
+        if isViewport(id) {
             return !settings.disabledShellIDs.contains(id)
         }
         return !settings.disabledPluginIDs.contains(id)
+    }
+
+    private func isViewport(_ id: String) -> Bool {
+        plugins.first { $0.id == id }?.isViewport == true
     }
 }

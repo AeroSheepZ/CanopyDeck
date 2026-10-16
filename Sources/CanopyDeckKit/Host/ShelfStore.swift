@@ -1,5 +1,4 @@
 import AppKit
-import CanopyToolWire
 import Foundation
 import Observation
 import UniformTypeIdentifiers
@@ -45,7 +44,7 @@ final class ShelfStore {
     private let decoder = JSONDecoder()
 
     private init() {
-        let root = CanopySupportPaths.root().appendingPathComponent("Shelf", isDirectory: true)
+        let root = HostPaths.root().appendingPathComponent("Shelf", isDirectory: true)
         directory = root
         temporaryDirectory = root.appendingPathComponent("Temporary", isDirectory: true)
         fileURL = root.appendingPathComponent("items.json")
