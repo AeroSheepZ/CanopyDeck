@@ -23,6 +23,8 @@ public final class NotchShell: CanopyPlugin {
         }
         running = true
         forwardExpanded()
+        IslandWindowCoordinator.shared.claimsCompactDrag = { NotchShelfDrag.shared.claims($0) }
+        IslandWindowCoordinator.shared.receiveCompactDrop = { NotchShelfDrag.shared.receiveCompact($0) }
         IslandWindowCoordinator.shared.start()
         NotchShelfDrag.shared.start()
         MessageCenter.shared.notePresentationChanged()
@@ -31,6 +33,8 @@ public final class NotchShell: CanopyPlugin {
     public func deactivate() {
         guard running else { return }
         running = false
+        IslandWindowCoordinator.shared.claimsCompactDrag = nil
+        IslandWindowCoordinator.shared.receiveCompactDrop = nil
         NotchShelfDrag.shared.stop()
         Kernel.shared.removeResultHandler(id: id)
         IslandSurfaceResolver.shared.unregister(id: .pluginToast)

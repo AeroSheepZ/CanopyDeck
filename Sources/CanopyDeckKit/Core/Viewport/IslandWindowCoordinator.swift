@@ -20,6 +20,10 @@ public final class IslandWindowCoordinator {
     private var presentingShare = false
     /// 岛从紧凑进入展开。菜单栏外壳用来关掉甲板
     public var onIslandExpanded: (() -> Void)?
+    /// 紧凑时，这个屏幕坐标要不要由窗口接住拖放。刘海外壳装上。
+    var claimsCompactDrag: ((NSPoint) -> Bool)?
+    /// 紧凑时放下的文件。返回假表示没人接住。展开后的投放仍由页面自己接。
+    var receiveCompactDrop: (([URL]) -> Bool)?
     
     private let screenManager: ScreenManager
     private let interactionMonitor: InteractionMonitor

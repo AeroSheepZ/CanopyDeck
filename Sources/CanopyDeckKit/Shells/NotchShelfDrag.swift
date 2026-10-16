@@ -25,6 +25,8 @@ public final class NotchShelfDrag {
     private var openedForDrag = false
     private var openedDeckForDrag = false
     private var dropped = false
+    /// 系统分享开着。这段时间不因为拖放结束而收起。
+    private var sharePresented = false
     private var pasteboardCount = -1
     private var closeTask: Task<Void, Never>?
     private let dragPasteboard = NSPasteboard(name: .drag)
@@ -79,6 +81,27 @@ public final class NotchShelfDrag {
         dropped = true
         closeTask?.cancel()
         closeTask = nil
+    }
+
+    /// 分享面板打开或关闭。收起要让路，甲板也从这里降到分享窗口下面。
+    func noteSharePresentation(_ presenting: Bool) {
+        sharePresented = presenting
+        sharePresentationChanged?(presenting)
+    }
+
+    /// 紧凑岛接住的文件。先记下已经放下，再入库并展开，不另弹提示。没有标明的拖放时不接。
+    func receiveCompact(_ urls: [URL]) -> Bool {
+        guard let id = Kernel.shared.preferredDropID() else { return false }
+        noteDropped()
+        let ownerID = Kernel.shared.preferredDropOwnerID()
+        Task { @MainActor in
+            await Kernel.shared.deliverDrop(id, urls: urls)
+            if let ownerID {
+                Kernel.shared.focus(ownerID: ownerID)
+            }
+            NotchShell.shared.expand()
+        }
+        return true
     }
 
     /// 正在拖文件，且光标落在这块屏幕顶部的展开页范围内。
@@ -159,12 +182,12 @@ public final class NotchShelfDrag {
 
     private func scheduleClose() {
         guard openedForDrag || openedDeckForDrag else { return }
-        guard !dropped, !ShelfShare.shared.isPresenting else { return }
+        guard !dropped, !sharePresented else { return }
         closeTask?.cancel()
         closeTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(FluidTheme.Timing.SHELF_DRAG_CLOSE_DELAY))
             guard !Task.isCancelled else { return }
-            guard !self.dropped, !ShelfShare.shared.isPresenting else { return }
+            guard !self.dropped, !self.sharePresented else { return }
             if self.openedForDrag, !self.inside {
                 self.openedForDrag = false
                 NotchShell.shared.collapse()

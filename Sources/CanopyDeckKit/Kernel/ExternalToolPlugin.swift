@@ -103,7 +103,7 @@ public final class ExternalToolPlugin: CanopyPlugin {
                         }
                         if response.share {
                             let urls = context.paths.map { URL(fileURLWithPath: $0) }
-                            if ShelfShare.shared.sendAirDrop(urls) {
+                            if kernel.onSharePaths?(urls) == true {
                                 return "已打开分享"
                             }
                             return "无法打开分享"

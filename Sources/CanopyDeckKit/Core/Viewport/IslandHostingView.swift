@@ -42,7 +42,7 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
     
     override func hitTest(_ point: NSPoint) -> NSView? {
         if let screenPoint = screenPoint(fromLocal: point),
-           NotchShelfDrag.shared.claims(screenPoint),
+           claimsCompactDrag(at: screenPoint),
            !isExpanded {
             return self
         }
@@ -60,15 +60,17 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        dragOperation(for: sender)
+        if isExpanded { return super.draggingEntered(sender) }
+        return dragOperation(for: sender)
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        dragOperation(for: sender)
+        if isExpanded { return super.draggingUpdated(sender) }
+        return dragOperation(for: sender)
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        if isExpanded { return false }
+        if isExpanded { return super.performDragOperation(sender) }
         let point = convert(sender.draggingLocation, from: nil)
         guard acceptsShelfDrop(at: point) else { return false }
         guard let urls = sender.draggingPasteboard.readObjects(
@@ -77,18 +79,12 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
         ) as? [URL], !urls.isEmpty else {
             return false
         }
-        MainActor.assumeIsolated {
-            NotchShelfDrag.shared.noteDropped()
-            ShelfStore.shared.add(files: urls)
-            if let ownerID = Kernel.shared.preferredDropOwnerID() {
-                Kernel.shared.focus(ownerID: ownerID)
-            }
-            NotchShell.shared.expand()
+        return MainActor.assumeIsolated {
+            IslandWindowCoordinator.shared.receiveCompactDrop?(urls) ?? false
         }
-        return true
     }
 
-    /// 紧凑时由窗口接住拖放。展开后交回暂存架上的分享区和托盘。
+    /// 紧凑时由窗口接住拖放。展开后交回页面自己的投放区域。
     private func dragOperation(for sender: NSDraggingInfo) -> NSDragOperation {
         if isExpanded { return [] }
         let point = convert(sender.draggingLocation, from: nil)
@@ -97,10 +93,16 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
 
     /// 紧凑时，文件拖进顶部展开页范围也要接住。
     private func acceptsShelfDrop(at point: NSPoint) -> Bool {
-        if let screenPoint = screenPoint(fromLocal: point), NotchShelfDrag.shared.claims(screenPoint), !isExpanded {
+        if let screenPoint = screenPoint(fromLocal: point), claimsCompactDrag(at: screenPoint), !isExpanded {
             return true
         }
         return currentIslandBounds.contains(point)
+    }
+
+    private func claimsCompactDrag(at screenPoint: NSPoint) -> Bool {
+        MainActor.assumeIsolated {
+            IslandWindowCoordinator.shared.claimsCompactDrag?(screenPoint) ?? false
+        }
     }
 
     private var isExpanded: Bool {

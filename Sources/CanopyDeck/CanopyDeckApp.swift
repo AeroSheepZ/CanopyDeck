@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         LoginItemManager.applyCurrentSetting()
         
         let kernel = Kernel.shared
+        ShelfHost.install(kernel)
         kernel.installBuiltInTools()
         kernel.install(NotchShell.shared)
         let menuBar = MenuBarShell()

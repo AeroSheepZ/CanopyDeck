@@ -183,17 +183,21 @@ public struct DropContribution: Identifiable {
     public let id: String
     public let ownerID: String
     public var title: String
+    /// 为真时，拖近屏幕顶部的文件交给这一条。
+    public var approach: Bool
     public var handle: @MainActor ([URL]) async -> String
 
     public init(
         id: String,
         ownerID: String,
         title: String,
+        approach: Bool = false,
         handle: @escaping @MainActor ([URL]) async -> String
     ) {
         self.id = id
         self.ownerID = ownerID
         self.title = title
+        self.approach = approach
         self.handle = handle
     }
 }
@@ -334,6 +338,10 @@ public final class Kernel {
     var syncHotKeys: (@MainActor ([HotKeyBinding]) -> Void)?
     /// 实况页底栏和状态项菜单里的「设置…」。窗口属于菜单栏外壳，内核只转发。
     public var onOpenSettings: (@MainActor () -> Void)?
+    /// 命令结果要求分享路径。由宿主接上，内核不认识分享面板。
+    public var onSharePaths: (@MainActor ([URL]) -> Bool)?
+    /// 某个插件的面板刚被替换。宿主用来给暂存架接上自己的拖放。
+    public var onPanelsReplaced: (@MainActor (_ owner: String, _ panels: [PanelContribution]) -> Void)?
     /// 条目或结果更新时加一。外壳读这个值来刷新列表，登记表本身不带窗口。
     public private(set) var resultGeneration = 0
     private var resultHandlers: [String: @MainActor (String, String, Bool) -> Void] = [:]
@@ -597,6 +605,7 @@ public final class Kernel {
         if !didChooseFocus {
             followPluginOrder()
         }
+        onPanelsReplaced?(owner, next)
     }
 
     public func replaceDrops(owner: String, with next: [DropContribution]) {
@@ -758,15 +767,21 @@ public final class Kernel {
         resultGeneration += 1
     }
 
-    /// 外壳收到文件时转交的拖放。优先暂存架。
+    /// 拖近屏幕顶部时转交的拖放。取登记时标明的那一条。
     public func preferredDropID() -> String? {
-        drops.first { $0.id == "com.canopydeck.plugin.airdrop.send" }?.id ?? drops.first?.id
+        drops.first { $0.approach }?.id
     }
 
     /// 当前优先拖放属于哪一个插件。没有拖放时为 nil。
     public func preferredDropOwnerID() -> String? {
         guard let id = preferredDropID() else { return nil }
         return drops.first { $0.id == id }?.ownerID
+    }
+
+    /// 把文件交给已登记的拖放，不另外发提示。
+    public func deliverDrop(_ id: String, urls: [URL]) async {
+        guard let drop = drops.first(where: { $0.id == id }) else { return }
+        _ = await drop.handle(urls)
     }
 
     public func performDrop(_ id: String, urls: [URL]) async {

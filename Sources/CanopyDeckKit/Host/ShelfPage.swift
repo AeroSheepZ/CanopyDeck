@@ -35,25 +35,9 @@ struct ShelfPage: View {
             caption: "点按选择文件"
         )
         .frame(width: ShelfMetric.WELL_WIDTH, alignment: .center)
-        .contentShape(Rectangle())
-        .background(ShelfAnchorView(anchor: anchor))
-        .onDrop(of: [.fileURL, .url, .utf8PlainText, .plainText, .image], isTargeted: $shareTargeted) { providers in
-            NotchShelfDrag.shared.noteDropped()
-            let view = anchor.view
-            ShelfDropReader.collect(providers) { objects in
-                _ = ShelfShare.shared.send(objects: objects, from: view)
-            }
-            return true
-        }
-        .highPriorityGesture(TapGesture().onEnded {
-            share.chooseFiles(from: anchor.view)
-        })
-        .contextMenu {
-            ForEach(share.providers) { provider in
-                Button(provider.title) {
-                    share.select(provider.id)
-                }
-            }
+        .overlay {
+            ShareWellInteraction(anchor: anchor, targeted: $shareTargeted)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -204,76 +188,113 @@ final class ShelfAnchor {
     weak var view: NSView?
 }
 
-private struct ShelfAnchorView: NSViewRepresentable {
+/// 盖在分享区上，自己接收拖放和点按。SwiftUI 的投放和手势叠在一起时，放下到不了分享。
+private struct ShareWellInteraction: NSViewRepresentable {
     var anchor: ShelfAnchor
+    @Binding var targeted: Bool
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView(frame: .zero)
+    func makeNSView(context: Context) -> ShareWellNSView {
+        let view = ShareWellNSView()
+        view.targeted = $targeted
         anchor.view = view
         return view
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
+    func updateNSView(_ nsView: ShareWellNSView, context: Context) {
+        nsView.targeted = $targeted
         anchor.view = nsView
     }
-}
 
-/// 分享区读取拖进来的内容，不写进暂存架。读取回调不保证在主线程。
-private enum ShelfDropReader {
-    static func collect(_ providers: [NSItemProvider], deliver: @escaping @MainActor ([Any]) -> Void) {
-        let group = DispatchGroup()
-        let box = DropBox()
-        for provider in providers {
-            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                take(provider, type: .fileURL, group: group, box: box)
-            } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-                take(provider, type: .url, group: group, box: box)
-            } else if provider.hasItemConformingToTypeIdentifier(UTType.utf8PlainText.identifier) {
-                group.enter()
-                provider.loadItem(forTypeIdentifier: UTType.utf8PlainText.identifier, options: nil) { item, _ in
-                    if let text = item as? String, !text.isEmpty {
-                        box.append(text)
-                    } else if let data = item as? Data, let text = String(data: data, encoding: .utf8), !text.isEmpty {
-                        box.append(text)
-                    }
-                    group.leave()
-                }
-            }
-        }
-        group.notify(queue: .main) {
-            MainActor.assumeIsolated { deliver(box.objects) }
-        }
-    }
-
-    private static func take(_ provider: NSItemProvider, type: UTType, group: DispatchGroup, box: DropBox) {
-        group.enter()
-        provider.loadItem(forTypeIdentifier: type.identifier, options: nil) { item, _ in
-            if let url = item as? URL {
-                box.append(url)
-            } else if let url = item as? NSURL {
-                box.append(url as URL)
-            } else if let data = item as? Data, let url = URL(dataRepresentation: data, relativeTo: nil) {
-                box.append(url)
-            }
-            group.leave()
-        }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: ShareWellNSView, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? ShelfMetric.WELL_WIDTH, height: proposal.height ?? 0)
     }
 }
 
-private final class DropBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored: [Any] = []
+private final class ShareWellNSView: NSView {
+    var targeted: Binding<Bool>?
 
-    var objects: [Any] {
-        lock.lock()
-        defer { lock.unlock() }
-        return stored
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        registerForDraggedTypes([.fileURL, .URL])
     }
 
-    func append(_ value: Any) {
-        lock.lock()
-        stored.append(value)
-        lock.unlock()
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("不支持从归档解码")
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        MainActor.assumeIsolated {
+            ShelfShare.shared.chooseFiles(from: self)
+        }
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        MainActor.assumeIsolated {
+            let menu = NSMenu()
+            for provider in ShelfShare.shared.providers {
+                let item = NSMenuItem(title: provider.title, action: #selector(pickProvider(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = provider.id
+                menu.addItem(item)
+            }
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+        }
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard Self.containsFile(sender) else { return [] }
+        setTargeted(true)
+        return .copy
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        Self.containsFile(sender) ? .copy : []
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        setTargeted(false)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        setTargeted(false)
+        let urls = Self.fileURLs(from: sender)
+        guard !urls.isEmpty else { return false }
+        MainActor.assumeIsolated {
+            NotchShelfDrag.shared.noteDropped()
+        }
+        let view = self
+        // 拖放会话还没结束时弹出分享，系统会把面板丢掉。等这一轮事件结束再发。
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                _ = ShelfShare.shared.send(objects: urls, from: view)
+            }
+        }
+        return true
+    }
+
+    @objc private func pickProvider(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        MainActor.assumeIsolated {
+            ShelfShare.shared.select(id)
+        }
+    }
+
+    private func setTargeted(_ value: Bool) {
+        MainActor.assumeIsolated {
+            targeted?.wrappedValue = value
+        }
+    }
+
+    private static func containsFile(_ sender: NSDraggingInfo) -> Bool {
+        !fileURLs(from: sender).isEmpty
+    }
+
+    private static func fileURLs(from sender: NSDraggingInfo) -> [URL] {
+        sender.draggingPasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL] ?? []
     }
 }
 

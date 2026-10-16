@@ -1,10 +1,9 @@
 import CanopyToolWire
 import Foundation
 
-/// 暂存架的登记。拖放和分享都由拥有窗口的宿主完成，这个进程只负责把页面和快捷键登记进去。
+/// 暂存架的登记。拖放和分享由拥有窗口的宿主完成，这个进程只负责页面和快捷键。
 enum AirDropToolMain {
     static let pluginID = "com.canopydeck.plugin.airdrop"
-    static let dropID = "com.canopydeck.plugin.airdrop.send"
     static let panelID = "com.canopydeck.plugin.airdrop.shelf"
     static let sendCommandID = "com.canopydeck.plugin.airdrop.send-command"
 
@@ -24,7 +23,6 @@ enum AirDropToolMain {
                     listed: false
                 )
             ],
-            drops: [ToolDropSpec(id: dropID, title: "放入暂存架")],
             panels: [
                 ToolPanelSpec(
                     id: panelID,
@@ -44,8 +42,6 @@ enum AirDropToolMain {
                     items: [],
                     share: share
                 ))
-            case .dropFiles(let requestID, _, _):
-                peer.send(.result(requestID: requestID, message: "已放入暂存", items: []))
             case .shutdown:
                 exit(0)
             default:

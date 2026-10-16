@@ -28,6 +28,8 @@ final class ShelfShare {
 
     private(set) var providers: [ShelfShareProvider] = []
     private(set) var isPresenting = false
+    /// 分享面板打开或关闭。外壳用来降低自己的窗口，这里不认识岛。
+    var onPresentationChange: ((Bool) -> Void)?
     var selectedID = ShelfShare.airDropID
 
     private var services: [String: NSSharingService] = [:]
@@ -137,8 +139,7 @@ final class ShelfShare {
 
     private func begin(_ objects: [Any]) {
         isPresenting = true
-        IslandWindowCoordinator.shared.beginSharePresentation()
-        NotchShelfDrag.shared.sharePresentationChanged?(true)
+        onPresentationChange?(true)
         for case let url as URL in objects where url.isFileURL {
             if url.startAccessingSecurityScopedResource() {
                 accessed.append(url)
@@ -155,8 +156,7 @@ final class ShelfShare {
 
     private func end() {
         isPresenting = false
-        IslandWindowCoordinator.shared.endSharePresentation()
-        NotchShelfDrag.shared.sharePresentationChanged?(false)
+        onPresentationChange?(false)
         picker = nil
         for url in accessed {
             url.stopAccessingSecurityScopedResource()
@@ -197,4 +197,37 @@ private final class ShelfShareDelegate: NSObject, NSSharingServiceDelegate, NSSh
 
 enum ShelfPlugin {
     static let ownerID = "com.canopydeck.plugin.airdrop"
+    static let dropID = "com.canopydeck.plugin.airdrop.keep"
+}
+
+/// 把暂存架接到内核。分享和拖放都留在有窗口的进程里。
+@MainActor
+public enum ShelfHost {
+    public static func install(_ kernel: Kernel) {
+        kernel.onSharePaths = { urls in
+            ShelfShare.shared.sendAirDrop(urls)
+        }
+        kernel.onPanelsReplaced = { owner, panels in
+            guard panels.contains(where: \.shelf) else { return }
+            kernel.replaceDrops(owner: owner, with: [
+                DropContribution(
+                    id: ShelfPlugin.dropID,
+                    ownerID: owner,
+                    title: "放入暂存架",
+                    approach: true
+                ) { urls in
+                    ShelfStore.shared.add(files: urls)
+                    return ""
+                }
+            ])
+        }
+        ShelfShare.shared.onPresentationChange = { presenting in
+            if presenting {
+                IslandWindowCoordinator.shared.beginSharePresentation()
+            } else {
+                IslandWindowCoordinator.shared.endSharePresentation()
+            }
+            NotchShelfDrag.shared.noteSharePresentation(presenting)
+        }
+    }
 }
