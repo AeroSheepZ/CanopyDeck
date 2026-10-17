@@ -89,7 +89,7 @@ public final class IslandWindowCoordinator {
         keyboardDisplayID == displayID
     }
 
-    /// 点搜索框、启动器热键或快捷键录制时才调用。会激活应用并让该屏面板成为 key window
+    /// 岛面板点中可编辑文本或网页时调用。会激活应用并让该屏面板成为 key window
     func requestKeyboard(on displayID: CGDirectDisplayID) {
         keyboardDisplayID = displayID
         NSApp.activate()

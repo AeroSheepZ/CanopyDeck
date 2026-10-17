@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import WebKit
 
 /// CanopyDeck 核心吸顶浮动 NSPanel
 /// 采用 StableViewport 模式：窗口 Frame 固定且常驻吸顶，杜绝频繁创建/销毁导致的渲染撕裂
@@ -45,7 +46,7 @@ final class IslandPanel: NSPanel {
             .ignoresCycle
         ]
         
-        // 4. 悬停展开不抢键盘。只有启动器搜索或快捷键录制把本屏登记为持键屏后，才能成为 key window
+        // 4. 悬停展开不抢键盘。点中可编辑文本或网页时，才由送出点击前的检查把本屏登记为持键屏
         self.hidesOnDeactivate = false
         // ARC 下 isReleasedWhenClosed 会在 close() 里再释放一次，自动释放池结束时进程直接退出。
         // 面板从登记表移除后不再复用，由 ARC 回收。
@@ -60,6 +61,37 @@ final class IslandPanel: NSPanel {
     }
     
     override var canBecomeMain: Bool {
+        return false
+    }
+
+    /// 点击先到这里，此时面板往往还不是键窗。文本和网页在这一步登记，后面的控件不用各自再要一次键盘。
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown, wantsTextInput(at: event) {
+            MainActor.assumeIsolated {
+                IslandWindowCoordinator.shared.requestKeyboard(on: displayID)
+            }
+        }
+        super.sendEvent(event)
+    }
+
+    /// 命中视图自身、它的直接子视图，或沿父视图走到的可编辑文本和网页。
+    private func wantsTextInput(at event: NSEvent) -> Bool {
+        guard let content = contentView else { return false }
+        let point = content.convert(event.locationInWindow, from: nil)
+        guard let hit = content.hitTest(point) else { return false }
+        if hit.subviews.contains(where: Self.isTextInput) { return true }
+        var view: NSView? = hit
+        while let current = view {
+            if Self.isTextInput(current) { return true }
+            view = current.superview
+        }
+        return false
+    }
+
+    private static func isTextInput(_ view: NSView) -> Bool {
+        if view is WKWebView { return true }
+        if let field = view as? NSTextField { return field.isEditable }
+        if let editor = view as? NSTextView { return editor.isEditable }
         return false
     }
 }

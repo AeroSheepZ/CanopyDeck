@@ -160,9 +160,6 @@ struct IslandHostView: View {
                         if spatial.subNotchContentBounds.height > 0 {
                             if isExpanded {
                                 surface.expandedMainView(context: context)
-                                    .environment(\.claimViewportKeyboard) {
-                                        IslandWindowCoordinator.shared.requestKeyboard(on: displayID)
-                                    }
                                     .frame(width: spatial.subNotchContentBounds.width, height: spatial.subNotchContentBounds.height)
                                     .position(
                                         x: spatial.subNotchContentBounds.midX,

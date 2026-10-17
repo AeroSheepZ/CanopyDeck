@@ -32,6 +32,9 @@ public struct PanelContentView: View {
             PanelWebView(url: url)
                 .frame(maxWidth: .infinity, maxHeight: fillsContainer ? .infinity : nil)
                 .frame(height: fillsContainer ? nil : FluidTheme.Dimension.LAUNCHER_EXPANDED_HEIGHT / 2)
+                .contentShape(Rectangle())
+                // 占住这次点击，避免落到岛体的收起手势。持键由岛面板登记。
+                .onTapGesture { }
         } else {
             PanelItemList(kernel: kernel, panel: panel)
                 .id(panel.id)
@@ -40,25 +43,12 @@ public struct PanelContentView: View {
 }
 
 /// 一块列表。搜索和分类只过滤已经交来的条目，不另向工具要一份。
-private struct ClaimViewportKeyboardKey: EnvironmentKey {
-    static let defaultValue: (@MainActor () -> Void)? = nil
-}
-
-extension EnvironmentValues {
-    /// 点搜索框时让当前视口成为键窗。甲板自己已经是键窗，不设这个回调。
-    var claimViewportKeyboard: (@MainActor () -> Void)? {
-        get { self[ClaimViewportKeyboardKey.self] }
-        set { self[ClaimViewportKeyboardKey.self] = newValue }
-    }
-}
-
 private struct PanelItemList: View {
     var kernel: Kernel
     let panel: PanelContribution
     @State private var query = ""
     @State private var category: String?
     @State private var searchFocusGeneration = 0
-    @Environment(\.claimViewportKeyboard) private var claimViewportKeyboard
 
     var body: some View {
         let _ = kernel.resultGeneration
@@ -110,7 +100,6 @@ private struct PanelItemList: View {
     private var searchField: some View {
         PanelSearchField(
             text: $query,
-            claimKeyboard: claimViewportKeyboard,
             focusGeneration: searchFocusGeneration
         )
         .frame(maxWidth: .infinity, minHeight: FluidTheme.Panel.ROW_LABEL_FONT_SIZE + FluidTheme.Panel.INPUT_VERTICAL_PADDING * 2)
@@ -118,7 +107,6 @@ private struct PanelItemList: View {
         .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture {
-            claimViewportKeyboard?()
             searchFocusGeneration += 1
         }
     }
@@ -323,10 +311,9 @@ public struct ResultItemRow: View {
     }
 }
 
-/// 搜索框。点下去先让视口持键，再进入编辑。留白也算在输入框上，避免只点到字。
+/// 搜索框。留白也算在输入框上，避免只点到字。持键由岛面板在送出点击前登记。
 private struct PanelSearchField: NSViewRepresentable {
     @Binding var text: String
-    var claimKeyboard: (@MainActor () -> Void)?
     var focusGeneration: Int
 
     func makeCoordinator() -> Coordinator {
@@ -336,12 +323,10 @@ private struct PanelSearchField: NSViewRepresentable {
     func makeNSView(context: Context) -> SearchFieldContainer {
         let container = SearchFieldContainer()
         container.field.delegate = context.coordinator
-        container.field.claimKeyboard = claimKeyboard
         return container
     }
 
     func updateNSView(_ container: SearchFieldContainer, context: Context) {
-        container.field.claimKeyboard = claimKeyboard
         if container.field.stringValue != text {
             container.field.stringValue = text
         }
@@ -415,8 +400,6 @@ private final class SearchFieldContainer: NSView {
 }
 
 private final class SearchTextField: NSTextField {
-    var claimKeyboard: (@MainActor () -> Void)?
-
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
@@ -425,9 +408,6 @@ private final class SearchTextField: NSTextField {
     }
 
     func beginEditing() {
-        MainActor.assumeIsolated {
-            claimKeyboard?()
-        }
         window?.makeFirstResponder(self)
     }
 }
