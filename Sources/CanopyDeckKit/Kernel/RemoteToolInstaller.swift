@@ -9,6 +9,9 @@ public enum RemoteToolError: Error, Equatable, LocalizedError {
     case identifierTaken(String)
     case unsafeName
     case cannotStore
+    case tooLarge(Int)
+    case identityMismatch
+    case noHello
     case unreadable
     case http(Int)
     case network(String)
@@ -27,6 +30,12 @@ public enum RemoteToolError: Error, Equatable, LocalizedError {
             return "清单里的标识或可执行文件名不能包含路径"
         case .cannotStore:
             return "下载下来的程序写不进本机"
+        case .tooLarge(let limit):
+            return "可执行文件超过 \(limit) 字节"
+        case .identityMismatch:
+            return "进程标识和清单不一致，已卸下"
+        case .noHello:
+            return "工具进程没有完成登记，已卸下"
         case .unreadable:
             return "GitHub 的响应无法识别"
         case .http(let status):
@@ -66,6 +75,8 @@ public final class RemoteToolInstaller {
     static let TAG_PAGE_SIZE = 100
     static let TAG_PEEL_LIMIT = 20
     static let EXECUTABLE_MODE = 0o755
+    /// 下载进宿主进程的可执行文件上限。超过就中止，避免整包进内存。
+    static let MAX_EXECUTABLE_BYTES = 64 * 1024 * 1024
     static let USER_AGENT = "CanopyDeck"
     static let GITHUB_API_VERSION = "2022-11-28"
     static let EXTERNAL_DIRECTORY = "ExternalTools"
@@ -112,7 +123,8 @@ public final class RemoteToolInstaller {
         try refuseTakenIdentifier(manifest.id)
         let tag = try await matchingTag(owner: parsed.owner, name: parsed.name, commit: tip.sha)
         let asset = try await assetURL(owner: parsed.owner, name: parsed.name, tag: tag, executable: manifest.executable)
-        let bytes = try await bytes(from: asset)
+        let downloaded = try await downloadAsset(from: asset)
+        defer { try? FileManager.default.removeItem(at: downloaded) }
         let tool = InstalledExternalTool(
             repository: repo.fullName,
             commit: tip.sha,
@@ -123,15 +135,26 @@ public final class RemoteToolInstaller {
             serviceDependencies: manifest.serviceDependencies ?? [],
             publishesStatus: manifest.publishesStatus ?? false
         )
-        try store(bytes, tool: tool)
-        displaceOtherIdentities(of: tool)
+        try store(downloadedFile: downloaded, tool: tool)
+        let displaced = SettingsStore.shared.settings.installedExternalTools.filter {
+            $0.repository.compare(tool.repository, options: .caseInsensitive) == .orderedSame && $0.id != tool.id
+        }
         SettingsStore.shared.update { settings in
             settings.installedExternalTools.removeAll {
                 $0.id == tool.id || $0.repository.compare(tool.repository, options: .caseInsensitive) == .orderedSame
             }
             settings.installedExternalTools.append(tool)
         }
+        for old in displaced where Self.isSafeComponent(old.id) {
+            Kernel.shared.retireExternal(id: old.id)
+            try? FileManager.default.removeItem(at: Self.directory(id: old.id))
+        }
         Kernel.shared.installExternal(tool)
+        if let plugin = Kernel.shared.plugins.first(where: { $0.id == tool.id }) as? ExternalToolPlugin,
+           plugin.executableURL != nil,
+           plugin.hasRunningSession {
+            try await plugin.confirmIdentity()
+        }
         requestDeclaredPermissions(tool.permissions)
         return tool
     }
@@ -170,7 +193,7 @@ public final class RemoteToolInstaller {
         return (owner, name)
     }
 
-    private static func directory(id: String) -> URL {
+    static func directory(id: String) -> URL {
         HostPaths.root()
             .appendingPathComponent(EXTERNAL_DIRECTORY, isDirectory: true)
             .appendingPathComponent(id, isDirectory: true)
@@ -190,16 +213,6 @@ public final class RemoteToolInstaller {
         guard let existing = Kernel.shared.plugins.first(where: { $0.id == id }) else { return }
         guard (existing as? ExternalToolPlugin)?.executableURL != nil else {
             throw RemoteToolError.identifierTaken(id)
-        }
-    }
-
-    private func displaceOtherIdentities(of tool: InstalledExternalTool) {
-        let previous = SettingsStore.shared.settings.installedExternalTools.filter {
-            $0.repository.compare(tool.repository, options: .caseInsensitive) == .orderedSame && $0.id != tool.id
-        }
-        for old in previous {
-            Kernel.shared.retireExternal(id: old.id)
-            try? FileManager.default.removeItem(at: Self.directory(id: old.id))
         }
     }
 
@@ -292,23 +305,31 @@ public final class RemoteToolInstaller {
         return asset.browserDownloadUrl
     }
 
-    private func store(_ bytes: Data, tool: InstalledExternalTool) throws {
-        let folder = Self.directory(id: tool.id)
+    /// 先把下载文件准备好，再换上原来的可执行文件。换上失败时旧文件还在。
+    private func store(downloadedFile: URL, tool: InstalledExternalTool) throws {
         let destination = Self.localExecutable(id: tool.id, executable: tool.executable)
+        let folder = destination.deletingLastPathComponent()
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            if FileManager.default.fileExists(atPath: destination.path) {
-                try FileManager.default.removeItem(at: destination)
-            }
-            try bytes.write(to: destination, options: .atomic)
             try FileManager.default.setAttributes(
                 [.posixPermissions: Self.EXECUTABLE_MODE],
-                ofItemAtPath: destination.path
+                ofItemAtPath: downloadedFile.path
             )
+            if FileManager.default.fileExists(atPath: destination.path) {
+                _ = try FileManager.default.replaceItemAt(destination, withItemAt: downloadedFile)
+            } else {
+                try FileManager.default.moveItem(at: downloadedFile, to: destination)
+            }
         } catch {
             throw RemoteToolError.cannotStore
         }
         Self.clearQuarantine(at: destination)
+    }
+
+    private func downloadAsset(from url: URL) async throws -> URL {
+        var request = URLRequest(url: url)
+        request.setValue(Self.USER_AGENT, forHTTPHeaderField: "User-Agent")
+        return try await BoundedAssetDownload.fetch(request, limit: Int64(Self.MAX_EXECUTABLE_BYTES))
     }
 
     private static func clearQuarantine(at url: URL) {
@@ -317,10 +338,6 @@ public final class RemoteToolInstaller {
                 _ = removexattr(path, name, 0)
             }
         }
-    }
-
-    private func bytes(from url: URL) async throws -> Data {
-        try await data(from: url, acceptJSON: false)
     }
 
     private func get<T: Decodable>(_ url: URL) async throws -> T {
@@ -419,4 +436,129 @@ private struct GitHubAsset: Decodable {
 private struct GitHubContent: Decodable {
     var content: String
     var encoding: String
+}
+
+/// 把 Release 资源下到临时文件。写出的字节或响应头里的长度超过上限就取消。
+private final class BoundedAssetDownload: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private let limit: Int64
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<URL, Error>?
+    private var session: URLSession?
+    private var keptFile: URL?
+    private var rejectedForSize = false
+    private var didResume = false
+
+    private init(limit: Int64) {
+        self.limit = limit
+    }
+
+    static func fetch(_ request: URLRequest, limit: Int64) async throws -> URL {
+        let downloader = BoundedAssetDownload(limit: limit)
+        let session = URLSession(configuration: .ephemeral, delegate: downloader, delegateQueue: nil)
+        return try await withCheckedThrowingContinuation { continuation in
+            downloader.lock.lock()
+            downloader.continuation = continuation
+            downloader.session = session
+            downloader.lock.unlock()
+            session.downloadTask(with: request).resume()
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        let expectedTooBig = totalBytesExpectedToWrite > 0 && totalBytesExpectedToWrite > limit
+        guard totalBytesWritten > limit || expectedTooBig else { return }
+        lock.lock()
+        rejectedForSize = true
+        lock.unlock()
+        downloadTask.cancel()
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else { return }
+        let kept = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        do {
+            try FileManager.default.moveItem(at: location, to: kept)
+        } catch {
+            finish(.failure(RemoteToolError.cannotStore))
+            return
+        }
+        lock.lock()
+        keptFile = kept
+        lock.unlock()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        lock.lock()
+        let rejected = rejectedForSize
+        let kept = keptFile
+        lock.unlock()
+        if rejected {
+            if let kept {
+                try? FileManager.default.removeItem(at: kept)
+            }
+            finish(.failure(RemoteToolError.tooLarge(Int(limit))))
+            return
+        }
+        let status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
+        if let error {
+            if let kept {
+                try? FileManager.default.removeItem(at: kept)
+            }
+            if status != 0, !(200..<300).contains(status) {
+                finish(.failure(RemoteToolError.http(status)))
+            } else {
+                finish(.failure(RemoteToolError.network(error.localizedDescription)))
+            }
+            return
+        }
+        guard (200..<300).contains(status), let kept else {
+            finish(.failure(status == 0 ? RemoteToolError.network("下载没有完成") : RemoteToolError.http(status)))
+            return
+        }
+        guard let size = Self.fileSize(at: kept) else {
+            try? FileManager.default.removeItem(at: kept)
+            finish(.failure(RemoteToolError.cannotStore))
+            return
+        }
+        if size > limit {
+            try? FileManager.default.removeItem(at: kept)
+            finish(.failure(RemoteToolError.tooLarge(Int(limit))))
+            return
+        }
+        finish(.success(kept))
+    }
+
+    private static func fileSize(at url: URL) -> Int64? {
+        guard let raw = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] else { return nil }
+        if let number = raw as? NSNumber {
+            return number.int64Value
+        }
+        if let int = raw as? Int {
+            return Int64(int)
+        }
+        return nil
+    }
+
+    private func finish(_ result: Result<URL, Error>) {
+        lock.lock()
+        guard !didResume else {
+            lock.unlock()
+            return
+        }
+        didResume = true
+        let continuation = self.continuation
+        self.continuation = nil
+        let session = self.session
+        self.session = nil
+        lock.unlock()
+        session?.finishTasksAndInvalidate()
+        continuation?.resume(with: result)
+    }
 }

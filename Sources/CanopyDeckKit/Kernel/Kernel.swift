@@ -418,6 +418,21 @@ public final class Kernel {
         ))
     }
 
+    /// 第一帧标识和清单不一致。停掉进程，删掉安装记录和文件，下次启动不再拉起。
+    func discardMismatchedExternalTool(_ id: String) {
+        guard RemoteToolInstaller.isSafeComponent(id) else {
+            log("外部工具名称不安全，未卸下")
+            return
+        }
+        SettingsStore.shared.update { settings in
+            settings.installedExternalTools.removeAll { $0.id == id }
+        }
+        if (plugins.first(where: { $0.id == id }) as? ExternalToolPlugin)?.executableURL != nil {
+            removeInstalled(id)
+        }
+        try? FileManager.default.removeItem(at: RemoteToolInstaller.directory(id: id))
+    }
+
     /// 卸掉一个已经用文件地址装上的外部工具。内置插件不受影响。
     public func retireExternal(id: String) {
         guard (plugins.first(where: { $0.id == id }) as? ExternalToolPlugin)?.executableURL != nil else { return }
