@@ -12,6 +12,9 @@ public enum RemoteToolError: Error, Equatable, LocalizedError {
     case tooLarge(Int)
     case identityMismatch
     case noHello
+    case updateIdentityMismatch
+    case updateNoHello
+    case updateKeptPrevious
     case unreadable
     case http(Int)
     case network(String)
@@ -36,6 +39,12 @@ public enum RemoteToolError: Error, Equatable, LocalizedError {
             return "进程标识和清单不一致，已卸下"
         case .noHello:
             return "工具进程没有完成登记，已卸下"
+        case .updateIdentityMismatch:
+            return "进程标识和清单不一致，原来的版本还在"
+        case .updateNoHello:
+            return "工具进程没有完成登记，原来的版本还在"
+        case .updateKeptPrevious:
+            return "更新没有完成，原来的版本还在"
         case .unreadable:
             return "GitHub 的响应无法识别"
         case .http(let status):
@@ -61,6 +70,87 @@ public struct RemoteToolListing: Identifiable, Equatable, Sendable {
 
     public var repository: String { "\(owner)/\(name)" }
     public var id: String { repository }
+}
+
+/// 同一仓库更新前抄下的目录。安装改过记录或文件之后失败时，用这份抄本放回原来的版本。
+@MainActor
+private struct KeptExternalTools {
+    let repository: String
+    let root: URL
+    let items: [Item]
+
+    struct Item {
+        let tool: InstalledExternalTool
+        let copy: URL
+        let disabled: Bool
+    }
+
+    func discard() {
+        guard FileManager.default.fileExists(atPath: root.path) else { return }
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    /// 记录或可执行文件已经和抄本不一致时才放回。安装在下载阶段失败时不重启正在运行的进程。
+    func restoreIfReplaced() -> Bool {
+        let current = SettingsStore.shared.settings.installedExternalTools.filter { tool in
+            tool.repository.compare(repository, options: .caseInsensitive) == .orderedSame
+        }
+        let previous = items.map(\.tool)
+        let filesMissing = items.contains { item in
+            !FileManager.default.fileExists(
+                atPath: RemoteToolInstaller.localExecutable(id: item.tool.id, executable: item.tool.executable).path
+            )
+        }
+        guard current != previous || filesMissing else { return false }
+        let stale = current.filter { tool in !items.contains { $0.tool.id == tool.id } }
+        for tool in stale where RemoteToolInstaller.isSafeComponent(tool.id) {
+            Kernel.shared.retireExternal(id: tool.id)
+            try? FileManager.default.removeItem(at: RemoteToolInstaller.directory(id: tool.id))
+        }
+        for item in items {
+            let destination = RemoteToolInstaller.directory(id: item.tool.id)
+            let staging = destination
+                .deletingLastPathComponent()
+                .appendingPathComponent("restore-\(UUID().uuidString)", isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(
+                    at: staging.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
+                )
+                if FileManager.default.fileExists(atPath: staging.path) {
+                    try FileManager.default.removeItem(at: staging)
+                }
+                try FileManager.default.copyItem(at: item.copy, to: staging)
+                if FileManager.default.fileExists(atPath: destination.path) {
+                    _ = try FileManager.default.replaceItemAt(destination, withItemAt: staging)
+                } else {
+                    try FileManager.default.moveItem(at: staging, to: destination)
+                }
+            } catch {
+                try? FileManager.default.removeItem(at: staging)
+                Kernel.shared.log("更新失败后没能放回 \(item.tool.name)")
+                return false
+            }
+        }
+        SettingsStore.shared.update { settings in
+            settings.installedExternalTools.removeAll { tool in
+                tool.repository.compare(repository, options: .caseInsensitive) == .orderedSame
+            }
+            for item in items {
+                settings.installedExternalTools.append(item.tool)
+                if item.disabled {
+                    settings.disabledPluginIDs.insert(item.tool.id)
+                } else {
+                    settings.disabledPluginIDs.remove(item.tool.id)
+                }
+            }
+        }
+        for item in items {
+            Kernel.shared.installExternal(item.tool)
+        }
+        Kernel.shared.log("更新没有完成，已留在原来的版本")
+        return true
+    }
 }
 
 /// 按设计文档第 7 节下载外部工具：topic 只用于发现，安装钉住默认分支当前提交，可执行文件只取指向该提交的 Release。
@@ -157,6 +247,72 @@ public final class RemoteToolInstaller {
         }
         requestDeclaredPermissions(tool.permissions)
         return tool
+    }
+
+    /// 默认分支还停在已安装的提交时不下载。有新提交时走和安装相同的替换。
+    /// 替换碰过原来的文件之后又失败时，把原来的版本放回去。
+    public func update(repository raw: String) async throws -> InstalledExternalTool? {
+        let parsed = try Self.repositoryParts(raw)
+        let repo: GitHubRepository = try await get(try api("/repos/\(parsed.owner)/\(parsed.name)"))
+        let tip: GitHubCommit = try await get(try api("/repos/\(parsed.owner)/\(parsed.name)/commits/\(Self.escape(repo.defaultBranch))"))
+        let current = SettingsStore.shared.settings.installedExternalTools.contains { tool in
+            tool.repository.compare(repo.fullName, options: .caseInsensitive) == .orderedSame && tool.commit == tip.sha
+        }
+        if current { return nil }
+        let kept = try keepInstalledCopies(repository: repo.fullName)
+        defer { kept.discard() }
+        do {
+            return try await install(repository: repo.fullName)
+        } catch {
+            if kept.restoreIfReplaced() {
+                throw Self.keptPreviousVersion(error)
+            }
+            throw error
+        }
+    }
+
+    /// 更新前抄下同一仓库已经装上的目录。安装还没改这些文件时，失败不用动正在运行的进程。
+    private func keepInstalledCopies(repository: String) throws -> KeptExternalTools {
+        let tools = SettingsStore.shared.settings.installedExternalTools.filter { tool in
+            tool.repository.compare(repository, options: .caseInsensitive) == .orderedSame
+                && Self.isSafeComponent(tool.id)
+        }
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CanopyDeck-\(UUID().uuidString)", isDirectory: true)
+        guard !tools.isEmpty else {
+            return KeptExternalTools(repository: repository, root: root, items: [])
+        }
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let disabled = SettingsStore.shared.settings.disabledPluginIDs
+            var items: [KeptExternalTools.Item] = []
+            for tool in tools {
+                let source = Self.directory(id: tool.id)
+                guard FileManager.default.fileExists(atPath: source.path) else { continue }
+                let copy = root.appendingPathComponent(tool.id, isDirectory: true)
+                try FileManager.default.copyItem(at: source, to: copy)
+                items.append(KeptExternalTools.Item(
+                    tool: tool,
+                    copy: copy,
+                    disabled: disabled.contains(tool.id)
+                ))
+            }
+            return KeptExternalTools(repository: repository, root: root, items: items)
+        } catch {
+            try? FileManager.default.removeItem(at: root)
+            throw RemoteToolError.cannotStore
+        }
+    }
+
+    private static func keptPreviousVersion(_ error: Error) -> RemoteToolError {
+        switch error as? RemoteToolError {
+        case .identityMismatch:
+            return .updateIdentityMismatch
+        case .noHello:
+            return .updateNoHello
+        default:
+            return .updateKeptPrevious
+        }
     }
 
     public static func localExecutable(id: String, executable: String) -> URL {

@@ -353,6 +353,8 @@ private struct PluginSettingsCard: View {
     var settingsStore = SettingsStore.shared
     var screenManager = ScreenManager.shared
     @State private var shortcutErrors: [String: String] = [:]
+    @State private var updating = false
+    @State private var updateNotice: String?
 
     private static let openShortcutErrorKey = "plugin-open"
 
@@ -396,21 +398,28 @@ private struct PluginSettingsCard: View {
             if let note = externalNote {
                 SettingsFootnote(text: note)
             }
+            if let updateNotice {
+                SettingsFootnote(text: updateNotice)
+            }
             if isExpanded, hasDetails {
                 details
             }
         }
     }
 
+    private var installedExternalTool: InstalledExternalTool? {
+        settingsStore.settings.installedExternalTools.first { $0.id == pluginID }
+    }
+
     private var externalNote: String? {
-        guard let tool = settingsStore.settings.installedExternalTools.first(where: { $0.id == pluginID }) else {
+        guard let tool = installedExternalTool else {
             return nil
         }
         let prefix = String(tool.commit.prefix(InstalledExternalTool.COMMIT_PREFIX_LENGTH))
         let permissions = tool.permissions.isEmpty
             ? "未声明权限"
             : tool.permissions.map { PermissionType(rawValue: $0)?.displayName ?? $0 }.joined(separator: "、")
-        return "来自 \(tool.repository) \(prefix)。未经审核。权限：\(permissions)"
+        return "来自 \(tool.repository) \(prefix)。外部插件。权限：\(permissions)"
     }
 
     private var header: some View {
@@ -429,9 +438,38 @@ private struct PluginSettingsCard: View {
             if showsOrderControls {
                 orderControls
             }
+            if installedExternalTool != nil {
+                SettingsActionButton("更新") {
+                    updateInstalledTool()
+                }
+                .disabled(updating)
+                SettingsActionButton("卸载") {
+                    kernel.uninstallExternal(id: pluginID)
+                }
+                .disabled(updating)
+            }
             Toggle("", isOn: enabledBinding)
                 .toggleStyle(.switch)
                 .labelsHidden()
+        }
+    }
+
+    private func updateInstalledTool() {
+        guard let tool = installedExternalTool, !updating else { return }
+        updating = true
+        updateNotice = "正在更新…"
+        let repository = tool.repository
+        Task {
+            do {
+                if let updated = try await RemoteToolInstaller.shared.update(repository: repository) {
+                    updateNotice = "已更新 \(updated.name)。外部插件。"
+                } else {
+                    updateNotice = "已是最新。"
+                }
+            } catch {
+                updateNotice = error.localizedDescription
+            }
+            updating = false
         }
     }
 

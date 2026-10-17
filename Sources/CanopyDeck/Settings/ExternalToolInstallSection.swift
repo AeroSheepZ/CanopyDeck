@@ -79,8 +79,8 @@ struct ExternalToolInstallSection: View {
     private func rowHint(_ listing: RemoteToolListing) -> String {
         let flat = listing.summary.replacingOccurrences(of: "\n", with: " ")
         let clipped = flat.count > Self.SUMMARY_LIMIT ? String(flat.prefix(Self.SUMMARY_LIMIT)) : flat
-        if clipped.isEmpty { return "未经审核" }
-        return "\(clipped) 未经审核"
+        if clipped.isEmpty { return "外部插件" }
+        return "\(clipped) 外部插件"
     }
 
     private func isInstalled(_ listing: RemoteToolListing) -> Bool {
@@ -97,7 +97,7 @@ struct ExternalToolInstallSection: View {
         Task {
             do {
                 let tool = try await RemoteToolInstaller.shared.install(repository: trimmed)
-                notice = "已安装 \(tool.name)。未经审核。"
+                notice = "已安装 \(tool.name)。外部插件。"
             } catch {
                 notice = error.localizedDescription
             }

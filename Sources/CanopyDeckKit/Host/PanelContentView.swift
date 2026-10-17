@@ -436,7 +436,9 @@ private struct PanelWebView: NSViewRepresentable {
     let url: URL
 
     func makeNSView(context: Context) -> WKWebView {
-        WKWebView()
+        let view = WKWebView()
+        view.underPageBackgroundColor = .black
+        return view
     }
 
     func updateNSView(_ view: WKWebView, context: Context) {

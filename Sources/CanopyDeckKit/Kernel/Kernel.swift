@@ -420,14 +420,23 @@ public final class Kernel {
 
     /// 第一帧标识和清单不一致。停掉进程，删掉安装记录和文件，下次启动不再拉起。
     func discardMismatchedExternalTool(_ id: String) {
+        uninstallExternal(id: id)
+    }
+
+    /// 卸掉外部工具：停掉进程，删掉安装记录和文件。内置插件不受影响。
+    public func uninstallExternal(id: String) {
         guard RemoteToolInstaller.isSafeComponent(id) else {
             log("外部工具名称不安全，未卸下")
             return
         }
+        let recorded = SettingsStore.shared.settings.installedExternalTools.contains { $0.id == id }
+        let runningExternal = (plugins.first(where: { $0.id == id }) as? ExternalToolPlugin)?.executableURL != nil
+        guard recorded || runningExternal else { return }
         SettingsStore.shared.update { settings in
             settings.installedExternalTools.removeAll { $0.id == id }
+            settings.disabledPluginIDs.remove(id)
         }
-        if (plugins.first(where: { $0.id == id }) as? ExternalToolPlugin)?.executableURL != nil {
+        if runningExternal {
             removeInstalled(id)
         }
         try? FileManager.default.removeItem(at: RemoteToolInstaller.directory(id: id))

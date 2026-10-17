@@ -118,6 +118,12 @@ ${SOURCE_REVISION_PLIST}
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <!-- 工具页面在本机回环地址上，网页视图需要能加载这一段。 -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
     <key>NSAppleEventsUsageDescription</key>
     <string>CanopyDeck 需要控制访达，以读取当前窗口中选中的文件或目录；没有选中项时读取窗口正在显示的目录。</string>
 </dict>
