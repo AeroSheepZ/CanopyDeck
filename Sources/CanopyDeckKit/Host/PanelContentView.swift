@@ -33,7 +33,7 @@ public struct PanelContentView: View {
                 .frame(maxWidth: .infinity, maxHeight: fillsContainer ? .infinity : nil)
                 .frame(height: fillsContainer ? nil : FluidTheme.Dimension.LAUNCHER_EXPANDED_HEIGHT / 2)
                 .contentShape(Rectangle())
-                // 占住这次点击，避免落到岛体的收起手势。持键由岛面板登记。
+                // 占住这次点击，避免落到岛体的收起手势。光标和持键由岛面板在送出点击时交给网页。
                 .onTapGesture { }
         } else {
             PanelItemList(kernel: kernel, panel: panel)
@@ -140,7 +140,7 @@ private struct PanelItemList: View {
     }
 
     private func categoryChips(_ names: [String]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        ChipStrip {
             HStack(spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
                 chip("全部", selected: category == nil) {
                     category = nil
@@ -152,7 +152,6 @@ private struct PanelItemList: View {
                 }
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -412,16 +411,25 @@ private final class SearchTextField: NSTextField {
     }
 }
 
+private final class PanelWKWebView: WKWebView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        super.mouseDown(with: event)
+    }
+}
+
 private struct PanelWebView: NSViewRepresentable {
     let url: URL
 
-    func makeNSView(context: Context) -> WKWebView {
-        let view = WKWebView()
+    func makeNSView(context: Context) -> PanelWKWebView {
+        let view = PanelWKWebView()
         view.underPageBackgroundColor = .black
         return view
     }
 
-    func updateNSView(_ view: WKWebView, context: Context) {
+    func updateNSView(_ view: PanelWKWebView, context: Context) {
         guard view.url != url else { return }
         view.load(URLRequest(url: url))
     }

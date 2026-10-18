@@ -64,32 +64,89 @@ final class IslandPanel: NSPanel {
         return false
     }
 
-    /// 点击先到这里，此时面板往往还不是键窗。文本和网页在这一步登记，后面的控件不用各自再要一次键盘。
+    /// 网页的 mouseDown 里若再进来一次，按普通点击送出，避免同一下点击递归。
+    private var deliveringWebClick = false
+
+    /// 点击先到这里，此时面板往往还不是键窗。
+    /// 可编辑文本仍交给系统往下送：那些控件自己接受第一下并成为第一响应者。
+    /// 网页不行。内部内容视图不接受用来激活窗口的第一下，只把窗口变成键窗，文本框仍然没有光标。
+    /// 所以网页先持键，再把这次点击直接交给网页里命中的那一层。
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .leftMouseDown, wantsTextInput(at: event) {
-            MainActor.assumeIsolated {
-                IslandWindowCoordinator.shared.requestKeyboard(on: displayID)
+        if !deliveringWebClick, event.type == .leftMouseDown {
+            if let web = webView(at: event) {
+                MainActor.assumeIsolated {
+                    IslandWindowCoordinator.shared.requestKeyboard(on: displayID)
+                }
+                deliveringWebClick = true
+                deliverClick(event, to: web)
+                deliveringWebClick = false
+                return
+            }
+            if claimsEditableField(at: event) {
+                MainActor.assumeIsolated {
+                    IslandWindowCoordinator.shared.requestKeyboard(on: displayID)
+                }
             }
         }
         super.sendEvent(event)
     }
 
-    /// 命中视图自身、它的直接子视图，或沿父视图走到的可编辑文本和网页。
-    private func wantsTextInput(at event: NSEvent) -> Bool {
+    /// 键窗已经成立之后，让网页成为第一响应者，并把点击交给光标下面那一层。
+    private func deliverClick(_ event: NSEvent, to web: WKWebView) {
+        makeFirstResponder(web)
+        let local = web.convert(event.locationInWindow, from: nil)
+        let target = web.hitTest(local) ?? web
+        target.mouseDown(with: event)
+    }
+
+    /// 命中视图沿父链走到的网页。点在盖住网页的层上时，再按位置找下面那块网页。
+    private func webView(at event: NSEvent) -> WKWebView? {
+        guard let content = contentView else { return nil }
+        let point = content.convert(event.locationInWindow, from: nil)
+        if let hit = content.hitTest(point), let web = Self.enclosingWebView(of: hit) {
+            return web
+        }
+        return Self.webView(at: point, in: content)
+    }
+
+    private static func enclosingWebView(of view: NSView) -> WKWebView? {
+        var current: NSView? = view
+        while let view = current {
+            if let web = view as? WKWebView { return web }
+            current = view.superview
+        }
+        return nil
+    }
+
+    private static func webView(at point: NSPoint, in view: NSView) -> WKWebView? {
+        if let web = view as? WKWebView, view.bounds.contains(point) {
+            return web
+        }
+        for subview in view.subviews.reversed() {
+            let local = view.convert(point, to: subview)
+            guard subview.bounds.contains(local) else { continue }
+            if let found = webView(at: local, in: subview) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    /// 命中视图自身、它的直接子视图，或沿父视图走到的可编辑文本。搜索框的留白容器靠直接子视图这条认出来。
+    private func claimsEditableField(at event: NSEvent) -> Bool {
         guard let content = contentView else { return false }
         let point = content.convert(event.locationInWindow, from: nil)
         guard let hit = content.hitTest(point) else { return false }
-        if hit.subviews.contains(where: Self.isTextInput) { return true }
+        if hit.subviews.contains(where: Self.isEditableField) { return true }
         var view: NSView? = hit
         while let current = view {
-            if Self.isTextInput(current) { return true }
+            if Self.isEditableField(current) { return true }
             view = current.superview
         }
         return false
     }
 
-    private static func isTextInput(_ view: NSView) -> Bool {
-        if view is WKWebView { return true }
+    private static func isEditableField(_ view: NSView) -> Bool {
         if let field = view as? NSTextField { return field.isEditable }
         if let editor = view as? NSTextView { return editor.isEditable }
         return false

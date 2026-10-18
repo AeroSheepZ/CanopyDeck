@@ -92,7 +92,7 @@ public struct DeckContentView: View {
     private var ownerSwitcher: some View {
         let slots = pageSlots
         if slots.count > 1 {
-            ScrollView(.horizontal, showsIndicators: false) {
+            ChipStrip {
                 HStack(spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
                     ForEach(slots) { slot in
                         if let statusID = slot.statusID, let status = kernel.status(id: statusID) {
@@ -119,7 +119,6 @@ public struct DeckContentView: View {
                     }
                 }
             }
-            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -268,7 +267,7 @@ public struct DeckContentView: View {
             : (panels.count == 1 ? panels.first?.id : nil)
         if !panels.isEmpty {
             if panels.count > 1 {
-                ScrollView(.horizontal, showsIndicators: false) {
+                ChipStrip {
                     HStack(spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
                         ForEach(panels) { panel in
                             Button {
@@ -295,7 +294,6 @@ public struct DeckContentView: View {
                         }
                     }
                 }
-                .fixedSize(horizontal: false, vertical: true)
             }
             if let shownID, let panel = panels.first(where: { $0.id == shownID }) {
                 Group {

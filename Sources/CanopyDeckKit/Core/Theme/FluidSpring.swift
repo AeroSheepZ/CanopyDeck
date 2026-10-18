@@ -63,6 +63,8 @@ public enum FluidTheme {
         public static let VIEWPORT_HEIGHT: CGFloat = 560.0
         /// 岛体底座描边线宽
         public static let BORDER_LINE_WIDTH: CGFloat = 1.0
+        /// 芯片条按住移动超过这段距离才横向滚动。没超过的按下仍是点击，用来切换芯片。
+        public static let CHIP_STRIP_DRAG_SLOP: CGFloat = 4.0
     }
     
     /// 圆角度量
