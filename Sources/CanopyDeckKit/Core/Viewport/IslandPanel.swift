@@ -64,49 +64,155 @@ final class IslandPanel: NSPanel {
         return false
     }
 
-    /// 网页的 mouseDown 里若再进来一次，按普通点击送出，避免同一下点击递归。
+    /// 盖住网页的空点击层与网页宽高允许的偏差。底栏和芯片比网页小，超过这段就不改交。
+    private static let WEB_OVERLAY_SIZE_SLOP: CGFloat = 1
+
+    /// 网页的鼠标事件里若再进来一次，按普通点击送出，避免同一下点击递归。
     private var deliveringWebClick = false
+    /// 正在把视口里岛外的点击交回下面的窗口。同一下事件再进来时丢掉，避免来回投递。
+    private var passingClickThrough = false
+    /// 这一下按下落在可见岛外。后续拖动和松开也交回去，岛内开始的拖动不走这里。
+    private var forwardingOutsideClick = false
+    /// 这一下网页点击的按下交给了谁。拖动和松开必须还交给它：重新命中会打到盖住网页的空点击层，文本框收不到松开，光标放不下来。
+    private weak var webClickTarget: NSView?
 
     /// 点击先到这里，此时面板往往还不是键窗。
     /// 可编辑文本仍交给系统往下送：那些控件自己接受第一下并成为第一响应者。
     /// 网页不行。内部内容视图不接受用来激活窗口的第一下，只把窗口变成键窗，文本框仍然没有光标。
-    /// 所以网页先持键，再把这次点击直接交给网页里命中的那一层。
+    /// 所以网页先持键，按下、拖动、松开都交给按下时命中的那一层。
+    /// 点在可见岛外时，键窗会把整块视口的点击留下。这里交回下面的窗口。
     override func sendEvent(_ event: NSEvent) {
-        if !deliveringWebClick, event.type == .leftMouseDown {
-            if let web = webView(at: event) {
-                MainActor.assumeIsolated {
-                    IslandWindowCoordinator.shared.requestKeyboard(on: displayID)
-                }
-                deliveringWebClick = true
-                deliverClick(event, to: web)
-                deliveringWebClick = false
+        if passingClickThrough {
+            return
+        }
+        if !deliveringWebClick {
+            if shouldPassThrough(event) {
+                passClickThrough(event)
                 return
             }
-            if claimsEditableField(at: event) {
-                MainActor.assumeIsolated {
-                    IslandWindowCoordinator.shared.requestKeyboard(on: displayID)
+            switch event.type {
+            case .leftMouseDown:
+                if let web = webView(at: event) {
+                    beginWebClick(event, web: web)
+                    return
                 }
+                webClickTarget = nil
+                if claimsEditableField(at: event) {
+                    MainActor.assumeIsolated {
+                        IslandWindowCoordinator.shared.requestKeyboard(on: displayID)
+                    }
+                }
+            case .leftMouseDragged:
+                if let target = webClickTarget {
+                    deliver(event, to: target) { $0.mouseDragged(with: $1) }
+                    return
+                }
+            case .leftMouseUp:
+                if let target = webClickTarget {
+                    webClickTarget = nil
+                    deliver(event, to: target) { $0.mouseUp(with: $1) }
+                    return
+                }
+            default:
+                break
             }
         }
         super.sendEvent(event)
     }
 
-    /// 键窗已经成立之后，让网页成为第一响应者，并把点击交给光标下面那一层。
-    private func deliverClick(_ event: NSEvent, to web: WKWebView) {
-        makeFirstResponder(web)
-        let local = web.convert(event.locationInWindow, from: nil)
-        let target = web.hitTest(local) ?? web
-        target.mouseDown(with: event)
+    /// 可见岛外的按下、以及这次按下带出的拖动和松开。岛内的点击留在本窗口。
+    private func shouldPassThrough(_ event: NSEvent) -> Bool {
+        switch event.type {
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            if claimsIsland(at: event) {
+                forwardingOutsideClick = false
+                return false
+            }
+            webClickTarget = nil
+            forwardingOutsideClick = true
+            return true
+        case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+            return forwardingOutsideClick
+        case .leftMouseUp, .rightMouseUp, .otherMouseUp:
+            if forwardingOutsideClick {
+                forwardingOutsideClick = false
+                return true
+            }
+            return false
+        default:
+            return false
+        }
     }
 
-    /// 命中视图沿父链走到的网页。点在盖住网页的层上时，再按位置找下面那块网页。
+    private func claimsIsland(at event: NSEvent) -> Bool {
+        guard let content = contentView else { return false }
+        return Self.hitTest(content, withWindowPoint: event.locationInWindow) != nil
+    }
+
+    /// 这一下已经进了本窗口。先不再接收鼠标，再把同一事件投回去，下面的窗口才能拿到。
+    private func passClickThrough(_ event: NSEvent) {
+        ignoresMouseEvents = true
+        if let cgEvent = event.cgEvent?.copy() {
+            passingClickThrough = true
+            cgEvent.post(tap: .cghidEventTap)
+            passingClickThrough = false
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.ignoresMouseEvents = false
+        }
+    }
+
+    /// 键窗已经成立之后，让网页成为第一响应者，并把按下交给光标下面那一层。
+    private func beginWebClick(_ event: NSEvent, web: WKWebView) {
+        MainActor.assumeIsolated {
+            IslandWindowCoordinator.shared.requestKeyboard(on: displayID)
+        }
+        makeFirstResponder(web)
+        let target = Self.hitTest(web, withWindowPoint: event.locationInWindow) ?? web
+        webClickTarget = target
+        deliver(event, to: target) { $0.mouseDown(with: $1) }
+    }
+
+    private func deliver(_ event: NSEvent, to target: NSView, _ send: (NSView, NSEvent) -> Void) {
+        deliveringWebClick = true
+        send(target, event)
+        deliveringWebClick = false
+    }
+
+    /// `hitTest` 要的是父视图坐标。宿主视图是翻转的，换成它自己的坐标后，顶部刘海会落到胶囊外面，整块视口的点击都被当成岛外交走。
+    private static func hitTest(_ view: NSView, withWindowPoint point: NSPoint) -> NSView? {
+        let inSuperview: NSPoint
+        if let superview = view.superview {
+            inSuperview = superview.convert(point, from: nil)
+        } else {
+            inSuperview = point
+        }
+        return view.hitTest(inSuperview)
+    }
+
+    /// 命中视图沿父链走到的网页。盖住网页、并且和网页一样大的空层也算。
+    /// 底栏、芯片比网页小，或本身是控件，留在原处，不改交给下面的网页。
     private func webView(at event: NSEvent) -> WKWebView? {
         guard let content = contentView else { return nil }
+        guard let hit = Self.hitTest(content, withWindowPoint: event.locationInWindow) else { return nil }
+        if let web = Self.enclosingWebView(of: hit) { return web }
+        if Self.isControl(hit) { return nil }
         let point = content.convert(event.locationInWindow, from: nil)
-        if let hit = content.hitTest(point), let web = Self.enclosingWebView(of: hit) {
-            return web
+        guard let web = Self.webView(at: point, in: content) else { return nil }
+        let webFrame = web.convert(web.bounds, to: content)
+        let hitFrame = hit.convert(hit.bounds, to: content)
+        let closeEnough = abs(hitFrame.width - webFrame.width) <= Self.WEB_OVERLAY_SIZE_SLOP
+            && abs(hitFrame.height - webFrame.height) <= Self.WEB_OVERLAY_SIZE_SLOP
+        return closeEnough ? web : nil
+    }
+
+    private static func isControl(_ view: NSView) -> Bool {
+        var current: NSView? = view
+        while let view = current {
+            if view is NSControl { return true }
+            current = view.superview
         }
-        return Self.webView(at: point, in: content)
+        return false
     }
 
     private static func enclosingWebView(of view: NSView) -> WKWebView? {
@@ -135,8 +241,7 @@ final class IslandPanel: NSPanel {
     /// 命中视图自身、它的直接子视图，或沿父视图走到的可编辑文本。搜索框的留白容器靠直接子视图这条认出来。
     private func claimsEditableField(at event: NSEvent) -> Bool {
         guard let content = contentView else { return false }
-        let point = content.convert(event.locationInWindow, from: nil)
-        guard let hit = content.hitTest(point) else { return false }
+        guard let hit = Self.hitTest(content, withWindowPoint: event.locationInWindow) else { return false }
         if hit.subviews.contains(where: Self.isEditableField) { return true }
         var view: NSView? = hit
         while let current = view {
