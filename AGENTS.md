@@ -102,12 +102,14 @@ CanopyDeck/
 │   ├── AppVersion.swift              # 版本号读取（营销版本、构建号与非发布修订均来自打包脚本注入的 Info.plist）
 │   ├── LoginItemManager.swift        # 基于 SMAppService 的登录自启动管理
 │   ├── Shells/                       # 菜单栏外壳
-│   └── Settings/                     # 菜单栏外壳的设置窗口
-│       ├── SettingsWindowView.swift  # 左侧栏。刘海与工具分开，页面用深色卡片
-│       ├── SettingsChrome.swift      # 设置页的卡片、行、键帽
-│       ├── NotchPreferenceCatalog.swift # 刘海偏好行，只由设置窗口画
-│       ├── SettingsBindings.swift    # 偏好字段的泛型双向绑定工厂
-│       └── ShortcutCaptureControl.swift # 快捷键录制
+│   ├── Settings/                     # 菜单栏外壳的设置窗口
+│   │   ├── SettingsWindowView.swift  # 左侧栏。刘海与工具分开，页面用深色卡片
+│   │   ├── SettingsChrome.swift      # 设置页的卡片、行、键帽
+│   │   ├── NotchPreferenceCatalog.swift # 刘海偏好行，只由设置窗口画
+│   │   ├── SettingsBindings.swift    # 偏好字段的泛型双向绑定工厂
+│   │   └── ShortcutCaptureControl.swift # 快捷键录制
+│   ├── Update/                       # 版本检查、换包与映像安装
+│   └── Onboarding/                   # 首次权限引导
 ├── Sources/CanopyDeckKit/            # 核心领域框架
 │   ├── Core/
 │   │   ├── Viewport/                 # 常驻吸顶视口、穿透 Hit-Test 与多屏调度 (IslandPanel, IslandWindowCoordinator, IslandHostingView)
@@ -117,7 +119,7 @@ CanopyDeck/
 │   │   ├── Layout/                   # 灵动岛布局、视口 Frame 与屏幕坐标系交互矩形的唯一事实源，渲染 / Hit-Test / 悬停感知共同消费 (IslandLayoutEngine, IslandSpatialLayout)
 │   │   ├── Permissions/              # 系统权限检测与授权引导 (PermissionManager, PermissionType)
 │   │   └── Persistence/              # 用户偏好单一真实来源、持久化与取值边界 (SettingsStore, UserSettings, SettingsLimits)
-│   ├── Host/                         # 刘海外壳的槽位视图，以及与甲板共用的实况页 (IslandHostView, PluginLiveSurface, DeckPageView, PluginToastSurface)
+│   ├── Host/                         # 刘海外壳的槽位视图，以及与甲板共用的实况页 (IslandHostView, PluginLiveSurface, DeckPageView, PluginToastSurface, ShellUpdateCenter)
 │   ├── Kernel/                       # 装卸、登记、外部工具进程、本地套接字
 │   ├── Services/                     # 访达路径服务插件
 │   └── Shells/                       # 刘海外壳
@@ -255,7 +257,7 @@ CanopyDeck/
 
 - **窗口属于外壳插件**：内核与工具插件不创建 `NSWindow` / `NSPanel` / SwiftUI `Settings` / `WindowGroup`。刘海外壳拥有岛面板，且只建在物理刘海屏上。菜单栏外壳拥有状态项、甲板和自己的设置窗口。除此以外不另开插件窗口；
 
-- **两套设置读写同一份仓储**：菜单栏外壳的「设置…」打开自己的窗口。偏好页是登录启动和隐藏 Dock。视图页是刘海、菜单栏、召唤、悬停、收起和耳翼。耳翼总开关不单独成行，任一侧打开时写入 `UserSettings.showWingContent`。插件页只列工具，启用开关、字段、打开快捷键和命令快捷键都在该工具下面；外部工具的安装、更新和卸载在这一页顶部。助手页是 MCP 里每条命令能否被本机助手调用。系统页是权限、热键和访达、版本和恢复默认。刘海偏好的行只有一份定义（`NotchPreferenceCatalog`）。窗口和甲板都声明深色外观，页面用 `FluidTheme.Panel` 的卡片，不改 `NSApp.appearance`。岛上不放设置页。岛展开主槽和菜单栏甲板是同一块实况（`DeckPageView`）。底栏和状态项右键菜单的操作只有一份定义（`ShellChromeCatalog`）：设置和退出；指标和甲板关掉时，右键菜单多一项「启用指标和甲板」。关掉刘海只在设置窗口的视图页。隐藏 Dock 图标由 `UserSettings.DEFAULT_HIDE_DOCK_ICON` 派生默认值；设置窗口打开期间暂时显示 Dock 和顶部左侧菜单，窗口关掉后按该偏好恢复；
+- **两套设置读写同一份仓储**：菜单栏外壳的「设置…」打开自己的窗口。偏好页是登录启动和隐藏 Dock。视图页是刘海、菜单栏、召唤、悬停、收起和耳翼。耳翼总开关不单独成行，任一侧打开时写入 `UserSettings.showWingContent`。插件页只列工具，启用开关、字段、打开快捷键和命令快捷键都在该工具下面；外部工具的安装、更新和卸载在这一页顶部。助手页是 MCP 里每条命令能否被本机助手调用。系统页是权限、热键和访达、版本和恢复默认。刘海偏好的行只有一份定义（`NotchPreferenceCatalog`）。窗口和甲板都声明深色外观，页面用 `FluidTheme.Panel` 的卡片，不改 `NSApp.appearance`。岛上不放设置页。岛展开主槽和菜单栏甲板是同一块实况（`DeckPageView`）。底栏和状态项右键菜单的操作只有一份定义（`ShellChromeCatalog`）：设置和退出；有更新时这两处再加一项更新，设置侧栏底部用同一项。指标和甲板关掉时，右键菜单多一项「启用指标和甲板」。关掉刘海只在设置窗口的视图页。隐藏 Dock 图标由 `UserSettings.DEFAULT_HIDE_DOCK_ICON` 派生默认值；设置窗口打开期间暂时显示 Dock 和顶部左侧菜单，窗口关掉后按该偏好恢复；
 
 - **岛内插槽规则只约束刘海外壳**：见 2.13 与第 3 章。它们不是内核规则，也不是菜单栏外壳的规则。
 
@@ -436,25 +438,27 @@ bash scripts/build_app.sh
   1. 编译 Release 二进制文件；
   2. 组装标准 `.app` Bundle 目录结构与 `Info.plist`（配置 `LSUIElement = true`）；
   3. 优先执行本地持久证书代码签名（`CanopyDeck Development`，确保 TCC 权限永久记忆），未命中时安全回落 Ad-hoc 签名；
-  4. 生成产物：`build/CanopyDeck.app`。
+  4. 生成产物：`build/CanopyDeck-macos.zip`、`build/CanopyDeck.dmg`。组装用的 `.app` 在这两份写好之后删掉，不留可以直接打开的包。
 
 - **营销版本与 git 标签一起动**。补丁位用于已发布版本上的缺陷修复，次版本用于一次新的可安装能力，主版本留到对外稳定之后。谁在用户推送之后打标签，见 5.2。`scripts/build_app.sh` 的 `APP_VERSION`（营销版本，写入 `CFBundleShortVersionString`）必须与该标签一致，允许 `v` 前缀。工具帧不另设营销版本，不随 `APP_VERSION` 变动；
 
-- **构建号与营销版本脱钩**。`APP_BUILD_VERSION`（写入 `CFBundleVersion`）是单调递增的整数。每次打出要留存的可安装包时加一，禁止回退，禁止为了对齐次版本而改写；
+- **构建号与营销版本脱钩**。`APP_BUILD_VERSION`（写入 `CFBundleVersion`）是单调递增的整数。每次打出要留存的可安装包时加一，禁止回退，禁止为了对齐次版本而改写。发版时这一加一发生在打标签的版本提交里；
 
 - **未发布的包必须能被看出来**。HEAD 不是与 `APP_VERSION` 一致的干净标签时，脚本写入 `CanopyDeckSourceRevision`。`AppVersion.fullDescription` 在构建号后附 `dev`；`AppVersion.menuTitle` 仍只显示营销版本。
 
 ### 4.4 运行验证
 
 ```bash
-open build/CanopyDeck.app
+open build/CanopyDeck.dmg
 ```
+
+- 再打开映像里的应用。它会进入「应用程序」并收走这份 DMG；
 
 - 确认后台常驻进程正常启动；
 
 - 确认状态栏出现品牌 Logo 单色模板托盘图标（自适应深浅色外观，来源唯一住处见 `StatusItemIcon`）；
 
-- 确认菜单栏「设置…」打开独立设置窗口。偏好页是登录启动和隐藏 Dock。视图页是刘海、菜单栏、召唤和耳翼。插件页只列工具，字段和快捷键在该工具下面，外部工具的安装和更新在这一页顶部。助手页是 MCP。岛展开页和甲板是同一块实况，底栏是设置和退出。关掉刘海在视图页。权限、热键、访达和恢复默认在系统页。改动即时生效；
+- 确认菜单栏「设置…」打开独立设置窗口。偏好页是登录启动和隐藏 Dock。视图页是刘海、菜单栏、召唤和耳翼。插件页只列工具，字段和快捷键在该工具下面，外部工具的安装和更新在这一页顶部。助手页是 MCP。岛展开页和甲板是同一块实况，底栏是设置和退出；有更新时多一项更新。关掉刘海在视图页。权限、热键、访达和恢复默认在系统页。改动即时生效；
 
 - 确认刘海处/天顶处灵动岛响应悬停展开与收起；
 
@@ -494,7 +498,7 @@ open build/CanopyDeck.app
 
   - 示例：`fix: 消除 ScreenManager 初始化同步通知递归死锁`。
 
-- **用户完成提交并推送之后打版本标签**。看上次版本标签以来推上去的改动，按 4.3 的位数规则决定：只有缺陷修复或行为修正时升补丁位；有新的可安装能力时升次版本，同一次里两者都有取次版本；主版本仍留到对外稳定之后。纯文档、注释、测试或格式，且没有用户可感知的行为变化时，不打标签。标签名是 `v` 加新的营销版本，附注沿用现有标签：营销版本、中文冒号、一句改动摘要。打标签的那个提交上，`APP_VERSION` 必须已经是这个版本；还不是的话，只改 `scripts/build_app.sh` 里的 `APP_VERSION`，提交并推送，再打附注标签并推送标签。不改 `APP_BUILD_VERSION`，不创建 GitHub Release，不上传安装包，不跑发布流水线。这是已经授权的固定动作，不必再问一次。用户还没推送时不打标签。
+- **用户完成提交并推送之后打版本标签**。看上次版本标签以来推上去的改动，按 4.3 的位数规则决定：只有缺陷修复或行为修正时升补丁位；有新的可安装能力时升次版本，同一次里两者都有取次版本；主版本仍留到对外稳定之后。纯文档、注释、测试或格式，且没有用户可感知的行为变化时，不打标签。标签名是 `v` 加新的营销版本，附注沿用现有标签：营销版本、中文冒号、一句改动摘要。打标签的那个提交上，`APP_VERSION` 必须已经是这个版本；还不是的话，只改 `scripts/build_app.sh` 里的 `APP_VERSION`，并把 `APP_BUILD_VERSION` 加一，提交并推送，再打附注标签并推送标签。然后在该干净标签上运行 `scripts/publish_release.sh`，上传 DMG、zip 和 `appcast.json`。不补发已经打过、但没有 Release 的旧标签。打包或上传失败时不升下一个版本，只重试这一版。这是已经授权的固定动作，不必再问一次。用户还没推送时不打标签，也不发版。
 
 ### 5.3 安全协作红线
 

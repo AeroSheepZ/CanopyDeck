@@ -4,13 +4,17 @@ import SwiftUI
 /// 甲板底栏和状态项右键菜单共用的操作。标题只在这里。关掉刘海不在这一列，去设置窗口的视图页。
 public enum ShellChromeAction: String, Hashable {
     case resumeMenuBar
+    case update
     case openSettings
     case quit
 
+    @MainActor
     public var title: String {
         switch self {
         case .resumeMenuBar:
             return "启用指标和甲板"
+        case .update:
+            return ShellUpdateCenter.shared.buttonTitle
         case .openSettings:
             return "设置…"
         case .quit:
@@ -27,6 +31,9 @@ public enum ShellChromeCatalog {
         if !menuBarEnabled {
             actions.append(.resumeMenuBar)
         }
+        if ShellUpdateCenter.shared.showsButton {
+            actions.append(.update)
+        }
         actions.append(contentsOf: [.openSettings, .quit])
         return actions
     }
@@ -35,6 +42,8 @@ public enum ShellChromeCatalog {
         switch action {
         case .resumeMenuBar:
             Kernel.shared.setEnabled(true, id: ShellID.menuBar)
+        case .update:
+            ShellUpdateCenter.shared.start()
         case .openSettings:
             if let open = Kernel.shared.onOpenSettings {
                 open()
@@ -47,7 +56,7 @@ public enum ShellChromeCatalog {
     }
 }
 
-/// 展开后的实况页。岛的主槽和菜单栏甲板画这一块，底栏是设置和退出。
+/// 展开后的实况页。岛的主槽和菜单栏甲板画这一块。底栏是设置和退出；有更新时多一项目。
 public struct DeckPageView: View {
     var kernel: Kernel
     /// 菜单栏甲板没有耳翼，插件名放在切换芯片上。岛的主槽为假，名字留在耳翼。
@@ -70,10 +79,11 @@ public struct DeckPageView: View {
     }
 
     private var footer: some View {
+        let updateCenter = ShellUpdateCenter.shared
         let actions = ShellChromeCatalog.actions(menuBarEnabled: true)
         return HStack(spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
             ForEach(actions.filter { $0 != .quit }, id: \.self) { action in
-                footerButton(action.title) {
+                footerButton(action == .update ? updateCenter.buttonTitle : action.title) {
                     ShellChromeCatalog.perform(action)
                 }
             }
@@ -93,6 +103,7 @@ public struct DeckPageView: View {
             Text(title)
                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
                 .foregroundStyle(.white)
+                .lineLimit(1)
                 .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
                 .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
                 .contentShape(Rectangle())

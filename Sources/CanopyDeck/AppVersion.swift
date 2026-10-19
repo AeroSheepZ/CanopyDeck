@@ -24,6 +24,18 @@ enum AppVersion {
         "CanopyDeck v\(short)"
     }
     
+    /// 干净标签打出来的包没有修订键。开发包和裸二进制都不检查更新。
+    static var isRelease: Bool {
+        guard Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") is String else {
+            return false
+        }
+        if let revision = Bundle.main.object(forInfoDictionaryKey: SOURCE_REVISION_KEY) as? String,
+           !revision.isEmpty {
+            return false
+        }
+        return true
+    }
+
     /// 设置面板关于区完整版本描述。发布包为版本加构建号；非发布包再附 dev
     static var fullDescription: String {
         let base = "v\(short) (\(build))"

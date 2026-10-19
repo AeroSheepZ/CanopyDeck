@@ -53,6 +53,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
     public var mcpHiddenCommandIDs: Set<String>
     /// 从外部仓库装上的工具。空数组表示没有。启动时按这份记录再拉起，不重新下载。
     public var installedExternalTools: [InstalledExternalTool]
+    /// 权限引导是否已经走完或跳过。缺省为假，下次打开设置仍会先进入引导。
+    public var hasFinishedPermissionOnboarding: Bool
     /// 召唤快捷键的默认声明。设置页恢复默认后回到这个值
     public static let DEFAULT_LAUNCHER_SHORTCUT = "ctrl+opt+space"
     /// 平时不占 Dock。关掉这项后图标常驻。
@@ -82,7 +84,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
         commandShortcutOverrides: [String: String] = [:],
         pluginOpenShortcuts: [String: String] = [:],
         mcpHiddenCommandIDs: Set<String> = [],
-        installedExternalTools: [InstalledExternalTool] = []
+        installedExternalTools: [InstalledExternalTool] = [],
+        hasFinishedPermissionOnboarding: Bool = false
     ) {
         self.hoverExpandDelayMs = hoverExpandDelayMs
         self.collapseDelayMs = collapseDelayMs
@@ -103,6 +106,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.pluginOpenShortcuts = pluginOpenShortcuts
         self.mcpHiddenCommandIDs = mcpHiddenCommandIDs
         self.installedExternalTools = installedExternalTools
+        self.hasFinishedPermissionOnboarding = hasFinishedPermissionOnboarding
     }
     
     private enum CodingKeys: String, CodingKey {
@@ -125,6 +129,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         case pluginOpenShortcuts
         case mcpHiddenCommandIDs
         case installedExternalTools
+        case hasFinishedPermissionOnboarding
     }
     
     /// 已废弃字段登记：仅供历史持久化载荷识别，解码时显式读取并丢弃，不参与任何运行时语义
@@ -175,6 +180,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.pluginOpenShortcuts = try container.decodeIfPresent([String: String].self, forKey: .pluginOpenShortcuts) ?? defaults.pluginOpenShortcuts
         self.mcpHiddenCommandIDs = try container.decodeIfPresent(Set<String>.self, forKey: .mcpHiddenCommandIDs) ?? defaults.mcpHiddenCommandIDs
         self.installedExternalTools = try container.decodeIfPresent([InstalledExternalTool].self, forKey: .installedExternalTools) ?? defaults.installedExternalTools
+        self.hasFinishedPermissionOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasFinishedPermissionOnboarding) ?? defaults.hasFinishedPermissionOnboarding
 
         _ = try deprecated.decodeIfPresent(Bool.self, forKey: .enableHoverToExpand)
         _ = try deprecated.decodeIfPresent(Bool.self, forKey: .isMotionReduced)
@@ -206,5 +212,6 @@ public struct UserSettings: Codable, Sendable, Equatable {
         try container.encode(pluginOpenShortcuts, forKey: .pluginOpenShortcuts)
         try container.encode(mcpHiddenCommandIDs, forKey: .mcpHiddenCommandIDs)
         try container.encode(installedExternalTools, forKey: .installedExternalTools)
+        try container.encode(hasFinishedPermissionOnboarding, forKey: .hasFinishedPermissionOnboarding)
     }
 }

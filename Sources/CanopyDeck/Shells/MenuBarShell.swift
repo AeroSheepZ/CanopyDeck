@@ -5,7 +5,7 @@ import SwiftUI
 /// 菜单栏点按取消录制快捷键时用的 Esc 键码。与系统 `kVK_Escape` 相同。
 private let DECK_ESCAPE_KEY_CODE: UInt16 = 53
 
-/// 菜单栏外壳。图标旁是短指标。左键打开甲板，右键是设置和退出。
+/// 菜单栏外壳。图标旁是短指标。左键打开甲板，右键是设置和退出；有更新时菜单里多一项。
 @MainActor
 final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked Sendable {
     let id = ShellID.menuBar
@@ -20,6 +20,8 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
     private var deckPanel: NSPanel?
     private var hudPanel: NSPanel?
     private var deckMonitors: [Any] = []
+    /// 换包重启后，设置窗口当时开着就再打开。
+    static var settingsVisible = false
     func activate(_ kernel: Kernel) {
         ensureItem()
         startRefresh()
@@ -29,6 +31,9 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         }
         kernel.addResultHandler(id: id) { [weak self] title, message, isFailure in
             self?.presentDirectResult(title: title, message: message, isFailure: isFailure)
+        }
+        ShellUpdateCenter.shared.onChange = { [weak self] in
+            self?.refreshIndicator()
         }
         syncHUD()
         NotchShelfDrag.shared.deckIsVisible = { [weak self] in
@@ -60,6 +65,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         closeDeck()
         closeHUD()
         MessageCenter.shared.onPresentationChange = nil
+        ShellUpdateCenter.shared.onChange = nil
         Kernel.shared.removeResultHandler(id: id)
         ensureItem()
     }
@@ -100,23 +106,33 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
 
     private func refreshIndicator() {
         guard let button = statusItem?.button else { return }
-        button.title = ""
+        applyUpdateTitle(button)
         guard Kernel.shared.isEnabled(id) else {
-            showMetric(systemImage: nil, indicator: "")
+            showMetric(systemImage: nil, indicator: "", marked: ShellUpdateCenter.shared.showsButton)
             return
         }
         let status = Kernel.shared.leadingStatus()
         let indicator = status?.indicator ?? ""
-        showMetric(systemImage: indicator.isEmpty ? nil : status?.systemImage, indicator: indicator)
+        showMetric(systemImage: indicator.isEmpty ? nil : status?.systemImage, indicator: indicator, marked: ShellUpdateCenter.shared.showsButton)
     }
 
-    private func showMetric(systemImage: String?, indicator: String) {
-        let key = "\(systemImage ?? "")\n\(indicator)"
+    private func applyUpdateTitle(_ button: NSStatusBarButton) {
+        switch ShellUpdateCenter.shared.phase {
+        case .downloading(let fraction):
+            button.title = fraction >= 0 ? "\(Int((fraction * 100).rounded()))%" : "…"
+        default:
+            button.title = ""
+        }
+    }
+
+    private func showMetric(systemImage: String?, indicator: String, marked: Bool) {
+        let key = "\(systemImage ?? "")\n\(indicator)\n\(marked)"
         guard key != statusIconKey else { return }
         statusIconKey = key
-        let image = indicator.isEmpty
+        let base = indicator.isEmpty
             ? StatusItemIcon.statusImage
             : StatusItemIcon.metricImage(systemName: systemImage, text: indicator)
+        let image = marked ? base.flatMap(StatusItemIcon.withUpdateMark) : base
         statusItem?.button?.image = image
         let spoken = indicator.replacingOccurrences(of: "\n", with: " ")
         statusItem?.button?.image?.accessibilityDescription = spoken.isEmpty ? "CanopyDeck" : spoken
@@ -225,7 +241,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
             return ","
         case .quit:
             return "q"
-        case .resumeMenuBar:
+        case .resumeMenuBar, .update:
             return ""
         }
     }
@@ -390,6 +406,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
             settingsWindow = makeSettingsWindow()
         }
         AppActivation.setSettingsWindowVisible(true)
+        Self.settingsVisible = true
         settingsWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate()
     }
@@ -397,6 +414,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, window === settingsWindow else { return }
         AppActivation.setSettingsWindowVisible(false)
+        Self.settingsVisible = false
     }
 
     private func makeSettingsWindow() -> NSWindow {

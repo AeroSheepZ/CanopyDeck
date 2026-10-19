@@ -23,6 +23,9 @@ private let STATUS_METRIC_ICON_POINT_SIZE: CGFloat = 11.0
 private let STATUS_METRIC_TEXT_POINT_SIZE: CGFloat = 8.0
 /// 符号和指标之间的间距
 private let STATUS_METRIC_ICON_GAP: CGFloat = 2.0
+/// 更新标记相对图标高度的比例，以及最小点尺寸
+private let STATUS_UPDATE_MARK_RATIO: CGFloat = 0.28
+private let STATUS_UPDATE_MARK_MIN: CGFloat = 4.0
 
 /// 托盘状态项图标（单色模板版，自适应深浅色外观）
 ///
@@ -87,6 +90,25 @@ enum StatusItemIcon {
         }
         image.isTemplate = true
         return image
+    }
+
+    /// 有更新时在模板图标右上角加一个点。仍是模板图，随菜单栏深浅着色。
+    static func withUpdateMark(_ image: NSImage) -> NSImage {
+        let marked = NSImage(size: image.size, flipped: false) { bounds in
+            image.draw(in: bounds)
+            let diameter = max(STATUS_UPDATE_MARK_MIN, bounds.height * STATUS_UPDATE_MARK_RATIO)
+            let rect = NSRect(
+                x: bounds.maxX - diameter,
+                y: bounds.maxY - diameter,
+                width: diameter,
+                height: diameter
+            )
+            NSColor.black.setFill()
+            NSBezierPath(ovalIn: rect).fill()
+            return true
+        }
+        marked.isTemplate = true
+        return marked
     }
     
     private static var didBuildTemplate = false

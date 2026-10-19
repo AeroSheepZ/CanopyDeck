@@ -22,13 +22,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppMainMenu.install(target: self)
         // 默认隐藏 Dock。偏好关掉隐藏，或设置窗口打开时，会改成普通应用。
         AppActivation.apply()
+
+        DiskImageInstaller.finishLaunchArguments()
+        if let message = DiskImageInstaller.blockedMessage() {
+            DiskImageInstaller.alert(message)
+        } else if let relocation = DiskImageInstaller.relocation(),
+                  DiskImageInstaller.installAndRelaunch(relocation) {
+            return
+        }
         
-        // 权限前置校验：辅助功能未授权时全局碰顶感知瘫痪，启动即请求授权（Fail-Fast 可见化）
         let permissionManager = PermissionManager.shared
         permissionManager.refreshStatus()
-        if !permissionManager.isAccessibilityGranted {
-            permissionManager.requestAccessibility()
-        }
         
         // 应用持久化的登录启动偏好
         LoginItemManager.applyCurrentSetting()
@@ -44,6 +48,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menuBar.ensureItem()
         ShellRouter.shared.attach(menuBar: menuBar)
         KernelMCPBridge.start()
+        ShellUpdateCenter.shared.onStart = { AppUpdater.shared.begin() }
+        ShellUpdateCenter.shared.onCheck = { AppUpdater.shared.check(manual: true) }
+        AppUpdater.shared.startSchedule()
+        if CommandLine.arguments.contains(AppLaunchArgument.reopenSettings)
+            || PermissionOnboardingSession.shared.shows {
+            menuBar.presentSettings()
+        }
     }
     
     func applicationDidBecomeActive(_ notification: Notification) {

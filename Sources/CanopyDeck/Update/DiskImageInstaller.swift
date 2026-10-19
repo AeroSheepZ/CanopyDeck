@@ -1,0 +1,324 @@
+import AppKit
+import Foundation
+
+/// 从磁盘映像或「下载」、桌面里的散装应用拷进「应用程序」，再收走来源。
+@MainActor
+enum DiskImageInstaller {
+    private static let installedName = "CanopyDeck.app"
+    private static let applicationsPath = "/Applications/CanopyDeck.app"
+
+    enum Relocation {
+        case diskImage(sourceApp: URL, imagePath: URL)
+        case looseCopy(URL)
+    }
+
+    static func isInstalled(_ bundle: URL) -> Bool {
+        let path = bundle.standardizedFileURL.path
+        let home = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Applications")
+            .appendingPathComponent(installedName)
+            .standardizedFileURL.path
+        return path == applicationsPath || path == home
+    }
+
+    /// 启动参数里的收尾：弹出映像并丢掉 DMG，或丢掉桌面和「下载」里的旧副本。
+    static func finishLaunchArguments() {
+        let arguments = CommandLine.arguments
+        if let path = value(AppLaunchArgument.finishInstall, in: arguments) {
+            ejectAndTrash(imagePath: path)
+        }
+        if let path = value(AppLaunchArgument.trashSource, in: arguments) {
+            trashLooseCopy(URL(fileURLWithPath: path))
+        }
+    }
+
+    static func blockedMessage() -> String? {
+        let bundle = Bundle.main.bundleURL
+        if isInstalled(bundle) { return nil }
+        guard isTranslocated(bundle) || isDiskImage(bundle) else { return nil }
+        switch mountedMatches().count {
+        case 0:
+            return "安装包已经弹出，请重新打开 DMG 后再安装。"
+        case 1:
+            return nil
+        default:
+            return "有多份安装映像，请只保留一份后再打开。"
+        }
+    }
+
+    static func relocation() -> Relocation? {
+        let bundle = Bundle.main.bundleURL
+        if isInstalled(bundle) { return nil }
+        let matches = mountedMatches()
+        if matches.count == 1, let mounted = matches.first {
+            return .diskImage(sourceApp: mounted.app, imagePath: mounted.image)
+        }
+        if matches.isEmpty, isLooseCopy(bundle) {
+            return .looseCopy(bundle)
+        }
+        return nil
+    }
+
+    /// 拷贝成功后重新打开新副本并退出当前进程。失败时返回 false，调用方继续启动。
+    @discardableResult
+    static func installAndRelaunch(_ relocation: Relocation) -> Bool {
+        let panel = installingPanel()
+        let destination = URL(fileURLWithPath: applicationsPath)
+        let source: URL
+        let arguments: [String]
+        switch relocation {
+        case .diskImage(let sourceApp, let imagePath):
+            source = sourceApp
+            arguments = [AppLaunchArgument.finishInstall, imagePath.path]
+        case .looseCopy(let bundle):
+            source = bundle
+            arguments = [AppLaunchArgument.trashSource, bundle.path]
+        }
+        panel.display()
+        do {
+            try copyApp(from: source, to: destination)
+            try AppRelaunch.spawn(app: destination, arguments: arguments)
+        } catch {
+            panel.close()
+            alert(error.localizedDescription)
+            return false
+        }
+        panel.close()
+        NSApp.terminate(nil)
+        return true
+    }
+
+    static func alert(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = "CanopyDeck"
+        alert.informativeText = message
+        alert.addButton(withTitle: "好")
+        alert.runModal()
+    }
+
+    /// 先拷到临时目录并确认包完整，再换上。换不上时把旧包放回原处。
+    private static func copyApp(from source: URL, to destination: URL) throws {
+        guard destination.standardizedFileURL.path == applicationsPath else {
+            throw AppUpdateFailure("无法安装到应用程序文件夹")
+        }
+        let fileManager = FileManager.default
+        let stagingRoot = fileManager.temporaryDirectory
+            .appendingPathComponent("canopydeck-install", isDirectory: true)
+        let staged = stagingRoot.appendingPathComponent(installedName)
+        do {
+            if fileManager.fileExists(atPath: stagingRoot.path) {
+                try fileManager.removeItem(at: stagingRoot)
+            }
+            try fileManager.createDirectory(at: stagingRoot, withIntermediateDirectories: true)
+            let copied = try AppCommand.run("/usr/bin/ditto", [source.path, staged.path])
+            guard copied.status == 0, fileManager.fileExists(atPath: infoPlist(staged)) else {
+                throw AppUpdateFailure("无法安装到应用程序文件夹")
+            }
+        } catch {
+            try? fileManager.removeItem(at: stagingRoot)
+            throw AppUpdateFailure("无法安装到应用程序文件夹")
+        }
+        let swapped = replaceBundle(at: destination, with: staged)
+        try? fileManager.removeItem(at: stagingRoot)
+        guard swapped, fileManager.fileExists(atPath: infoPlist(destination)) else {
+            throw AppUpdateFailure("无法安装到应用程序文件夹")
+        }
+    }
+
+    /// 普通权限换不上时再请求管理员权限。失败会把旧包放回。
+    static func replaceBundle(at destination: URL, with staged: URL) -> Bool {
+        swapInstalledApp(staged: staged, destination: destination, privileged: false)
+            || swapInstalledApp(staged: staged, destination: destination, privileged: true)
+    }
+
+    /// 旧包先挪到旁边。新包就位并确认 Info.plist 之后才丢掉旧包；否则放回去。
+    private static func swapInstalledApp(staged: URL, destination: URL, privileged: Bool) -> Bool {
+        let aside = staged.deletingLastPathComponent().appendingPathComponent("old.app")
+        let stagedPath = shellQuote(staged.path)
+        let destinationPath = shellQuote(destination.path)
+        let asidePath = shellQuote(aside.path)
+        let script = """
+        if [ -e \(destinationPath) ]; then
+          rm -rf \(asidePath)
+          mv \(destinationPath) \(asidePath) || exit 1
+        fi
+        if mv \(stagedPath) \(destinationPath) && [ -f \(destinationPath)/Contents/Info.plist ]; then
+          rm -rf \(asidePath)
+          exit 0
+        fi
+        rm -rf \(destinationPath)
+        if ditto \(stagedPath) \(destinationPath) && [ -f \(destinationPath)/Contents/Info.plist ]; then
+          rm -rf \(asidePath)
+          exit 0
+        fi
+        rm -rf \(destinationPath)
+        if [ -e \(asidePath) ]; then
+          mv \(asidePath) \(destinationPath) || exit 1
+        fi
+        exit 1
+        """
+        let result: (status: Int32, output: String, error: String)?
+        if privileged {
+            let apple = "do shell script \(appleQuote(script)) with administrator privileges"
+            result = try? AppCommand.run("/usr/bin/osascript", ["-e", apple])
+        } else {
+            result = try? AppCommand.run("/bin/sh", ["-c", script])
+        }
+        return result?.status == 0 && FileManager.default.fileExists(atPath: infoPlist(destination))
+    }
+
+    private static func infoPlist(_ app: URL) -> String {
+        app.appendingPathComponent("Contents/Info.plist").path
+    }
+
+    private static func ejectAndTrash(imagePath: String) {
+        let image = URL(fileURLWithPath: imagePath).standardizedFileURL
+        guard isCurrentInstallImage(image) else { return }
+        for mount in mountPoints(of: image) {
+            _ = try? AppCommand.run("/usr/bin/hdiutil", ["detach", "-force", mount])
+        }
+        trash(image)
+    }
+
+    /// 启动参数里的路径必须是仍挂载、且里面这份应用版本与当前进程一致的 DMG。
+    private static func isCurrentInstallImage(_ image: URL) -> Bool {
+        guard image.pathExtension.compare("dmg", options: .caseInsensitive) == .orderedSame else { return false }
+        return mountedMatches().contains { $0.image.standardizedFileURL == image }
+    }
+
+    private static func trashLooseCopy(_ bundle: URL) {
+        guard isLooseCopy(bundle), bundle.lastPathComponent == installedName else { return }
+        trash(bundle)
+    }
+
+    /// 自己移进废纸篓。`trashItem` 会通过访达同步等待，启动时既可能弹自动化授权，也会把后面的引导卡住。
+    private static func trash(_ url: URL) {
+        let fileManager = FileManager.default
+        guard let trash = try? fileManager.url(
+            for: .trashDirectory,
+            in: .userDomainMask,
+            appropriateFor: url,
+            create: true
+        ) else { return }
+        let destination = uniqueTrashURL(trash, for: url)
+        do {
+            try fileManager.moveItem(at: url, to: destination)
+        } catch {
+            do {
+                try fileManager.copyItem(at: url, to: destination)
+            } catch {
+                return
+            }
+            try? fileManager.removeItem(at: url)
+        }
+    }
+
+    private static func uniqueTrashURL(_ trash: URL, for url: URL) -> URL {
+        let fileManager = FileManager.default
+        let base = url.deletingPathExtension().lastPathComponent
+        let ext = url.pathExtension
+        var candidate = trash.appendingPathComponent(url.lastPathComponent)
+        var index = 2
+        while fileManager.fileExists(atPath: candidate.path) {
+            let name = ext.isEmpty ? "\(base) \(index)" : "\(base) \(index).\(ext)"
+            candidate = trash.appendingPathComponent(name)
+            index += 1
+        }
+        return candidate
+    }
+
+    private static func mountedMatches() -> [(app: URL, image: URL)] {
+        guard let images = try? mountedImages() else { return [] }
+        let matches = images.compactMap { image -> (app: URL, image: URL)? in
+            for mount in image.mountPoints {
+                let app = URL(fileURLWithPath: mount).appendingPathComponent(installedName)
+                guard versionsMatch(app) else { continue }
+                return (app, URL(fileURLWithPath: image.imagePath))
+            }
+            return nil
+        }
+        return matches
+    }
+
+    private static func versionsMatch(_ app: URL) -> Bool {
+        let plist = app.appendingPathComponent("Contents/Info.plist")
+        guard let dict = NSDictionary(contentsOf: plist) else { return false }
+        let short = dict["CFBundleShortVersionString"] as? String
+        let build = dict["CFBundleVersion"] as? String
+        return short == AppVersion.short && build == AppVersion.build
+    }
+
+    private static func mountedImages() throws -> [(imagePath: String, mountPoints: [String])] {
+        let result = try AppCommand.run("/usr/bin/hdiutil", ["info", "-plist"])
+        guard result.status == 0, let data = result.output.data(using: .utf8) else { return [] }
+        guard let root = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let images = root["images"] as? [[String: Any]] else {
+            return []
+        }
+        return images.compactMap { image in
+            guard let path = image["image-path"] as? String else { return nil }
+            let entities = image["system-entities"] as? [[String: Any]] ?? []
+            let mounts = entities.compactMap { $0["mount-point"] as? String }
+            return (path, mounts)
+        }
+    }
+
+    /// 同一路径可能出现两段记录，先出现的那段没有挂载点。要找真正挂着的那一段。
+    private static func mountPoints(of image: URL) -> [String] {
+        guard let images = try? mountedImages() else { return [] }
+        let target = image.standardizedFileURL
+        return images.flatMap { entry -> [String] in
+            guard URL(fileURLWithPath: entry.imagePath).standardizedFileURL == target else { return [] }
+            return entry.mountPoints
+        }
+    }
+
+    private static func isDiskImage(_ bundle: URL) -> Bool {
+        bundle.standardizedFileURL.path.hasPrefix("/Volumes/")
+    }
+
+    private static func isTranslocated(_ bundle: URL) -> Bool {
+        bundle.standardizedFileURL.path.contains("/AppTranslocation/")
+    }
+
+    private static func isLooseCopy(_ bundle: URL) -> Bool {
+        let parent = bundle.deletingLastPathComponent().standardizedFileURL
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let downloads = home.appendingPathComponent("Downloads").standardizedFileURL
+        let desktop = home.appendingPathComponent("Desktop").standardizedFileURL
+        return parent == downloads || parent == desktop
+    }
+
+    private static func value(_ name: String, in arguments: [String]) -> String? {
+        guard let index = arguments.firstIndex(of: name), index + 1 < arguments.count else { return nil }
+        return arguments[index + 1]
+    }
+
+    private static func installingPanel() -> NSPanel {
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: 88),
+            styleMask: [.titled, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.title = "CanopyDeck"
+        panel.appearance = NSAppearance(named: .darkAqua)
+        panel.level = .floating
+        panel.isFloatingPanel = true
+        let label = NSTextField(labelWithString: "正在安装到应用程序文件夹")
+        label.textColor = .white
+        label.frame = NSRect(x: 24, y: 30, width: 312, height: 24)
+        panel.contentView?.addSubview(label)
+        panel.center()
+        panel.orderFrontRegardless()
+        return panel
+    }
+
+    private static func shellQuote(_ text: String) -> String {
+        "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    private static func appleQuote(_ text: String) -> String {
+        "\"" + text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
+}

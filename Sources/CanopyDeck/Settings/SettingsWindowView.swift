@@ -27,9 +27,23 @@ private let RESET_CONFIRMATION_WINDOW_SECONDS: TimeInterval = 5.0
 /// 菜单栏外壳的设置窗口。侧栏是偏好、视图、插件、助手和系统。
 @MainActor
 struct SettingsWindowView: View {
+    var updateCenter = ShellUpdateCenter.shared
+    var onboarding = PermissionOnboardingSession.shared
     @State private var selection: SettingsWindowPane = .preferences
 
     var body: some View {
+        if onboarding.shows {
+            PermissionOnboardingView()
+                .frame(
+                    minWidth: SettingsWindowMetrics.MIN_WIDTH,
+                    minHeight: SettingsWindowMetrics.MIN_HEIGHT
+                )
+        } else {
+            settingsSplit
+        }
+    }
+
+    private var settingsSplit: some View {
         NavigationSplitView {
             List(selection: $selection) {
                 Label("偏好", systemImage: "slider.horizontal.3")
@@ -49,6 +63,19 @@ struct SettingsWindowView: View {
                 ideal: SettingsWindowMetrics.SIDEBAR_IDEAL,
                 max: SettingsWindowMetrics.SIDEBAR_MAX
             )
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if updateCenter.showsButton {
+                    Button(updateCenter.buttonTitle) {
+                        updateCenter.start()
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .padding(FluidTheme.Panel.CARD_PADDING)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
         } detail: {
             detail
                 .navigationTitle(navigationTitle)
@@ -449,6 +476,7 @@ private struct SettingsSystemForm: View {
     var kernel = Kernel.shared
     var settingsStore = SettingsStore.shared
     var permissionManager = PermissionManager.shared
+    var updateCenter = ShellUpdateCenter.shared
     @State private var isResetArmed = false
 
     private var services: [any CanopyPlugin] {
@@ -493,6 +521,17 @@ private struct SettingsSystemForm: View {
                     Text(AppVersion.fullDescription)
                         .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, design: .monospaced))
                         .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+                }
+                if AppVersion.isRelease {
+                    SettingsActionButton("检查更新") {
+                        updateCenter.check()
+                    }
+                    if let note = updateCenter.checkNote {
+                        SettingsFootnote(text: note)
+                    }
+                }
+                SettingsActionButton("重新查看权限引导") {
+                    PermissionOnboardingSession.shared.replaying = true
                 }
                 SettingsActionButton(isResetArmed ? "确认恢复" : "恢复默认设置", isProminent: isResetArmed) {
                     performResetToggle()

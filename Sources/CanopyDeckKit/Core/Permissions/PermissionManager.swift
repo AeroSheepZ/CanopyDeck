@@ -109,7 +109,7 @@ public final class PermissionManager {
     }
     
     /// 访达自动化的探测结果。不弹框。
-    nonisolated static func probeFinderAutomation() -> FinderAutomationProbe {
+    public nonisolated static func probeFinderAutomation() -> FinderAutomationProbe {
         let status = finderAutomationStatus(askUser: false)
         switch status {
         case noErr:

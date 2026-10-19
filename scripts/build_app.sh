@@ -152,5 +152,18 @@ fi
 
 codesign --force --deep --sign "${SIGN_IDENTITY}" "${APP_BUNDLE}"
 
-echo "==> 5. 完成！CanopyDeck.app 已生成在: ${APP_BUNDLE}"
-echo "==> 可运行以下命令启动: open \"${APP_BUNDLE}\""
+echo "==> 5. 打包 zip 与 DMG..."
+ZIP_PATH="${BUILD_DIR}/CanopyDeck-macos.zip"
+DMG_PATH="${BUILD_DIR}/CanopyDeck.dmg"
+rm -f "${ZIP_PATH}" "${DMG_PATH}"
+ditto -c -k --keepParent "${APP_BUNDLE}" "${ZIP_PATH}"
+DMG_STAGING="$(mktemp -d)"
+cp -R "${APP_BUNDLE}" "${DMG_STAGING}/"
+diskutil image create from --format UDZO --volumeName "CanopyDeck" "${DMG_STAGING}" "${DMG_PATH}"
+rm -rf "${DMG_STAGING}"
+rm -rf "${APP_BUNDLE}"
+
+echo "==> 6. 完成。产物只有 zip 和 DMG，打开映像后再打开里面的应用。"
+echo "==> zip: ${ZIP_PATH}"
+echo "==> dmg: ${DMG_PATH}"
+echo "==> 打开安装包: open \"${DMG_PATH}\""
