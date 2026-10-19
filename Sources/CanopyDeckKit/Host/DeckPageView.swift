@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// 甲板底栏和状态项右键菜单共用的操作。标题只在这里。关掉刘海不在这一列，去设置窗口的插件页。
+/// 甲板底栏和状态项右键菜单共用的操作。标题只在这里。关掉刘海不在这一列，去设置窗口的视图页。
 public enum ShellChromeAction: String, Hashable {
     case resumeMenuBar
     case openSettings

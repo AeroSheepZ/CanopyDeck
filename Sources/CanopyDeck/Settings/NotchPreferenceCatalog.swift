@@ -1,7 +1,8 @@
 import CoreGraphics
 import CanopyDeckKit
 
-/// 刘海偏好的行表。只由设置窗口插件页里的刘海这一条画。岛上不放这些行。
+/// 刘海偏好的行表。只由设置窗口的视图页画。岛上不放这些行。
+/// 耳翼总开关不单独成行。任一侧打开时写入 `showWingContent`，两侧都关时清掉。
 @MainActor
 enum NotchPreferenceCatalog {
     /// 只在物理刘海屏上生效的说明
@@ -23,8 +24,6 @@ enum NotchPreferenceCatalog {
         case always
         /// 只有物理刘海屏能改
         case notchedScreen
-        /// 物理刘海屏，且耳翼总开关开着
-        case wingContent
     }
 
     enum Row: Identifiable {
@@ -87,27 +86,20 @@ enum NotchPreferenceCatalog {
                 enablement: .always
             )
         ]),
-        Section(id: "appearance", title: "外观", rows: [
-            .toggle(
-                id: "showWingContent",
-                title: "紧凑态耳翼槽位",
-                hint: "开启后按内容自动伸缩，无内容一侧收拢至刘海宽。" + NOTCH_ONLY_HINT,
-                keyPath: \.showWingContent,
-                enablement: .notchedScreen
-            ),
+        Section(id: "appearance", title: "耳翼", rows: [
             .toggle(
                 id: "showLeadingWingContent",
                 title: "左耳翼",
                 hint: NOTCH_ONLY_HINT,
                 keyPath: \.showLeadingWingContent,
-                enablement: .wingContent
+                enablement: .notchedScreen
             ),
             .toggle(
                 id: "showTrailingWingContent",
                 title: "右耳翼",
                 hint: NOTCH_ONLY_HINT,
                 keyPath: \.showTrailingWingContent,
-                enablement: .wingContent
+                enablement: .notchedScreen
             )
         ])
         ]
@@ -118,18 +110,43 @@ enum NotchPreferenceCatalog {
         screenManager.geometry(for: displayID)?.hasPhysicalNotch == true
     }
 
-    static func isEnabled(
-        _ enablement: Enablement,
-        isNotchedScreen: Bool,
-        showWingContent: Bool
-    ) -> Bool {
+    static func isEnabled(_ enablement: Enablement, isNotchedScreen: Bool) -> Bool {
         switch enablement {
         case .always:
             return true
         case .notchedScreen:
             return isNotchedScreen
-        case .wingContent:
-            return isNotchedScreen && showWingContent
+        }
+    }
+
+    /// 界面上这一侧是否开着。总开关关掉时，两侧都显示为关。
+    static func wingSideVisible(isLeading: Bool, settings: UserSettings) -> Bool {
+        let side = isLeading ? settings.showLeadingWingContent : settings.showTrailingWingContent
+        return settings.showWingContent && side
+    }
+
+    /// 打开一侧时，若总开关原先是关的，另一侧按界面上的关写入，避免把没显示的一侧一起打开。
+    static func setWingSide(isLeading: Bool, visible: Bool, settings: inout UserSettings) {
+        if visible {
+            if !settings.showWingContent {
+                if isLeading {
+                    settings.showTrailingWingContent = false
+                } else {
+                    settings.showLeadingWingContent = false
+                }
+            }
+            if isLeading {
+                settings.showLeadingWingContent = true
+            } else {
+                settings.showTrailingWingContent = true
+            }
+            settings.showWingContent = true
+        } else if isLeading {
+            settings.showLeadingWingContent = false
+            settings.showWingContent = settings.showWingContent && settings.showTrailingWingContent
+        } else {
+            settings.showTrailingWingContent = false
+            settings.showWingContent = settings.showWingContent && settings.showLeadingWingContent
         }
     }
 }

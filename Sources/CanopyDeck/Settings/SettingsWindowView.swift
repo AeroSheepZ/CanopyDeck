@@ -15,14 +15,16 @@ enum SettingsWindowMetrics {
 /// 设置窗口自己的侧栏项。插件的字段和快捷键不另开页，画在插件页里该插件下面。
 private enum SettingsWindowPane: Hashable {
     case preferences
+    case views
     case plugins
+    case assistant
     case system
 }
 
 /// 恢复默认的两段式确认窗口时长（秒）。超时未确认自动解除。
 private let RESET_CONFIRMATION_WINDOW_SECONDS: TimeInterval = 5.0
 
-/// 菜单栏外壳的设置窗口。侧栏是偏好、插件和系统。插件自己的设置画在插件页里。
+/// 菜单栏外壳的设置窗口。侧栏是偏好、视图、插件、助手和系统。
 @MainActor
 struct SettingsWindowView: View {
     @State private var selection: SettingsWindowPane = .preferences
@@ -32,8 +34,12 @@ struct SettingsWindowView: View {
             List(selection: $selection) {
                 Label("偏好", systemImage: "slider.horizontal.3")
                     .tag(SettingsWindowPane.preferences)
+                Label("视图", systemImage: "macwindow")
+                    .tag(SettingsWindowPane.views)
                 Label("插件", systemImage: "puzzlepiece.extension")
                     .tag(SettingsWindowPane.plugins)
+                Label("助手", systemImage: "bubble.left.and.bubble.right")
+                    .tag(SettingsWindowPane.assistant)
                 Label("系统", systemImage: "gearshape")
                     .tag(SettingsWindowPane.system)
             }
@@ -60,8 +66,12 @@ struct SettingsWindowView: View {
         switch selection {
         case .preferences:
             return "偏好"
+        case .views:
+            return "视图"
         case .plugins:
             return "插件"
+        case .assistant:
+            return "助手"
         case .system:
             return "系统"
         }
@@ -72,19 +82,22 @@ struct SettingsWindowView: View {
         switch selection {
         case .preferences:
             SettingsPreferencesForm()
+        case .views:
+            SettingsViewsForm()
         case .plugins:
             SettingsPluginsForm()
+        case .assistant:
+            SettingsAssistantForm()
         case .system:
             SettingsSystemForm()
         }
     }
 }
 
-/// 跟外壳无关的平台偏好。刘海的悬停、唤出和耳翼在 SettingsNotchPreferencesForm。
+/// 跟视图和插件无关的平台偏好。召唤、悬停和耳翼在视图页。
 @MainActor
 private struct SettingsPreferencesForm: View {
     var settingsStore = SettingsStore.shared
-    @State private var shortcutError: String?
 
     var body: some View {
         SettingsPage {
@@ -93,25 +106,6 @@ private struct SettingsPreferencesForm: View {
                 settingsToggle("隐藏 Dock 图标", isOn: hideDockIconBinding)
             }
             SettingsFootnote(text: "打开后，平时不在 Dock 显示。设置窗口打开时会暂时出现，方便使用顶部菜单。")
-            SettingsCard("召唤") {
-                SettingsRow("召唤快捷键") {
-                    HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
-                        ShortcutCaptureControl(shortcut: settingsStore.settings.launcherShortcut) { raw in
-                            commitLauncherShortcut(raw)
-                        }
-                        SettingsActionButton("默认") {
-                            shortcutError = nil
-                            settingsStore.set(\.launcherShortcut, to: UserSettings.DEFAULT_LAUNCHER_SHORTCUT)
-                        }
-                    }
-                }
-                if let shortcutError {
-                    Text(shortcutError)
-                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                        .foregroundStyle(.red)
-                }
-            }
-            SettingsFootnote(text: "刘海开着时，召唤只展开刘海。否则只打开甲板。一次只打开一面。")
         }
     }
 
@@ -121,15 +115,6 @@ private struct SettingsPreferencesForm: View {
                 .toggleStyle(.switch)
                 .labelsHidden()
         }
-    }
-
-    private func commitLauncherShortcut(_ raw: String) {
-        if let conflict = Kernel.shared.shortcutConflict(raw: raw, ignoringCommandID: nil) {
-            shortcutError = "已被\(conflict)占用"
-            return
-        }
-        shortcutError = nil
-        settingsStore.set(\.launcherShortcut, to: raw)
     }
 
     private var launchAtLoginBinding: Binding<Bool> {
@@ -153,85 +138,115 @@ private struct SettingsPreferencesForm: View {
     }
 }
 
-/// 插件页。外壳、服务、工具各一张卡片。插件先收成一行，点开才露出它自己的设置。
+/// 视图页。刘海和菜单栏，以及召唤、悬停、收起、耳翼。
 @MainActor
-private struct SettingsPluginsForm: View {
+private struct SettingsViewsForm: View {
     var kernel = Kernel.shared
     var settingsStore = SettingsStore.shared
-    @State private var expandedPluginID: String?
-
-    private var orderedPlugins: [any CanopyPlugin] {
-        _ = settingsStore.settings.pluginOrder
-        return kernel.orderedPlugins()
-    }
-
-    private var shells: [any CanopyPlugin] {
-        kernel.plugins.filter { isShell($0.id) }
-    }
-
-    private var services: [any CanopyPlugin] {
-        kernel.plugins.filter(\.isService)
-    }
-
-    private var tools: [any CanopyPlugin] {
-        orderedPlugins.filter { !isShell($0.id) && !$0.isService }
-    }
+    var screenManager = ScreenManager.shared
+    @State private var shortcutError: String?
 
     private var metricStatuses: [StatusContribution] {
         kernel.statuses.filter(StatusRole.isIndicator)
     }
 
+    private var isNotchedScreen: Bool {
+        let displayID = NSScreen.main?.displayID ?? CGMainDisplayID()
+        return NotchPreferenceCatalog.isNotchedScreen(displayID: displayID, screenManager: screenManager)
+    }
+
     var body: some View {
         SettingsPage {
-            ExternalToolInstallSection()
-            if !metricStatuses.isEmpty {
-                SettingsCard("紧凑显示") {
-                    SettingsRow("菜单栏图标和左耳翼", hint: "没选时用插件顺序里第一条可作指标的状态。右耳翼只留告警、严重，以及没有标成只提醒的提示") {
-                        Picker("", selection: leadingStatusBinding) {
-                            Text("按插件顺序").tag(String?.none)
-                            ForEach(metricStatuses) { status in
-                                Text(statusChoiceTitle(status)).tag(Optional(status.id))
-                            }
+            SettingsCard("刘海") {
+                settingsToggle(
+                    "显示刘海",
+                    hint: "关掉后，屏幕上不再显示刘海。召唤快捷键改去打开甲板。",
+                    isOn: enabledBinding(ShellID.notch)
+                )
+                if !kernel.isEnabled(ShellID.notch) {
+                    SettingsFootnote(text: NotchPreferenceCatalog.SHELL_DISABLED_NOTE)
+                }
+                ForEach(NotchPreferenceCatalog.sections()) { section in
+                    SettingsInsetLabel(section.title)
+                    ForEach(section.rows) { row in
+                        notchRow(row)
+                        if row.id == "showLeadingWingContent" {
+                            leadingStatusRow
                         }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
+                    }
+                    if section.id == "summon" {
+                        launcherShortcutRow
                     }
                 }
             }
-            if !shells.isEmpty {
-                SettingsCard("外壳") {
-                    pluginRows(shells)
+            SettingsCard("菜单栏") {
+                settingsToggle(
+                    "指标和甲板",
+                    hint: "不关掉菜单栏图标。关掉后，图标旁不再显示指标，左键不再打开甲板。没有刘海时，召唤也不再打开甲板。右键可以重新启用。",
+                    isOn: enabledBinding(ShellID.menuBar)
+                )
+            }
+        }
+    }
+
+    private var launcherShortcutRow: some View {
+        VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
+            SettingsRow("召唤快捷键", hint: "刘海开着时只展开刘海。否则只打开甲板。一次只打开一面。") {
+                HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                    ShortcutCaptureControl(shortcut: settingsStore.settings.launcherShortcut) { raw in
+                        commitLauncherShortcut(raw)
+                    }
+                    SettingsActionButton("默认") {
+                        shortcutError = nil
+                        settingsStore.set(\.launcherShortcut, to: UserSettings.DEFAULT_LAUNCHER_SHORTCUT)
+                    }
                 }
             }
-            if !services.isEmpty {
-                SettingsCard("服务") {
-                    pluginRows(services)
-                }
-            }
-            SettingsCard("工具") {
-                SettingsFootnote(text: "用上下箭头调整顺序。有页面的工具里，排在最前的那个是打开后的第一屏。菜单栏图标和左耳翼仍看上面的紧凑显示。")
-                if tools.isEmpty {
-                    SettingsFootnote(text: "没有工具")
-                } else {
-                    pluginRows(tools)
-                }
+            if let shortcutError {
+                Text(shortcutError)
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                    .foregroundStyle(.red)
             }
         }
     }
 
     @ViewBuilder
-    private func pluginRows(_ plugins: [any CanopyPlugin]) -> some View {
-        ForEach(plugins, id: \.id) { plugin in
-            if plugin.id != plugins.first?.id {
-                SettingsDivider()
-            }
-            PluginSettingsCard(
-                plugin: plugin,
-                isExpanded: expandedPluginID == plugin.id,
-                toggleExpanded: {
-                    expandedPluginID = expandedPluginID == plugin.id ? nil : plugin.id
+    private var leadingStatusRow: some View {
+        if !metricStatuses.isEmpty {
+            SettingsRow("菜单栏图标和左耳翼", hint: "没选时用插件顺序里第一条可作指标的状态。右耳翼只留告警、严重，以及没有标成只提醒的提示") {
+                Picker("", selection: leadingStatusBinding) {
+                    Text("按插件顺序").tag(String?.none)
+                    ForEach(metricStatuses) { status in
+                        Text(statusChoiceTitle(status)).tag(Optional(status.id))
+                    }
                 }
-            )
+                .labelsHidden()
+                .pickerStyle(.menu)
+            }
+        }
+    }
+
+    private func commitLauncherShortcut(_ raw: String) {
+        if let conflict = Kernel.shared.shortcutConflict(raw: raw, ignoringCommandID: nil) {
+            shortcutError = "已被\(conflict)占用"
+            return
+        }
+        shortcutError = nil
+        settingsStore.set(\.launcherShortcut, to: raw)
+    }
+
+    private func enabledBinding(_ id: String) -> Binding<Bool> {
+        Binding(
+            get: { kernel.isEnabled(id) },
+            set: { kernel.setEnabled($0, id: id) }
+        )
+    }
+
+    private func settingsToggle(_ label: String, hint: String? = nil, isOn: Binding<Bool>) -> some View {
+        SettingsRow(label, hint: hint) {
+            Toggle("", isOn: isOn)
+                .toggleStyle(.switch)
+                .labelsHidden()
         }
     }
 
@@ -256,6 +271,96 @@ private struct SettingsPluginsForm: View {
         let name = kernel.plugins.first { $0.id == status.ownerID }?.displayName ?? status.ownerID
         let detail = status.indicator.isEmpty ? status.text : status.indicator
         return detail.isEmpty ? name : "\(name) · \(detail)"
+    }
+
+    @ViewBuilder
+    private func notchRow(_ row: NotchPreferenceCatalog.Row) -> some View {
+        switch row {
+        case .milliseconds(_, let title, let keyPath, let range, let step):
+            SettingsRow(title) {
+                Stepper(value: settingsStore.binding(keyPath), in: range, step: step) {
+                    Text("\(settingsStore.settings[keyPath: keyPath]) \(NotchPreferenceCatalog.MILLISECONDS_UNIT)")
+                        .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, design: .monospaced))
+                        .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+                }
+            }
+        case .toggle(let id, let title, let hint, let keyPath, let enablement):
+            let enabled = NotchPreferenceCatalog.isEnabled(enablement, isNotchedScreen: isNotchedScreen)
+            let isOn = wingBinding(id: id, keyPath: keyPath)
+            SettingsRow(title, hint: hint, isEnabled: enabled) {
+                Toggle("", isOn: isOn)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .disabled(!enabled)
+            }
+        }
+    }
+
+    private func wingBinding(id: String, keyPath: WritableKeyPath<UserSettings, Bool>) -> Binding<Bool> {
+        switch id {
+        case "showLeadingWingContent":
+            return wingSideBinding(isLeading: true)
+        case "showTrailingWingContent":
+            return wingSideBinding(isLeading: false)
+        default:
+            return settingsStore.binding(keyPath)
+        }
+    }
+
+    private func wingSideBinding(isLeading: Bool) -> Binding<Bool> {
+        Binding(
+            get: {
+                NotchPreferenceCatalog.wingSideVisible(isLeading: isLeading, settings: settingsStore.settings)
+            },
+            set: { visible in
+                settingsStore.update { settings in
+                    NotchPreferenceCatalog.setWingSide(isLeading: isLeading, visible: visible, settings: &settings)
+                }
+            }
+        )
+    }
+}
+
+/// 插件页。只放工具。外部工具的安装、更新和卸载在这一页顶部。
+@MainActor
+private struct SettingsPluginsForm: View {
+    var kernel = Kernel.shared
+    var settingsStore = SettingsStore.shared
+    @State private var expandedPluginID: String?
+
+    private var tools: [any CanopyPlugin] {
+        _ = settingsStore.settings.pluginOrder
+        return kernel.orderedPlugins().filter { !isShell($0.id) && !$0.isService }
+    }
+
+    var body: some View {
+        SettingsPage {
+            ExternalToolInstallSection()
+            SettingsCard("工具") {
+                SettingsFootnote(text: "用上下箭头调整顺序。有页面的工具里，排在最前的那个是打开后的第一屏。菜单栏图标和左耳翼在视图页选。")
+                if tools.isEmpty {
+                    SettingsFootnote(text: "没有工具")
+                } else {
+                    pluginRows(tools)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func pluginRows(_ plugins: [any CanopyPlugin]) -> some View {
+        ForEach(plugins, id: \.id) { plugin in
+            if plugin.id != plugins.first?.id {
+                SettingsDivider()
+            }
+            PluginSettingsCard(
+                plugin: plugin,
+                isExpanded: expandedPluginID == plugin.id,
+                toggleExpanded: {
+                    expandedPluginID = expandedPluginID == plugin.id ? nil : plugin.id
+                }
+            )
+        }
     }
 
     private func isShell(_ id: String) -> Bool {
@@ -286,11 +391,69 @@ private struct SettingsInsetLabel: View {
     }
 }
 
+/// 助手页。现在只放 MCP。命令按插件分组。
+@MainActor
+private struct SettingsAssistantForm: View {
+    var kernel = Kernel.shared
+    var settingsStore = SettingsStore.shared
+
+    private var groups: [(plugin: any CanopyPlugin, commands: [CommandContribution])] {
+        _ = settingsStore.settings.pluginOrder
+        return kernel.orderedPlugins().compactMap { plugin in
+            let commands = kernel.commands.filter { $0.ownerID == plugin.id && $0.listed }
+            guard !commands.isEmpty else { return nil }
+            return (plugin, commands)
+        }
+    }
+
+    var body: some View {
+        SettingsPage {
+            SettingsCard("MCP") {
+                SettingsFootnote(text: "本机助手通过 MCP 连接后，只能列出并执行这里打开的命令。关掉不影响刘海、甲板和快捷键。")
+                if groups.isEmpty {
+                    SettingsFootnote(text: "没有可以交给助手的命令")
+                } else {
+                    ForEach(groups, id: \.plugin.id) { group in
+                        SettingsInsetLabel(group.plugin.displayName)
+                        ForEach(group.commands) { command in
+                            SettingsRow(command.title) {
+                                Toggle("", isOn: agentBinding(command.id))
+                                    .toggleStyle(.switch)
+                                    .labelsHidden()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func agentBinding(_ id: String) -> Binding<Bool> {
+        Binding(
+            get: { !settingsStore.settings.mcpHiddenCommandIDs.contains(id) },
+            set: { visible in
+                settingsStore.update { settings in
+                    if visible {
+                        settings.mcpHiddenCommandIDs.remove(id)
+                    } else {
+                        settings.mcpHiddenCommandIDs.insert(id)
+                    }
+                }
+            }
+        )
+    }
+}
+
 @MainActor
 private struct SettingsSystemForm: View {
+    var kernel = Kernel.shared
     var settingsStore = SettingsStore.shared
     var permissionManager = PermissionManager.shared
     @State private var isResetArmed = false
+
+    private var services: [any CanopyPlugin] {
+        kernel.plugins.filter(\.isService)
+    }
 
     var body: some View {
         SettingsPage {
@@ -309,6 +472,18 @@ private struct SettingsSystemForm: View {
                             SettingsActionButton("系统设置") {
                                 PermissionManager.openSystemSettings(for: type)
                             }
+                        }
+                    }
+                }
+            }
+            if !services.isEmpty {
+                SettingsCard("服务") {
+                    SettingsFootnote(text: "给别的工具提供能力。关掉后，依赖它的工具会一起停。")
+                    ForEach(services, id: \.id) { service in
+                        SettingsRow(service.displayName) {
+                            Toggle("", isOn: serviceEnabled(service.id))
+                                .toggleStyle(.switch)
+                                .labelsHidden()
                         }
                     }
                 }
@@ -341,6 +516,13 @@ private struct SettingsSystemForm: View {
         LoginItemManager.applyCurrentSetting()
         AppActivation.apply()
     }
+
+    private func serviceEnabled(_ id: String) -> Binding<Bool> {
+        Binding(
+            get: { kernel.isEnabled(id) },
+            set: { kernel.setEnabled($0, id: id) }
+        )
+    }
 }
 
 /// 分类卡片里的一行。没有自己的字段或快捷键时只留启用开关。
@@ -351,10 +533,7 @@ private struct PluginSettingsCard: View {
     var toggleExpanded: () -> Void
     var kernel = Kernel.shared
     var settingsStore = SettingsStore.shared
-    var screenManager = ScreenManager.shared
     @State private var shortcutErrors: [String: String] = [:]
-    @State private var updating = false
-    @State private var updateNotice: String?
 
     private static let openShortcutErrorKey = "plugin-open"
 
@@ -372,10 +551,8 @@ private struct PluginSettingsCard: View {
         kernel.isEnabled(pluginID)
     }
 
-    private var isNotch: Bool { pluginID == ShellID.notch }
-
     private var hasDetails: Bool {
-        isNotch || page != nil || !commands.isEmpty
+        page != nil || !commands.isEmpty
     }
 
     private var showsOpenShortcut: Bool {
@@ -386,20 +563,11 @@ private struct PluginSettingsCard: View {
         settingsStore.settings.pluginOpenShortcuts[pluginID] ?? ""
     }
 
-    /// 耳翼开关按菜单栏所在主屏判断。没有物理刘海时整行禁用。
-    private var isNotchedScreen: Bool {
-        let displayID = NSScreen.main?.displayID ?? CGMainDisplayID()
-        return NotchPreferenceCatalog.isNotchedScreen(displayID: displayID, screenManager: screenManager)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
             header
             if let note = externalNote {
                 SettingsFootnote(text: note)
-            }
-            if let updateNotice {
-                SettingsFootnote(text: updateNotice)
             }
             if isExpanded, hasDetails {
                 details
@@ -438,38 +606,9 @@ private struct PluginSettingsCard: View {
             if showsOrderControls {
                 orderControls
             }
-            if installedExternalTool != nil {
-                SettingsActionButton("更新") {
-                    updateInstalledTool()
-                }
-                .disabled(updating)
-                SettingsActionButton("卸载") {
-                    kernel.uninstallExternal(id: pluginID)
-                }
-                .disabled(updating)
-            }
             Toggle("", isOn: enabledBinding)
                 .toggleStyle(.switch)
                 .labelsHidden()
-        }
-    }
-
-    private func updateInstalledTool() {
-        guard let tool = installedExternalTool, !updating else { return }
-        updating = true
-        updateNotice = "正在更新…"
-        let repository = tool.repository
-        Task {
-            do {
-                if let updated = try await RemoteToolInstaller.shared.update(repository: repository) {
-                    updateNotice = "已更新 \(updated.name)。外部插件。"
-                } else {
-                    updateNotice = "已是最新。"
-                }
-            } catch {
-                updateNotice = error.localizedDescription
-            }
-            updating = false
         }
     }
 
@@ -516,31 +655,12 @@ private struct PluginSettingsCard: View {
                 Text(plugin.displayName)
                     .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
                     .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
-                if !hasDetails, let enableHint {
-                    Text(enableHint)
-                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                        .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_DISABLED_OPACITY))
-                }
             }
         }
     }
 
     @ViewBuilder
     private var details: some View {
-        if let enableHint {
-            SettingsFootnote(text: enableHint)
-        }
-        if isNotch {
-            ForEach(NotchPreferenceCatalog.sections()) { section in
-                SettingsInsetLabel(section.title)
-                ForEach(section.rows) { row in
-                    notchRow(row)
-                }
-            }
-            if !isPluginEnabled {
-                SettingsFootnote(text: NotchPreferenceCatalog.SHELL_DISABLED_NOTE)
-            }
-        }
         if let page {
             SettingsInsetLabel("偏好")
             ForEach(page.fields) { field in
@@ -576,11 +696,6 @@ private struct PluginSettingsCard: View {
                     )
                 }
             }
-            SettingsInsetLabel("MCP")
-            SettingsFootnote(text: "本机助手通过 MCP 连接后，只能列出并执行这里打开的命令。关掉不影响刘海、甲板和快捷键。")
-            ForEach(commands) { command in
-                settingsToggle(command.title, isOn: agentBinding(command.id))
-            }
         }
     }
 
@@ -613,71 +728,11 @@ private struct PluginSettingsCard: View {
         }
     }
 
-    private var enableHint: String? {
-        switch pluginID {
-        case ShellID.notch:
-            return "关掉后，屏幕上不再显示刘海。召唤快捷键改去打开甲板。"
-        case ShellID.menuBar:
-            return "不关掉菜单栏图标。关掉后，图标旁不再显示指标，左键不再打开甲板。没有刘海时，召唤也不再打开甲板。右键可以重新启用。"
-        default:
-            return plugin.isService ? "给别的工具提供能力。关掉后，依赖它的工具会一起停" : nil
-        }
-    }
-
-    private func settingsToggle(_ label: String, hint: String? = nil, isOn: Binding<Bool>) -> some View {
-        SettingsRow(label, hint: hint) {
-            Toggle("", isOn: isOn)
-                .toggleStyle(.switch)
-                .labelsHidden()
-        }
-    }
-
     private var enabledBinding: Binding<Bool> {
         Binding(
             get: { kernel.isEnabled(pluginID) },
             set: { kernel.setEnabled($0, id: pluginID) }
         )
-    }
-
-    private func agentBinding(_ id: String) -> Binding<Bool> {
-        Binding(
-            get: { !settingsStore.settings.mcpHiddenCommandIDs.contains(id) },
-            set: { visible in
-                settingsStore.update { settings in
-                    if visible {
-                        settings.mcpHiddenCommandIDs.remove(id)
-                    } else {
-                        settings.mcpHiddenCommandIDs.insert(id)
-                    }
-                }
-            }
-        )
-    }
-
-    @ViewBuilder
-    private func notchRow(_ row: NotchPreferenceCatalog.Row) -> some View {
-        switch row {
-        case .milliseconds(_, let title, let keyPath, let range, let step):
-            SettingsRow(title) {
-                Stepper(value: settingsStore.binding(keyPath), in: range, step: step) {
-                    Text("\(settingsStore.settings[keyPath: keyPath]) \(NotchPreferenceCatalog.MILLISECONDS_UNIT)")
-                        .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, design: .monospaced))
-                        .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
-                }
-            }
-        case .toggle(_, let title, let hint, let keyPath, let enablement):
-            let enabled = NotchPreferenceCatalog.isEnabled(
-                enablement,
-                isNotchedScreen: isNotchedScreen,
-                showWingContent: settingsStore.settings.showWingContent
-            )
-            SettingsRow(title, hint: hint, isEnabled: enabled) {
-                Toggle("", isOn: settingsStore.binding(keyPath))
-                    .toggleStyle(.switch)
-                    .labelsHidden()
-                    .disabled(!enabled)
-            }
-        }
     }
 
     private func commitOpenShortcut(_ raw: String) {

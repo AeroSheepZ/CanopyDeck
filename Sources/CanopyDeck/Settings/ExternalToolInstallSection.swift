@@ -1,17 +1,19 @@
 import CanopyDeckKit
 import SwiftUI
 
-/// 插件页上的外部工具安装。搜索只发现，点安装才下载。
+/// 插件页上的外部工具。搜索只发现，点安装才下载。更新和卸载也在这里，不放在已安装的工具行上。
 @MainActor
 struct ExternalToolInstallSection: View {
     private static let SUMMARY_LIMIT = 80
 
+    var kernel = Kernel.shared
     var settingsStore = SettingsStore.shared
     @State private var repositoryText = ""
     @State private var listings: [RemoteToolListing] = []
     @State private var listError: String?
     @State private var notice: String?
     @State private var installing = false
+    @State private var updatingID: String?
     @State private var loadingList = false
     @State private var didLoadList = false
 
@@ -28,13 +30,13 @@ struct ExternalToolInstallSection: View {
                     .textFieldStyle(.plain)
                     .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
                     .foregroundStyle(.white)
-                    .disabled(installing)
+                    .disabled(busy)
             }
             HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                 SettingsActionButton("安装", isProminent: true) {
                     install(repositoryText)
                 }
-                .disabled(installing || repositoryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(busy || repositoryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 SettingsActionButton(loadingList ? "正在刷新" : "刷新") {
                     Task { await reload(force: true) }
                 }
@@ -54,6 +56,14 @@ struct ExternalToolInstallSection: View {
                     SettingsFootnote(text: listError)
                 }
             }
+            if !installed.isEmpty {
+                Text("已安装")
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
+                    .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+                ForEach(installed) { tool in
+                    installedRow(tool)
+                }
+            }
         }
         .task {
             await reload(force: false)
@@ -66,7 +76,7 @@ struct ExternalToolInstallSection: View {
             SettingsActionButton(installed ? "已安装" : "安装") {
                 install(listing.repository)
             }
-            .disabled(installing || installed)
+            .disabled(busy || installed)
         }
     }
 
@@ -83,6 +93,50 @@ struct ExternalToolInstallSection: View {
         return "\(clipped) 外部插件"
     }
 
+    private var busy: Bool {
+        installing || updatingID != nil
+    }
+
+    private var installed: [InstalledExternalTool] {
+        settingsStore.settings.installedExternalTools
+    }
+
+    private func installedRow(_ tool: InstalledExternalTool) -> some View {
+        let prefix = String(tool.commit.prefix(InstalledExternalTool.COMMIT_PREFIX_LENGTH))
+        let updating = updatingID == tool.id
+        return SettingsRow(tool.name, hint: "\(tool.repository) \(prefix)") {
+            HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                SettingsActionButton(updating ? "正在更新" : "更新") {
+                    update(tool)
+                }
+                .disabled(busy)
+                SettingsActionButton("卸载") {
+                    kernel.uninstallExternal(id: tool.id)
+                }
+                .disabled(busy)
+            }
+        }
+    }
+
+    private func update(_ tool: InstalledExternalTool) {
+        guard updatingID == nil, !installing else { return }
+        updatingID = tool.id
+        notice = "正在更新…"
+        let repository = tool.repository
+        Task {
+            do {
+                if let updated = try await RemoteToolInstaller.shared.update(repository: repository) {
+                    notice = "已更新 \(updated.name)。外部插件。"
+                } else {
+                    notice = "已是最新。"
+                }
+            } catch {
+                notice = error.localizedDescription
+            }
+            updatingID = nil
+        }
+    }
+
     private func isInstalled(_ listing: RemoteToolListing) -> Bool {
         settingsStore.settings.installedExternalTools.contains {
             $0.repository.compare(listing.repository, options: .caseInsensitive) == .orderedSame
@@ -91,7 +145,7 @@ struct ExternalToolInstallSection: View {
 
     private func install(_ repository: String) {
         let trimmed = repository.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !installing else { return }
+        guard !trimmed.isEmpty, !busy else { return }
         installing = true
         notice = "正在安装…"
         Task {
