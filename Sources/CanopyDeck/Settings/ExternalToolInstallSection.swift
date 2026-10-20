@@ -30,6 +30,10 @@ struct ExternalToolInstallSection: View {
                     .textFieldStyle(.plain)
                     .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
                     .foregroundStyle(FluidTheme.Ink.primary)
+                    .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
+                    .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
+                    .background(Color.white.opacity(FluidTheme.Panel.CARD_BACKGROUND_OPACITY))
+                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
                     .disabled(busy)
             }
             HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
@@ -57,9 +61,7 @@ struct ExternalToolInstallSection: View {
                 }
             }
             if !installed.isEmpty {
-                Text("已安装")
-                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
-                    .foregroundStyle(FluidTheme.Ink.secondary)
+                SettingsInsetLabel("已安装")
                 ForEach(installed) { tool in
                     installedRow(tool)
                 }

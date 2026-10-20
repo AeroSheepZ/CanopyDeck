@@ -75,14 +75,19 @@ struct SettingsWindowView: View {
             sidebarButton(.system, title: "系统", systemImage: "gearshape")
             Spacer(minLength: 0)
             if updateCenter.showsButton {
-                Button(updateCenter.buttonTitle) {
+                Rectangle()
+                    .fill(FluidTheme.Surface.hairline)
+                    .frame(height: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
+                Button {
                     updateCenter.start()
+                } label: {
+                    sidebarButtonLabel(updateCenter.buttonTitle, systemImage: "arrow.down.circle")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
+                        .padding(.vertical, FluidTheme.Panel.CARD_ROW_SPACING)
+                        .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
                 }
                 .buttonStyle(PressButtonStyle())
-                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
-                .foregroundStyle(FluidTheme.Ink.caption)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(FluidTheme.Panel.CARD_PADDING)
@@ -95,9 +100,7 @@ struct SettingsWindowView: View {
         return Button {
             selection = pane
         } label: {
-            Label(title, systemImage: systemImage)
-                .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: selected ? .semibold : .regular))
-                .foregroundStyle(selected ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
+            sidebarButtonLabel(title, systemImage: systemImage, selected: selected)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
                 .padding(.vertical, FluidTheme.Panel.CARD_ROW_SPACING)
@@ -107,6 +110,13 @@ struct SettingsWindowView: View {
         }
         .buttonStyle(PressButtonStyle())
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func sidebarButtonLabel(_ title: String, systemImage: String, selected: Bool = false) -> some View {
+        Label(title, systemImage: systemImage)
+            .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: selected ? .semibold : .regular))
+            .foregroundStyle(selected ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
+            .lineLimit(1)
     }
 
     @ViewBuilder
@@ -299,10 +309,15 @@ private struct SettingsViewsForm: View {
         )
     }
 
+    /// 菜单标题只用稳定的名字。短指标会随采样变，写进菜单会把这一行撑来撑去。
     private func statusChoiceTitle(_ status: StatusContribution) -> String {
         let name = kernel.plugins.first { $0.id == status.ownerID }?.displayName ?? status.ownerID
-        let detail = status.indicator.isEmpty ? status.text : status.indicator
-        return detail.isEmpty ? name : "\(name) · \(detail)"
+        let siblings = metricStatuses.filter { $0.ownerID == status.ownerID }
+        let headline = status.text.replacingOccurrences(of: "\n", with: " ")
+        if siblings.count > 1, !headline.isEmpty, headline != name {
+            return "\(name) · \(headline)"
+        }
+        return name
     }
 
     @ViewBuilder
@@ -409,7 +424,7 @@ private struct SettingsDivider: View {
 }
 
 /// 同一张插件卡片里的小节名。不另开页面。
-private struct SettingsInsetLabel: View {
+struct SettingsInsetLabel: View {
     let title: String
 
     init(_ title: String) {
@@ -528,18 +543,24 @@ private struct SettingsSystemForm: View {
                         .foregroundStyle(FluidTheme.Ink.caption)
                 }
                 if AppVersion.isRelease {
-                    SettingsActionButton("检查更新") {
-                        updateCenter.check()
+                    SettingsRow("更新") {
+                        SettingsActionButton("检查更新") {
+                            updateCenter.check()
+                        }
                     }
                     if let note = updateCenter.checkNote {
                         SettingsFootnote(text: note)
                     }
                 }
-                SettingsActionButton("重新查看权限引导") {
-                    PermissionOnboardingSession.shared.replaying = true
+                SettingsRow("权限引导") {
+                    SettingsActionButton("重新查看") {
+                        PermissionOnboardingSession.shared.replaying = true
+                    }
                 }
-                SettingsActionButton(isResetArmed ? "确认恢复" : "恢复默认设置", isProminent: isResetArmed) {
-                    performResetToggle()
+                SettingsRow("恢复默认设置") {
+                    SettingsActionButton(isResetArmed ? "确认恢复" : "恢复", isProminent: isResetArmed) {
+                        performResetToggle()
+                    }
                 }
             }
         }

@@ -4,14 +4,11 @@ import SwiftUI
 /// 实况甲板。刘海展开主槽和菜单栏窗口画的是同一块内容。
 public struct DeckContentView: View {
     var kernel: Kernel
-    /// 为真时，唯一插件的名字写在卡片上；有多个插件时写在切换芯片上。
-    var showsOwnerName: Bool
     @State private var selectedPanelID: String?
     @State private var finderPreview = FinderTargetPreview()
 
-    public init(kernel: Kernel = .shared, showsOwnerName: Bool = false) {
+    public init(kernel: Kernel = .shared) {
         self.kernel = kernel
-        self.showsOwnerName = showsOwnerName
     }
 
     private var ownerID: String? {
@@ -108,86 +105,55 @@ public struct DeckContentView: View {
     @ViewBuilder
     private var ownerSwitcher: some View {
         let slots = pageSlots
-        if slots.count > 1 {
+        if !slots.isEmpty {
             ChipStrip {
                 HStack(spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
                     ForEach(slots) { slot in
-                        if let statusID = slot.statusID, let status = kernel.status(id: statusID) {
-                            ownerChip(
-                                title: chipTitle(for: status),
-                                systemImage: status.systemImage,
-                                warning: status.level.usesAccent,
-                                selected: status.ownerID == ownerID && selectedStatus?.id == status.id
-                            ) {
-                                kernel.focus(statusID: status.id)
-                            }
-                        } else {
-                            let command = kernel.commands.first { $0.ownerID == slot.ownerID }
-                            let panel = kernel.panels.first { $0.ownerID == slot.ownerID }
-                            ownerChip(
-                                title: ownerName(slot.ownerID),
-                                systemImage: panel?.systemImage ?? command?.systemImage ?? "square.grid.2x2",
-                                warning: false,
-                                selected: ownerID == slot.ownerID
-                            ) {
-                                kernel.focus(ownerID: slot.ownerID)
-                            }
-                        }
+                        slotChip(slot)
                     }
                 }
             }
         }
     }
 
-    private func ownerChip(
-        title: String,
-        systemImage: String,
-        warning: Bool,
-        selected: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
-                Image(systemName: systemImage)
-                    .foregroundStyle(warning ? FluidTheme.ColorPalette.ACCENT : .white)
-                Text(title)
-                    .lineLimit(1)
+    @ViewBuilder
+    private func slotChip(_ slot: PluginPageSlot) -> some View {
+        if let statusID = slot.statusID, let status = kernel.status(id: statusID) {
+            DeckChip(
+                title: ownerName(status.ownerID),
+                systemImage: status.systemImage,
+                metric: status.indicator.isEmpty ? nil : singleLine(status.indicator),
+                warning: status.level.usesAccent,
+                selected: isSlotSelected(slot)
+            ) {
+                kernel.focus(statusID: status.id)
             }
-            .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE, weight: .medium))
-            .foregroundStyle(warning ? FluidTheme.ColorPalette.ACCENT : (selected ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary))
-            .padding(.horizontal, FluidTheme.Chrome.WING_STATUS_HORIZONTAL_PADDING)
-            .padding(.vertical, FluidTheme.Chrome.WING_STATUS_VERTICAL_PADDING)
-            .background(selected ? FluidTheme.Surface.selected : Color.clear)
-            .clipShape(Capsule())
-            .contentShape(Capsule())
+        } else {
+            let command = kernel.commands.first { $0.ownerID == slot.ownerID }
+            let panel = kernel.panels.first { $0.ownerID == slot.ownerID }
+            DeckChip(
+                title: ownerName(slot.ownerID),
+                systemImage: panel?.systemImage ?? command?.systemImage ?? "square.grid.2x2",
+                metric: nil,
+                warning: false,
+                selected: isSlotSelected(slot)
+            ) {
+                kernel.focus(ownerID: slot.ownerID)
+            }
         }
-        .buttonStyle(PressButtonStyle())
     }
 
-    /// 同一插件只有一条状态时，甲板芯片用插件名。多条状态共用一个名字时，芯片仍用短指标，才能分开。
-    private func chipTitle(for status: StatusContribution) -> String {
-        let name = ownerName(status.ownerID)
-        let siblings = kernel.statuses.filter { $0.ownerID == status.ownerID }
-        if siblings.count > 1, !status.indicator.isEmpty {
-            return singleLine(status.indicator)
+    /// 有状态的格子跟当前选中的状态走。没有状态的格子，当前插件对上即可。
+    private func isSlotSelected(_ slot: PluginPageSlot) -> Bool {
+        if let statusID = slot.statusID {
+            return kernel.selectedStatusID == statusID
         }
-        if showsOwnerName {
-            return name
-        }
-        return status.indicator.isEmpty ? name : singleLine(status.indicator)
+        return ownerID == slot.ownerID
     }
 
     private func statusCard(_ status: StatusContribution, fills: Bool) -> some View {
         let owner = ownerName(status.ownerID)
-        let switcherVisible = pageSlots.count > 1
-        let showName = showsOwnerName && !switcherVisible
         let content = VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_ITEM_SPACING) {
-            if showName {
-                Text(owner)
-                    .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
-                    .foregroundStyle(FluidTheme.Ink.caption)
-                    .lineLimit(1)
-            }
             if status.figures.isEmpty {
                 if !status.text.isEmpty, status.text != status.indicator, status.text != owner {
                     Text(status.text)
@@ -215,7 +181,6 @@ public struct DeckContentView: View {
                 content
             }
         }
-        .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
         .frame(maxWidth: .infinity, maxHeight: fills ? .infinity : nil, alignment: .topLeading)
     }
 
@@ -263,7 +228,6 @@ public struct DeckContentView: View {
                     rows
                 }
             }
-            .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
             .frame(maxWidth: .infinity, maxHeight: fills ? .infinity : nil, alignment: .topLeading)
         }
     }
@@ -279,23 +243,15 @@ public struct DeckContentView: View {
                 ChipStrip {
                     HStack(spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
                         ForEach(panels) { panel in
-                            Button {
+                            DeckChip(
+                                title: panel.title,
+                                systemImage: panel.systemImage,
+                                metric: nil,
+                                warning: false,
+                                selected: shownID == panel.id
+                            ) {
                                 selectedPanelID = panel.id
-                            } label: {
-                                HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
-                                    Image(systemName: panel.systemImage)
-                                    Text(panel.title)
-                                        .lineLimit(1)
-                                }
-                                .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE, weight: .medium))
-                                .foregroundStyle(shownID == panel.id ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
-                                .padding(.horizontal, FluidTheme.Chrome.WING_STATUS_HORIZONTAL_PADDING)
-                                .padding(.vertical, FluidTheme.Chrome.WING_STATUS_VERTICAL_PADDING)
-                                .background(shownID == panel.id ? FluidTheme.Surface.selected : Color.clear)
-                                .clipShape(Capsule())
-                                .contentShape(Capsule())
                             }
-                            .buttonStyle(PressButtonStyle())
                         }
                     }
                 }
@@ -308,7 +264,6 @@ public struct DeckContentView: View {
                         PanelContentView(kernel: kernel, panelID: shownID, fillsContainer: true)
                     }
                 }
-                .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
@@ -373,7 +328,6 @@ private struct FinderCommandCard: View {
                 rows
             }
         }
-        .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
         .frame(maxWidth: .infinity, maxHeight: fills ? .infinity : nil, alignment: .topLeading)
     }
 
@@ -586,6 +540,47 @@ struct StatusLineView: View {
 /// 甲板芯片和卡片只放一行。紧凑位置用换行叠放的指标，这里折回同一行。
 private func singleLine(_ text: String) -> String {
     text.replacingOccurrences(of: "\n", with: " ")
+}
+
+/// 实况页上的胶囊芯片。标题按插件名收，指标占固定槽，采样变了也不改外沿。
+struct DeckChip: View {
+    let title: String
+    let systemImage: String?
+    let metric: String?
+    let warning: Bool
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+                if let systemImage {
+                    Image(systemName: systemImage)
+                        .foregroundStyle(warning ? FluidTheme.ColorPalette.ACCENT : .white)
+                }
+                Text(title)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: FluidTheme.Chrome.CHIP_TITLE_MAX_WIDTH, alignment: .leading)
+                if let metric, !metric.isEmpty {
+                    Text(metric)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
+                        .frame(width: FluidTheme.Chrome.CHIP_METRIC_SLOT_WIDTH, alignment: .trailing)
+                }
+            }
+            .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE, weight: .medium))
+            .foregroundStyle(warning ? FluidTheme.ColorPalette.ACCENT : (selected ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary))
+            .padding(.horizontal, FluidTheme.Chrome.WING_STATUS_HORIZONTAL_PADDING)
+            .padding(.vertical, FluidTheme.Chrome.WING_STATUS_VERTICAL_PADDING)
+            .background(selected ? FluidTheme.Surface.selected : Color.clear)
+            .clipShape(Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressButtonStyle())
+    }
 }
 
 private struct StatusDetailView: View {

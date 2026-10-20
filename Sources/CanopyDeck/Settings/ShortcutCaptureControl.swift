@@ -16,7 +16,8 @@ struct ShortcutCaptureControl: View {
 
     var body: some View {
         Button(action: begin) {
-            if recording {
+            // 录制文案和键帽叠在一起量宽。点按切换时，行尾控件的外沿不动。
+            ZStack {
                 Text("请按快捷键")
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
                     .foregroundStyle(FluidTheme.Ink.primary)
@@ -24,12 +25,17 @@ struct ShortcutCaptureControl: View {
                     .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
                     .background(FluidTheme.Surface.selected)
                     .clipShape(Capsule())
-            } else if symbols.isEmpty {
-                Text(placeholder)
-                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                    .foregroundStyle(FluidTheme.Ink.caption)
-            } else {
-                SettingsKeycaps(symbols: symbols)
+                    .opacity(recording ? 1 : 0)
+                Group {
+                    if symbols.isEmpty {
+                        Text(placeholder)
+                            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                            .foregroundStyle(FluidTheme.Ink.caption)
+                    } else {
+                        SettingsKeycaps(symbols: symbols)
+                    }
+                }
+                .opacity(recording ? 0 : 1)
             }
         }
         .buttonStyle(PressButtonStyle())

@@ -140,31 +140,16 @@ private struct PanelItemList: View {
     private func categoryChips(_ names: [String]) -> some View {
         ChipStrip {
             HStack(spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
-                chip("全部", selected: category == nil) {
+                DeckChip(title: "全部", systemImage: nil, metric: nil, warning: false, selected: category == nil) {
                     category = nil
                 }
                 ForEach(names, id: \.self) { name in
-                    chip(name, selected: category == name) {
+                    DeckChip(title: name, systemImage: nil, metric: nil, warning: false, selected: category == name) {
                         category = name
                     }
                 }
             }
         }
-    }
-
-    private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
-                .foregroundStyle(selected ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
-                .lineLimit(1)
-                .padding(.horizontal, FluidTheme.Chrome.WING_STATUS_HORIZONTAL_PADDING)
-                .padding(.vertical, FluidTheme.Chrome.WING_STATUS_VERTICAL_PADDING)
-                .background(selected ? FluidTheme.Surface.selected : Color.clear)
-                .clipShape(Capsule())
-                .contentShape(Capsule())
-        }
-        .buttonStyle(PressButtonStyle())
     }
 
     private func itemRow(_ item: ResultItem) -> some View {

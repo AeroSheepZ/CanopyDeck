@@ -468,7 +468,7 @@ private final class DeckPanel: NSPanel {
 /// 贴在状态项下面的甲板。页面和岛的展开主槽是同一块，窗口本身再补圆角和黑底。
 private struct DeckPanelView: View {
     var body: some View {
-        DeckPageView(showsOwnerName: true)
+        DeckPageView()
             .background(Color.black)
             .clipShape(RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous))
     }

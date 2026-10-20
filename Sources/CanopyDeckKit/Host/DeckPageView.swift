@@ -59,17 +59,14 @@ public enum ShellChromeCatalog {
 /// 展开后的实况页。岛的主槽和菜单栏甲板画这一块。底栏是设置和退出；有更新时多一项目。
 public struct DeckPageView: View {
     var kernel: Kernel
-    /// 菜单栏甲板没有耳翼，插件名放在切换芯片上。岛的主槽为假，名字留在耳翼。
-    var showsOwnerName: Bool
 
-    public init(kernel: Kernel = .shared, showsOwnerName: Bool = false) {
+    public init(kernel: Kernel = .shared) {
         self.kernel = kernel
-        self.showsOwnerName = showsOwnerName
     }
 
     public var body: some View {
         VStack(spacing: 0) {
-            DeckContentView(kernel: kernel, showsOwnerName: showsOwnerName)
+            DeckContentView(kernel: kernel)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             Rectangle()
                 .fill(FluidTheme.Surface.hairline)
@@ -82,7 +79,7 @@ public struct DeckPageView: View {
     private var footer: some View {
         let updateCenter = ShellUpdateCenter.shared
         let actions = ShellChromeCatalog.actions(menuBarEnabled: true)
-        return HStack(spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
+        return HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
             ForEach(actions.filter { $0 != .quit }, id: \.self) { action in
                 footerButton(action == .update ? updateCenter.buttonTitle : action.title) {
                     ShellChromeCatalog.perform(action)
@@ -95,7 +92,7 @@ public struct DeckPageView: View {
                 }
             }
         }
-        .padding(.horizontal, FluidTheme.Chrome.FACE_CARD_PADDING)
+        .padding(.horizontal, FluidTheme.Chrome.FACE_CARD_PADDING - FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
         .frame(height: FluidTheme.Dimension.DECK_FOOTER_HEIGHT)
     }
 
@@ -106,7 +103,7 @@ public struct DeckPageView: View {
                 .foregroundStyle(FluidTheme.Ink.caption)
                 .lineLimit(1)
                 .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
-                .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
+                .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressButtonStyle())

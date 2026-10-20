@@ -48,8 +48,12 @@ public enum FluidTheme {
         public static let LAUNCHER_EXPANDED_WIDTH: CGFloat = 440.0
         /// 启动器展开高度。实况滚动区用它，且不得大于 `VIEWPORT_HEIGHT`
         public static let LAUNCHER_EXPANDED_HEIGHT: CGFloat = 320.0
-        /// 实况页底栏高度。岛展开页和菜单栏甲板都有这一截
-        public static let DECK_FOOTER_HEIGHT: CGFloat = 44.0
+        /// 实况页底栏高度。上下留白与 `Chrome.FACE_CARD_PADDING` 相同，中间放下一行按钮。
+        /// 岛展开页和菜单栏甲板都有这一截。
+        public static let DECK_FOOTER_HEIGHT: CGFloat =
+            FluidTheme.Chrome.FACE_CARD_PADDING * 2
+            + FluidTheme.Panel.ROW_LABEL_FONT_SIZE
+            + FluidTheme.Panel.CARD_ROW_SPACING
         /// 实况页总高，含底栏。岛展开胶囊和甲板窗口都取它
         public static let DECK_PAGE_HEIGHT: CGFloat = LAUNCHER_EXPANDED_HEIGHT + DECK_FOOTER_HEIGHT
         /// 一张常驻摘要的高度上限。插件交来的内容更高时由宿主裁掉，避免一张卡片占满启动器。
@@ -231,6 +235,10 @@ public enum FluidTheme {
         public static let FACE_CARD_CORNER_RADIUS: CGFloat = 8.0
         /// 默认插件面孔展开态卡片内边距
         public static let FACE_CARD_PADDING: CGFloat = 8.0
+        /// 芯片标题的宽度上限。插件名更长时在槽内截断，不把后面的芯片挤出视口。
+        public static let CHIP_TITLE_MAX_WIDTH: CGFloat = 88.0
+        /// 芯片上指标槽的固定宽度。短读数放得下；更长的在槽内缩小后截断。槽宽不跟指标原文变。
+        public static let CHIP_METRIC_SLOT_WIDTH: CGFloat = 64.0
         /// 访达目标主图标边长
         public static let FINDER_TARGET_ICON_SIZE: CGFloat = 28.0
         /// 访达多项列表里每一行的图标边长
