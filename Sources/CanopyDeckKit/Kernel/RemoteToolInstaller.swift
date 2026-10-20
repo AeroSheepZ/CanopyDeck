@@ -249,6 +249,15 @@ public final class RemoteToolInstaller {
         return tool
     }
 
+    /// 地址指向已经装过的仓库时，返回那条记录。解析不了就当没有。
+    public func installedTool(matching raw: String) -> InstalledExternalTool? {
+        guard let parts = try? Self.repositoryParts(raw) else { return nil }
+        let full = "\(parts.owner)/\(parts.name)"
+        return SettingsStore.shared.settings.installedExternalTools.first {
+            $0.repository.compare(full, options: .caseInsensitive) == .orderedSame
+        }
+    }
+
     /// 默认分支还停在已安装的提交时不下载。有新提交时走和安装相同的替换。
     /// 替换碰过原来的文件之后又失败时，把原来的版本放回去。
     public func update(repository raw: String) async throws -> InstalledExternalTool? {

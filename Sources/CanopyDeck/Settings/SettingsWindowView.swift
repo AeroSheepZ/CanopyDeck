@@ -368,12 +368,13 @@ private struct SettingsViewsForm: View {
     }
 }
 
-/// 插件页。只放工具。外部工具的安装、更新和卸载在这一页顶部。
+/// 插件页。只放工具。外部工具的安装在这一页顶部，更新和卸载在该工具自己的行上。
 @MainActor
 private struct SettingsPluginsForm: View {
     var kernel = Kernel.shared
     var settingsStore = SettingsStore.shared
     @State private var expandedPluginID: String?
+    @State private var toolActivity = ExternalToolActivity()
 
     private var tools: [any CanopyPlugin] {
         _ = settingsStore.settings.pluginOrder
@@ -382,7 +383,7 @@ private struct SettingsPluginsForm: View {
 
     var body: some View {
         SettingsPage {
-            ExternalToolInstallSection()
+            ExternalToolInstallSection(activity: toolActivity)
             SettingsCard("工具") {
                 SettingsFootnote(text: "用上下箭头调整顺序。有页面的工具里，排在最前的那个是打开后的第一屏。菜单栏图标和左耳翼在视图页选。")
                 if tools.isEmpty {
@@ -403,6 +404,7 @@ private struct SettingsPluginsForm: View {
             PluginSettingsCard(
                 plugin: plugin,
                 isExpanded: expandedPluginID == plugin.id,
+                activity: toolActivity,
                 toggleExpanded: {
                     expandedPluginID = expandedPluginID == plugin.id ? nil : plugin.id
                 }
@@ -595,6 +597,7 @@ private struct SettingsSystemForm: View {
 private struct PluginSettingsCard: View {
     var plugin: any CanopyPlugin
     var isExpanded: Bool
+    var activity: ExternalToolActivity
     var toggleExpanded: () -> Void
     var kernel = Kernel.shared
     var settingsStore = SettingsStore.shared
@@ -617,7 +620,7 @@ private struct PluginSettingsCard: View {
     }
 
     private var hasDetails: Bool {
-        page != nil || !commands.isEmpty
+        page != nil || !commands.isEmpty || installedExternalTool != nil
     }
 
     private var showsOpenShortcut: Bool {
@@ -631,28 +634,24 @@ private struct PluginSettingsCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
             header
-            if let note = externalNote {
-                SettingsFootnote(text: note)
-            }
             if isExpanded, hasDetails {
                 details
             }
         }
     }
 
+    /// 这条工具行就是这份外部安装。标识被内置插件占用时不挂到那一行上。
     private var installedExternalTool: InstalledExternalTool? {
-        settingsStore.settings.installedExternalTools.first { $0.id == pluginID }
+        guard (plugin as? ExternalToolPlugin)?.isRepositoryInstall == true else { return nil }
+        return settingsStore.settings.installedExternalTools.first { $0.id == pluginID }
     }
 
-    private var externalNote: String? {
-        guard let tool = installedExternalTool else {
-            return nil
-        }
-        let prefix = String(tool.commit.prefix(InstalledExternalTool.COMMIT_PREFIX_LENGTH))
+    private var permissionNote: String {
+        guard let tool = installedExternalTool else { return "" }
         let permissions = tool.permissions.isEmpty
             ? "未声明权限"
             : tool.permissions.map { PermissionType(rawValue: $0)?.displayName ?? $0 }.joined(separator: "、")
-        return "来自 \(tool.repository) \(prefix)。外部插件。权限：\(permissions)"
+        return "权限：\(permissions)"
     }
 
     private var header: some View {
@@ -714,16 +713,43 @@ private struct PluginSettingsCard: View {
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
                     .frame(width: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE)
             }
-            VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+            HStack(alignment: .firstTextBaseline, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
                 Text(plugin.displayName)
                     .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
                     .foregroundStyle(FluidTheme.Ink.primary)
+                if installedExternalTool != nil {
+                    Text("外部")
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                        .foregroundStyle(FluidTheme.Ink.caption)
+                }
             }
         }
     }
 
     @ViewBuilder
     private var details: some View {
+        if let tool = installedExternalTool {
+            SettingsInsetLabel("来源")
+            SettingsRow(
+                tool.repository,
+                hint: "提交 \(String(tool.commit.prefix(InstalledExternalTool.COMMIT_PREFIX_LENGTH)))"
+            ) {
+                HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                    SettingsActionButton(activity.updatingID == tool.id ? "正在更新" : "更新") {
+                        activity.update(tool, noteOnCard: false)
+                    }
+                    .disabled(activity.busy)
+                    SettingsActionButton("卸载") {
+                        kernel.uninstallExternal(id: tool.id)
+                    }
+                    .disabled(activity.busy)
+                }
+            }
+            SettingsFootnote(text: permissionNote)
+            if activity.rowNoteID == tool.id, let rowNote = activity.rowNote {
+                SettingsFootnote(text: rowNote)
+            }
+        }
         if let page {
             SettingsInsetLabel("偏好")
             ForEach(page.fields) { field in

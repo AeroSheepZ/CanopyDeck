@@ -10,6 +10,9 @@ public final class ExternalToolPlugin: CanopyPlugin {
     private let executableName: String
     /// 外部安装直接给出文件地址。为空时仍按可执行文件名在应用旁查找。
     let executableURL: URL?
+
+    /// 文件来自外部仓库安装。应用自带的工具为假。
+    public var isRepositoryInstall: Bool { executableURL != nil }
     /// 这个工具会登记状态。进程还没送来第一条时，常驻短指标不改用后面已经先到的状态。
     private let publishesStatus: Bool
     private var session: ToolSession?
