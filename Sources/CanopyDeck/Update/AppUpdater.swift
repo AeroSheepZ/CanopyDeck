@@ -14,9 +14,9 @@ enum AppUpdateDownload {
     static let MAX_ATTEMPTS = 3
 }
 
-/// 最新一版的描述。地址固定，内容跟着 GitHub Release 的 latest 走。
+/// 最新一版的描述。安装包在公开仓库，源码仓库不提供下载。
 enum AppUpdateFeed {
-    static let LATEST_URL = URL(string: "https://github.com/AeroSheepZ/CanopyDeck/releases/latest/download/appcast.json")!
+    static let LATEST_URL = URL(string: "https://github.com/AeroSheepZ/CanopyDeckReleases/releases/latest/download/appcast.json")!
 }
 
 /// 发布脚本用来签名 zip 的公钥。私钥不在仓库里。

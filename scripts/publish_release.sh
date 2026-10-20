@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 在与 APP_VERSION 一致的干净标签上打包并上传 GitHub Release。
+# 在与 APP_VERSION 一致的干净标签上打包，并把安装包上传到公开仓库。
 # 失败时不改版本号。同一标签可以重复上传。
+# 仓库名须与 AppUpdateFeed.LATEST_URL 一致。标签打在该仓库的 main 上，不推送源码标签。
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${PROJECT_DIR}"
 
@@ -40,7 +41,8 @@ SIGNATURE="$(printf '%s\n' "${SIGNATURE_TEXT}" | sed -n '2p')"
 NOTES="$(git tag -l --format='%(contents:subject)' "${GIT_TAG}")"
 SIZE="$(stat -f%z "${ZIP_PATH}")"
 NOTES_JSON="$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "${NOTES}")"
-ZIP_URL="https://github.com/AeroSheepZ/CanopyDeck/releases/download/${GIT_TAG}/CanopyDeck-macos.zip"
+RELEASE_REPO="AeroSheepZ/CanopyDeckReleases"
+ZIP_URL="https://github.com/${RELEASE_REPO}/releases/download/${GIT_TAG}/CanopyDeck-macos.zip"
 
 cat > "${APPCAST_PATH}" <<EOF
 {
@@ -54,10 +56,12 @@ cat > "${APPCAST_PATH}" <<EOF
 }
 EOF
 
-if gh release view "${GIT_TAG}" >/dev/null 2>&1; then
-    gh release upload "${GIT_TAG}" "${DMG_PATH}" "${ZIP_PATH}" "${APPCAST_PATH}" --clobber
+if gh release view "${GIT_TAG}" --repo "${RELEASE_REPO}" >/dev/null 2>&1; then
+    gh release upload "${GIT_TAG}" "${DMG_PATH}" "${ZIP_PATH}" "${APPCAST_PATH}" --repo "${RELEASE_REPO}" --clobber
 else
     gh release create "${GIT_TAG}" "${DMG_PATH}" "${ZIP_PATH}" "${APPCAST_PATH}" \
+        --repo "${RELEASE_REPO}" \
+        --target main \
         --title "${GIT_TAG}" \
         --notes "${NOTES}"
 fi
