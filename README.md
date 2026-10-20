@@ -1,6 +1,6 @@
 # CanopyDeck
 
-> 给自己用的 macOS 工具台。
+> macOS 工具台。
 
 [![Platform](https://img.shields.io/badge/Platform-macOS%2014.0%2B-orange.svg)](https://www.apple.com/macos/)
 [![Language](https://img.shields.io/badge/Language-Swift%206.4%2B-brightgreen.svg)](https://swift.org)
@@ -12,7 +12,7 @@
 
 ## 简介
 
-**CanopyDeck** 是给自己用的 macOS 工具台。刘海、菜单栏甲板和设置窗口是三面。实况只画在刘海展开后的主槽和甲板上。工具各自一个进程。没有物理刘海，或刘海被关掉，甲板还在。两面都关掉时，已登记的命令仍可由本机 MCP 调用。
+**CanopyDeck** 是 macOS 工具台。刘海、菜单栏甲板和设置窗口是三面。实况只画在刘海展开后的主槽和甲板上。工具各自一个进程。没有物理刘海，或刘海被关掉，甲板还在。两面都关掉时，已登记的命令仍可由本机 MCP 调用。
 
 ### 三面
 
