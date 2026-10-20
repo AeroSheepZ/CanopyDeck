@@ -107,7 +107,8 @@ CanopyDeck/
 │   │   ├── SettingsChrome.swift      # 设置页的卡片、行、键帽
 │   │   ├── NotchPreferenceCatalog.swift # 刘海偏好行，只由设置窗口画
 │   │   ├── SettingsBindings.swift    # 偏好字段的泛型双向绑定工厂
-│   │   └── ShortcutCaptureControl.swift # 快捷键录制
+│   │   ├── ShortcutCaptureControl.swift # 快捷键录制
+│   │   └── ExternalToolInstallSection.swift # 插件页顶部，只安装还没装上的外部工具
 │   ├── Update/                       # 版本检查、换包与映像安装
 │   └── Onboarding/                   # 首次权限引导
 ├── Sources/CanopyDeckKit/            # 核心领域框架
@@ -119,9 +120,9 @@ CanopyDeck/
 │   │   ├── Layout/                   # 灵动岛布局、视口 Frame 与屏幕坐标系交互矩形的唯一事实源，渲染 / Hit-Test / 悬停感知共同消费 (IslandLayoutEngine, IslandSpatialLayout)
 │   │   ├── Permissions/              # 系统权限检测与授权引导 (PermissionManager, PermissionType)
 │   │   └── Persistence/              # 用户偏好单一真实来源、持久化与取值边界 (SettingsStore, UserSettings, SettingsLimits)
-│   ├── Host/                         # 刘海外壳的槽位视图，以及与甲板共用的实况页 (IslandHostView, PluginLiveSurface, DeckPageView, PluginToastSurface, ShellUpdateCenter)
+│   ├── Host/                         # 刘海外壳的槽位视图，以及与甲板共用的实况页 (DeckContentView, ChipStrip, DeckPageView, IslandHostView, PluginLiveSurface, PluginToastSurface, ShellUpdateCenter)
 │   ├── Kernel/                       # 装卸、登记、外部工具进程、本地套接字
-│   ├── Services/                     # 访达路径服务插件
+│   ├── Services/                     # 访达路径与热键服务插件
 │   └── Shells/                       # 刘海外壳
 ├── Sources/CanopyToolWire/           # 工具进程与宿主之间的长度前缀帧
 ├── Sources/Tools/                    # SysPulse、OpenInTerminal、剪贴板、暂存架、CanopyMCP，各自独立进程
@@ -458,7 +459,7 @@ open build/CanopyDeck.dmg
 
 - 确认状态栏出现品牌 Logo 单色模板托盘图标（自适应深浅色外观，来源唯一住处见 `StatusItemIcon`）；
 
-- 确认菜单栏「设置…」打开独立设置窗口。偏好页是登录启动和隐藏 Dock。视图页是刘海、菜单栏、召唤和耳翼。插件页只列工具，字段和快捷键在该工具下面。外部工具的安装在这一页顶部，更新和卸载在该工具自己的行上。助手页是 MCP。岛展开页和甲板是同一块实况，底栏是设置和退出；有更新时多一项更新。关掉刘海在视图页。权限、热键、访达和恢复默认在系统页。改动即时生效；
+- 确认菜单栏「设置…」打开独立设置窗口。偏好页是登录启动和隐藏 Dock。视图页是刘海、菜单栏、召唤、悬停、收起和耳翼。插件页只列工具，字段和快捷键在该工具下面。外部工具的安装在这一页顶部，更新和卸载在该工具自己的行上。助手页是 MCP。岛展开页和甲板是同一块实况，底栏是设置和退出；有更新时多一项更新。关掉刘海在视图页。权限、热键、访达和恢复默认在系统页。改动即时生效；
 
 - 确认刘海处/天顶处灵动岛响应悬停展开与收起；
 
