@@ -39,7 +39,7 @@ public struct DeckContentView: View {
             } else {
                 Text("没有正在登记的状态")
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                    .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+                    .foregroundStyle(FluidTheme.Ink.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
@@ -48,33 +48,50 @@ public struct DeckContentView: View {
     }
 
     /// 切换条以下的一块铺满剩余宽高。有面板时面板吃掉剩余高度，否则状态或命令卡片自己铺满。
-    @ViewBuilder
     private func pageBody(ownerID: String) -> some View {
         let hasPanel = kernel.panels.contains { $0.ownerID == ownerID }
         let showsFinder = kernel.commands.contains { $0.ownerID == ownerID && $0.needsFinderTargets && $0.listed }
         let showsCommands = !showsFinder && hasLooseCommands(ownerID)
-        if let selectedStatus {
-            statusCard(selectedStatus, fills: !hasPanel && !showsFinder && !showsCommands)
-        }
-        if showsFinder {
-            FinderCommandCard(kernel: kernel, ownerID: ownerID, preview: finderPreview, fills: !hasPanel)
-                .task(id: ownerID) {
-                    finderPreview = FinderTargetPreview()
-                    while !Task.isCancelled {
-                        await refreshFinderTarget()
-                        do {
-                            try await Task.sleep(for: .seconds(FluidTheme.Timing.FINDER_TARGET_REFRESH_INTERVAL))
-                        } catch {
-                            break
+        let hasStatus = selectedStatus != nil
+        let hasCommands = showsFinder || showsCommands
+        return VStack(alignment: .leading, spacing: 0) {
+            if let selectedStatus {
+                statusCard(selectedStatus, fills: !hasPanel && !hasCommands)
+            }
+            if hasStatus && (hasCommands || hasPanel) {
+                sectionRule()
+            }
+            if showsFinder {
+                FinderCommandCard(kernel: kernel, ownerID: ownerID, preview: finderPreview, fills: !hasPanel)
+                    .task(id: ownerID) {
+                        finderPreview = FinderTargetPreview()
+                        while !Task.isCancelled {
+                            await refreshFinderTarget()
+                            do {
+                                try await Task.sleep(for: .seconds(FluidTheme.Timing.FINDER_TARGET_REFRESH_INTERVAL))
+                            } catch {
+                                break
+                            }
                         }
                     }
-                }
-        } else {
-            commandBlock(ownerID: ownerID, fills: !hasPanel)
+            } else {
+                commandBlock(ownerID: ownerID, fills: !hasPanel)
+            }
+            if hasCommands && hasPanel {
+                sectionRule()
+            }
+            if hasPanel {
+                panelBlock(ownerID: ownerID)
+            }
         }
-        if hasPanel {
-            panelBlock(ownerID: ownerID)
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func sectionRule() -> some View {
+        Rectangle()
+            .fill(FluidTheme.Surface.hairline)
+            .frame(height: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
+            .padding(.vertical, FluidTheme.Panel.CARD_ROW_SPACING)
     }
 
     private func hasLooseCommands(_ ownerID: String) -> Bool {
@@ -137,18 +154,14 @@ public struct DeckContentView: View {
                     .lineLimit(1)
             }
             .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE, weight: .medium))
-            .foregroundStyle(.white)
+            .foregroundStyle(warning ? FluidTheme.ColorPalette.ACCENT : (selected ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary))
             .padding(.horizontal, FluidTheme.Chrome.WING_STATUS_HORIZONTAL_PADDING)
             .padding(.vertical, FluidTheme.Chrome.WING_STATUS_VERTICAL_PADDING)
-            .background(Color.white.opacity(
-                selected
-                    ? FluidTheme.Chrome.SWITCH_ICON_BACKGROUND_OPACITY
-                    : FluidTheme.Chrome.WING_STATUS_BACKGROUND_OPACITY
-            ))
+            .background(selected ? FluidTheme.Surface.selected : Color.clear)
             .clipShape(Capsule())
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle())
     }
 
     /// 同一插件只有一条状态时，甲板芯片用插件名。多条状态共用一个名字时，芯片仍用短指标，才能分开。
@@ -172,20 +185,20 @@ public struct DeckContentView: View {
             if showName {
                 Text(owner)
                     .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
-                    .foregroundStyle(.white.opacity(FluidTheme.Chrome.FACE_CARD_CAPTION_OPACITY))
+                    .foregroundStyle(FluidTheme.Ink.caption)
                     .lineLimit(1)
             }
             if status.figures.isEmpty {
                 if !status.text.isEmpty, status.text != status.indicator, status.text != owner {
                     Text(status.text)
                         .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE, weight: .medium))
-                        .foregroundStyle(.white.opacity(FluidTheme.Chrome.FACE_CARD_CAPTION_OPACITY))
+                        .foregroundStyle(FluidTheme.Ink.caption)
                         .lineLimit(1)
                 }
                 if !status.indicator.isEmpty {
                     Text(singleLine(status.indicator))
                         .font(.system(size: FluidTheme.Panel.READOUT_VALUE_FONT_SIZE, weight: .semibold, design: .rounded))
-                        .foregroundStyle(status.level.usesAccent ? FluidTheme.ColorPalette.ACCENT : .white.opacity(FluidTheme.Chrome.FACE_CARD_TITLE_OPACITY))
+                        .foregroundStyle(status.level.usesAccent ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary)
                         .lineLimit(1)
                 }
             }
@@ -204,8 +217,6 @@ public struct DeckContentView: View {
         }
         .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
         .frame(maxWidth: .infinity, maxHeight: fills ? .infinity : nil, alignment: .topLeading)
-        .background(Color.white.opacity(FluidTheme.Chrome.FACE_CARD_BACKGROUND_OPACITY))
-        .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Chrome.FACE_CARD_CORNER_RADIUS, style: .continuous))
     }
 
     @ViewBuilder
@@ -224,7 +235,7 @@ public struct DeckContentView: View {
                         HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                             Image(systemName: command.systemImage)
                                 .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
-                                .foregroundStyle(FluidTheme.Panel.ACCENT_COLOR)
+                                .foregroundStyle(FluidTheme.Ink.secondary)
                             Text(command.title)
                                 .lineLimit(1)
                             Spacer(minLength: 0)
@@ -234,11 +245,11 @@ public struct DeckContentView: View {
                             }
                         }
                         .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE, weight: .medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(FluidTheme.Ink.primary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressButtonStyle())
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -254,8 +265,6 @@ public struct DeckContentView: View {
             }
             .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
             .frame(maxWidth: .infinity, maxHeight: fills ? .infinity : nil, alignment: .topLeading)
-            .background(Color.white.opacity(FluidTheme.Chrome.FACE_CARD_BACKGROUND_OPACITY))
-            .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Chrome.FACE_CARD_CORNER_RADIUS, style: .continuous))
         }
     }
 
@@ -279,18 +288,14 @@ public struct DeckContentView: View {
                                         .lineLimit(1)
                                 }
                                 .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE, weight: .medium))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(shownID == panel.id ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
                                 .padding(.horizontal, FluidTheme.Chrome.WING_STATUS_HORIZONTAL_PADDING)
                                 .padding(.vertical, FluidTheme.Chrome.WING_STATUS_VERTICAL_PADDING)
-                                .background(Color.white.opacity(
-                                    shownID == panel.id
-                                        ? FluidTheme.Chrome.SWITCH_ICON_BACKGROUND_OPACITY
-                                        : FluidTheme.Chrome.WING_STATUS_BACKGROUND_OPACITY
-                                ))
+                                .background(shownID == panel.id ? FluidTheme.Surface.selected : Color.clear)
                                 .clipShape(Capsule())
                                 .contentShape(Capsule())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PressButtonStyle())
                         }
                     }
                 }
@@ -305,8 +310,6 @@ public struct DeckContentView: View {
                 }
                 .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(Color.white.opacity(FluidTheme.Chrome.FACE_CARD_BACKGROUND_OPACITY))
-                .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Chrome.FACE_CARD_CORNER_RADIUS, style: .continuous))
             }
         }
     }
@@ -352,7 +355,7 @@ private struct FinderCommandCard: View {
             targetHeader
             if !commands.isEmpty {
                 Rectangle()
-                    .fill(Color.white.opacity(FluidTheme.Panel.DIVIDER_OPACITY))
+                    .fill(FluidTheme.Surface.hairline)
                     .frame(height: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
             }
             ForEach(commands) { command in
@@ -372,8 +375,6 @@ private struct FinderCommandCard: View {
         }
         .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
         .frame(maxWidth: .infinity, maxHeight: fills ? .infinity : nil, alignment: .topLeading)
-        .background(Color.white.opacity(FluidTheme.Chrome.FACE_CARD_BACKGROUND_OPACITY))
-        .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Chrome.FACE_CARD_CORNER_RADIUS, style: .continuous))
     }
 
     @ViewBuilder
@@ -390,11 +391,11 @@ private struct FinderCommandCard: View {
                 VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
                     Text(fileName(path))
                         .font(.system(size: FluidTheme.Chrome.FACE_CARD_TITLE_FONT_SIZE, weight: .medium))
-                        .foregroundStyle(.white.opacity(FluidTheme.Chrome.FACE_CARD_TITLE_OPACITY))
+                        .foregroundStyle(FluidTheme.Ink.primary)
                         .lineLimit(1)
                     Text(displayPath(path))
                         .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
-                        .foregroundStyle(.white.opacity(FluidTheme.Chrome.FACE_CARD_CAPTION_OPACITY))
+                        .foregroundStyle(FluidTheme.Ink.caption)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -408,7 +409,7 @@ private struct FinderCommandCard: View {
                         fileIcon(path, side: FluidTheme.Chrome.FINDER_TARGET_ROW_ICON_SIZE)
                         Text(fileName(path))
                             .font(.system(size: FluidTheme.Chrome.FACE_CARD_TITLE_FONT_SIZE))
-                            .foregroundStyle(.white.opacity(FluidTheme.Chrome.FACE_CARD_TITLE_OPACITY))
+                            .foregroundStyle(FluidTheme.Ink.primary)
                             .lineLimit(1)
                     }
                 }
@@ -429,7 +430,7 @@ private struct FinderCommandCard: View {
             HStack(alignment: .center, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                 Image(systemName: command.systemImage)
                     .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
-                    .foregroundStyle(FluidTheme.Panel.ACCENT_COLOR)
+                    .foregroundStyle(enabled ? FluidTheme.Ink.secondary : FluidTheme.Ink.disabled)
                     .frame(width: FluidTheme.Chrome.FINDER_TARGET_ROW_ICON_SIZE)
                 VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_LINE_SPACING) {
                     Text(command.title)
@@ -437,7 +438,7 @@ private struct FinderCommandCard: View {
                     if let detail = detail(for: command), !detail.isEmpty {
                         Text(detail)
                             .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
-                            .foregroundStyle(.white.opacity(FluidTheme.Chrome.FACE_CARD_CAPTION_OPACITY))
+                            .foregroundStyle(FluidTheme.Ink.caption)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -449,11 +450,11 @@ private struct FinderCommandCard: View {
                 }
             }
             .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE, weight: .medium))
-            .foregroundStyle(.white)
+            .foregroundStyle(enabled ? FluidTheme.Ink.primary : FluidTheme.Ink.disabled)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle())
         .disabled(!enabled)
     }
 
@@ -494,7 +495,7 @@ private struct FinderCommandCard: View {
     private func targetNote(_ text: String) -> some View {
         Text(text)
             .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
-            .foregroundStyle(.white.opacity(FluidTheme.Chrome.FACE_CARD_CAPTION_OPACITY))
+            .foregroundStyle(FluidTheme.Ink.caption)
             .lineLimit(2)
     }
 
@@ -601,10 +602,10 @@ private struct StatusDetailView: View {
                 ForEach(Array(status.readings.enumerated()), id: \.offset) { _, reading in
                     HStack {
                         Text(reading.label)
-                            .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+                            .foregroundStyle(FluidTheme.Ink.secondary)
                         Spacer(minLength: 0)
                         Text(reading.value)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(FluidTheme.Ink.primary)
                     }
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
                 }
@@ -664,17 +665,17 @@ private struct StatusFigureRow: View {
                     HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                         Text(index == 0 ? label : "")
                             .frame(width: FluidTheme.Panel.FIGURE_LABEL_WIDTH, alignment: .leading)
-                            .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+                            .foregroundStyle(FluidTheme.Ink.secondary)
                         Text(row.name)
                             .lineLimit(1)
                             .frame(width: FluidTheme.Panel.FIGURE_NAME_WIDTH, alignment: .leading)
-                            .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+                            .foregroundStyle(FluidTheme.Ink.primary)
                         meterBar(fraction: row.fraction, accent: false)
                         Text(row.value)
                             .monospacedDigit()
                             .lineLimit(1)
                             .frame(width: FluidTheme.Panel.FIGURE_PERCENT_WIDTH, alignment: .trailing)
-                            .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+                            .foregroundStyle(FluidTheme.Ink.primary)
                     }
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
                 }
@@ -691,14 +692,14 @@ private struct StatusFigureRow: View {
             Text(label)
                 .lineLimit(1)
                 .frame(width: FluidTheme.Panel.FIGURE_LABEL_WIDTH, alignment: .leading)
-                .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+                .foregroundStyle(FluidTheme.Ink.secondary)
             graphic()
                 .frame(maxWidth: .infinity)
             Text(detail)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
-                .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+                .foregroundStyle(FluidTheme.Ink.primary)
         }
         .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
     }

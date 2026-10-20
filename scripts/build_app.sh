@@ -152,15 +152,99 @@ fi
 
 codesign --force --deep --sign "${SIGN_IDENTITY}" "${APP_BUNDLE}"
 
+# 访达窗口里只有应用。左边写双击安装，箭头指向应用。打开它才会装进应用程序，并收走映像和安装包。
+# 窗口数字是含标题栏的外框。底图和图标位置用扣掉标题栏后的内容区，像素和点一一对应。
+layout_disk_image() {
+    local app_bundle="$1"
+    local dmg_path="$2"
+    local window_x=240
+    local window_y=160
+    local window_width=560
+    local window_height=360
+    # 隐藏工具栏和状态栏后，访达标题栏仍占的高度。
+    local titlebar_height=32
+    local content_width="${window_width}"
+    local content_height=$((window_height - titlebar_height))
+    local icon_size=128
+    # 图标中心。上下留给图标名称，左右留给说明和箭头，都落在内容区里。
+    local app_x=448
+    local app_y=140
+    # 底图没铺满时的垫色。0.05 × 65535，与底图 BACKGROUND 同一色。
+    local background_color=3277
+    local work
+    work="$(mktemp -d)"
+    local mount="/Volumes/CanopyDeck"
+    local rw="${work}/rw.sparsebundle"
+    local background="${work}/background.png"
+    local renderer
+    renderer="$(mktemp)"
+    local mounted=0
+
+    cleanup_layout() {
+        if [[ "${mounted}" -eq 1 ]]; then
+            diskutil eject "${mount}" >/dev/null 2>&1 || true
+        fi
+        rm -rf "${work}" "${renderer}"
+    }
+    trap cleanup_layout RETURN
+
+    swiftc "${PROJECT_DIR}/scripts/RenderDiskImageBackground.swift" -o "${renderer}"
+    "${renderer}" "${background}" \
+        "${content_width}" "${content_height}" \
+        "${app_x}" "${app_y}" "${icon_size}"
+
+    if [[ -d /Volumes/CanopyDeck ]]; then
+        diskutil eject /Volumes/CanopyDeck >/dev/null 2>&1 || true
+    fi
+
+    diskutil image create blank --format UDSB --size 128m --volumeName "CanopyDeck" --fs APFS "${rw}"
+    diskutil image attach "${rw}" >/dev/null
+    if [[ ! -d "${mount}" ]]; then
+        echo "磁盘映像没有挂到 ${mount}" >&2
+        exit 1
+    fi
+    mounted=1
+
+    ditto "${app_bundle}" "${mount}/CanopyDeck.app"
+    mkdir -p "${mount}/.background"
+    cp "${background}" "${mount}/.background/background.png"
+    chflags hidden "${mount}/.background"
+
+    osascript <<EOF
+tell application "Finder"
+    tell disk "CanopyDeck"
+        open
+        set current view of container window to icon view
+        set toolbar visible of container window to false
+        set statusbar visible of container window to false
+        set the bounds of container window to {${window_x}, ${window_y}, $((window_x + window_width)), $((window_y + window_height))}
+        set viewOptions to the icon view options of container window
+        set arrangement of viewOptions to not arranged
+        set icon size of viewOptions to ${icon_size}
+        set background color of viewOptions to {${background_color}, ${background_color}, ${background_color}}
+        set background picture of viewOptions to file ".background:background.png"
+        set position of item "CanopyDeck.app" of container window to {${app_x}, ${app_y}}
+        set the bounds of container window to {${window_x}, ${window_y}, $((window_x + window_width)), $((window_y + window_height))}
+        update without registering applications
+        delay 1
+        close
+    end tell
+end tell
+EOF
+
+    sync
+    diskutil eject "${mount}"
+    mounted=0
+    # 按文件重打包会换掉卷标识，访达里的底图别名就失效。转换保留原来的卷。
+    hdiutil convert "${rw}" -format UDZO -imagekey zlib-level=9 -o "${dmg_path}" >/dev/null
+}
+
 echo "==> 5. 打包 zip 与 DMG..."
 ZIP_PATH="${BUILD_DIR}/CanopyDeck-macos.zip"
 DMG_PATH="${BUILD_DIR}/CanopyDeck.dmg"
 rm -f "${ZIP_PATH}" "${DMG_PATH}"
 ditto -c -k --keepParent "${APP_BUNDLE}" "${ZIP_PATH}"
-DMG_STAGING="$(mktemp -d)"
-cp -R "${APP_BUNDLE}" "${DMG_STAGING}/"
-diskutil image create from --format UDZO --volumeName "CanopyDeck" "${DMG_STAGING}" "${DMG_PATH}"
-rm -rf "${DMG_STAGING}"
+layout_disk_image "${APP_BUNDLE}" "${DMG_PATH}"
 rm -rf "${APP_BUNDLE}"
 
 echo "==> 6. 完成。产物只有 zip 和 DMG，打开映像后再打开里面的应用。"

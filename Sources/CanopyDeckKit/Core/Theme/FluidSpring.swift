@@ -102,12 +102,10 @@ public enum FluidTheme {
             startPoint: .top,
             endPoint: .bottom
         )
-        /// 品牌强调色（琥珀），唯一出处
+        /// 品牌强调色（琥珀），唯一出处。只用于警示和一屏里的那一个主操作。
         public static let ACCENT = Color(red: 0.95, green: 0.65, blue: 0.2)
-        /// 状态点「在线/就绪」绿（默认插件面孔状态点唯一出处）
+        /// 状态点「在线/就绪」绿，唯一出处
         public static let STATUS_ACTIVE_GREEN = Color(red: 0.2, green: 0.85, blue: 0.4)
-        /// 交互强调蓝（默认插件面孔展开态「流体形变」卡片图标）
-        public static let STATUS_INTERACTION_BLUE = Color(red: 0.4, green: 0.8, blue: 1.0)
     }
     
     /// 视图与过渡缩放比例
@@ -134,6 +132,8 @@ public enum FluidTheme {
         /// 0.5% 余量，SwiftUI 布局舍入后会**选择截断而非缩放**，渲染出 `Canopy De…`。
         /// 下调到此值后，可容纳的自然文本宽度上限由 72.4pt 提升到 82.0pt，留出足够安全余量。
         public static let EXPANDED_WING_TEXT_MIN_SCALE: CGFloat = 0.75
+        /// 按下时缩到这个比例。只承认点击，不做成弹跳。再小会像按钮被抽走。
+        public static let PRESS_ACK: CGFloat = 0.96
     }
     
     /// 宿主耳翼面孔与面板切换 chrome 视觉度量
@@ -299,6 +299,8 @@ public enum FluidTheme {
         public static let FINDER_TARGET_REFRESH_INTERVAL: TimeInterval = 2.0
         /// 文件拖进顶部区域后又离开、且没有放下时，暂存架收回前的等待。
         public static let SHELF_DRAG_CLOSE_DELAY: TimeInterval = 0.5
+        /// 按下反馈。短于悬停展开，长到能看见缩了一下。再短看不出，再长会拖住连续点按。
+        public static let PRESS_ACK_DURATION: TimeInterval = 0.12
     }
     
     /// 岛内面板通用视觉度量
@@ -413,11 +415,26 @@ public enum FluidTheme {
         public static let WAVE_FILL_FLOOR_OPACITY: Double = 0.02
         
         // MARK: - 语义色
-        /// 授权通过状态色
-        public static let STATUS_GRANTED_COLOR = Color.green
+        /// 授权通过状态色。与 `ColorPalette.STATUS_ACTIVE_GREEN` 同一处绿。
+        public static let STATUS_GRANTED_COLOR = ColorPalette.STATUS_ACTIVE_GREEN
         /// 未授权警示色
         public static let STATUS_WARNING_COLOR = Color.orange
         /// 插件图标与品牌强调色（琥珀，唯一出处为 `ColorPalette.ACCENT`，此处仅同源引用）
         public static let ACCENT_COLOR = ColorPalette.ACCENT
+    }
+
+    /// 三档墨色。说明取 `Panel.TEXT_TERTIARY_OPACITY`，高于禁用态，中文在纯黑上仍可读。
+    public enum Ink {
+        public static let primary = Color.white.opacity(Panel.TEXT_PRIMARY_OPACITY)
+        public static let secondary = Color.white.opacity(Panel.TEXT_SECONDARY_OPACITY)
+        public static let caption = Color.white.opacity(Panel.TEXT_TERTIARY_OPACITY)
+        public static let disabled = Color.white.opacity(Panel.TEXT_DISABLED_OPACITY)
+    }
+
+    /// 表面。选中与发丝线各只有一档。
+    public enum Surface {
+        /// 选中芯片、侧栏选中行。略亮于纯黑画布，与导航底同一档。
+        public static let selected = Color.white.opacity(Chrome.NAV_BACKGROUND_OPACITY)
+        public static let hairline = Color.white.opacity(Panel.DIVIDER_OPACITY)
     }
 }

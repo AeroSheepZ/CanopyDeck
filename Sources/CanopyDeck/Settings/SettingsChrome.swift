@@ -21,7 +21,7 @@ struct SettingsPage<Content: View>: View {
     }
 }
 
-/// 一组设置。标题在卡片上方，行距与底色跟岛内卡片同一套度量。
+/// 一组设置。标题在上，行与行之间用发丝线，不再铺圆角底。
 struct SettingsCard<Content: View>: View {
     let title: String
     let content: Content
@@ -35,14 +35,11 @@ struct SettingsCard<Content: View>: View {
         VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_SPACING) {
             Text(title)
                 .font(.system(size: FluidTheme.Panel.GROUP_TITLE_FONT_SIZE, weight: .semibold))
-                .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+                .foregroundStyle(FluidTheme.Ink.secondary)
             VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
                 content
             }
-            .padding(FluidTheme.Panel.CARD_PADDING)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white.opacity(FluidTheme.Panel.CARD_BACKGROUND_OPACITY))
-            .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CARD_CORNER_RADIUS, style: .continuous))
         }
     }
 }
@@ -62,19 +59,24 @@ struct SettingsRow<Control: View>: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
-            VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-                Text(label)
-                    .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
-                    .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
-                if let hint {
-                    Text(hint)
-                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                        .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_DISABLED_OPACITY))
+        VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
+            HStack(alignment: .center, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                    Text(label)
+                        .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
+                        .foregroundStyle(FluidTheme.Ink.primary)
+                    if let hint {
+                        Text(hint)
+                            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                            .foregroundStyle(FluidTheme.Ink.caption)
+                    }
                 }
+                Spacer(minLength: FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
+                control
             }
-            Spacer(minLength: FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
-            control
+            Rectangle()
+                .fill(FluidTheme.Surface.hairline)
+                .frame(height: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
         }
         .opacity(isEnabled ? 1 : FluidTheme.Panel.TEXT_DISABLED_OPACITY)
     }
@@ -86,7 +88,7 @@ struct SettingsFootnote: View {
     var body: some View {
         Text(text)
             .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-            .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+            .foregroundStyle(FluidTheme.Ink.caption)
     }
 }
 
@@ -105,19 +107,14 @@ struct SettingsActionButton: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
-                .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+                .foregroundStyle(isProminent ? FluidTheme.ColorPalette.BACKGROUND : FluidTheme.Ink.secondary)
                 .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
                 .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
-                .background(
-                    Color.white.opacity(
-                        isProminent
-                            ? FluidTheme.Panel.ACTION_PROMINENT_BACKGROUND_OPACITY
-                            : FluidTheme.Panel.ACTION_BACKGROUND_OPACITY
-                    )
-                )
+                .background(isProminent ? FluidTheme.ColorPalette.ACCENT : Color.clear)
                 .clipShape(Capsule())
+                .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle())
     }
 }
 
@@ -130,10 +127,10 @@ struct SettingsKeycaps: View {
             ForEach(symbols, id: \.self) { symbol in
                 Text(symbol)
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
-                    .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+                    .foregroundStyle(FluidTheme.Ink.primary)
                     .padding(.horizontal, FluidTheme.Panel.KEYCAP_HORIZONTAL_PADDING)
                     .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
-                    .background(Color.white.opacity(FluidTheme.Panel.ACTION_BACKGROUND_OPACITY))
+                    .background(FluidTheme.Surface.selected)
                     .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
             }
         }

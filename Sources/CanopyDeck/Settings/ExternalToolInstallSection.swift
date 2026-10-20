@@ -22,14 +22,14 @@ struct ExternalToolInstallSection: View {
             VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
                 Text("仓库")
                     .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
-                    .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+                    .foregroundStyle(FluidTheme.Ink.primary)
                 Text("写成 owner/repo，或贴 GitHub 仓库链接。点安装才会下载。")
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                    .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_DISABLED_OPACITY))
+                    .foregroundStyle(FluidTheme.Ink.caption)
                 TextField("owner/repo", text: $repositoryText)
                     .textFieldStyle(.plain)
                     .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(FluidTheme.Ink.primary)
                     .disabled(busy)
             }
             HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
@@ -59,7 +59,7 @@ struct ExternalToolInstallSection: View {
             if !installed.isEmpty {
                 Text("已安装")
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
-                    .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+                    .foregroundStyle(FluidTheme.Ink.secondary)
                 ForEach(installed) { tool in
                     installedRow(tool)
                 }

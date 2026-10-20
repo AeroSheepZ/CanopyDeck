@@ -1,5 +1,7 @@
 import AppKit
+import CanopyDeckKit
 import Foundation
+import SwiftUI
 
 /// 从磁盘映像或「下载」、桌面里的散装应用拷进「应用程序」，再收走来源。
 @MainActor
@@ -296,21 +298,32 @@ enum DiskImageInstaller {
 
     private static func installingPanel() -> NSPanel {
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 360, height: 88),
-            styleMask: [.titled, .nonactivatingPanel],
+            contentRect: NSRect(
+                x: 0,
+                y: 0,
+                width: InstallingPanelMetrics.WIDTH,
+                height: InstallingPanelMetrics.HEIGHT
+            ),
+            styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
-        panel.title = "CanopyDeck"
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.level = .floating
         panel.isFloatingPanel = true
-        let label = NSTextField(labelWithString: "正在安装到应用程序文件夹")
-        label.textColor = .white
-        label.frame = NSRect(x: 24, y: 30, width: 312, height: 24)
-        panel.contentView?.addSubview(label)
+        panel.hasShadow = true
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        let host = NSHostingView(rootView: InstallingPanelView())
+        host.frame = NSRect(x: 0, y: 0, width: InstallingPanelMetrics.WIDTH, height: InstallingPanelMetrics.HEIGHT)
+        host.wantsLayer = true
+        host.layer?.cornerRadius = FluidTheme.Panel.CARD_CORNER_RADIUS
+        host.layer?.masksToBounds = true
+        panel.contentView = host
+        panel.setContentSize(host.frame.size)
         panel.center()
         panel.orderFrontRegardless()
+        panel.displayIfNeeded()
         return panel
     }
 
@@ -318,7 +331,24 @@ enum DiskImageInstaller {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
+    private enum InstallingPanelMetrics {
+        static let WIDTH: CGFloat = 300
+        static let HEIGHT: CGFloat = 72
+    }
+
     private static func appleQuote(_ text: String) -> String {
         "\"" + text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
+}
+
+/// 映像里的应用拷进「应用程序」时的那一块。无边框，跟映像底图同一套黑。
+private struct InstallingPanelView: View {
+    var body: some View {
+        Text("正在安装到应用程序文件夹")
+            .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
+            .foregroundStyle(FluidTheme.Ink.primary)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(FluidTheme.ColorPalette.BACKGROUND)
     }
 }

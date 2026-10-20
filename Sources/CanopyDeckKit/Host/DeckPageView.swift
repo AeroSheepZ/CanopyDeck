@@ -71,8 +71,9 @@ public struct DeckPageView: View {
         VStack(spacing: 0) {
             DeckContentView(kernel: kernel, showsOwnerName: showsOwnerName)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-                .overlay(Color.white.opacity(FluidTheme.Chrome.FACE_CARD_BACKGROUND_OPACITY))
+            Rectangle()
+                .fill(FluidTheme.Surface.hairline)
+                .frame(height: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
             footer
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -102,12 +103,12 @@ public struct DeckPageView: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(FluidTheme.Ink.caption)
                 .lineLimit(1)
                 .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
                 .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle())
     }
 }

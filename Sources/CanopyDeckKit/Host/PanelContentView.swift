@@ -22,7 +22,7 @@ public struct PanelContentView: View {
         } else {
             Text("没有这块面板")
                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+                .foregroundStyle(FluidTheme.Ink.secondary)
         }
     }
 
@@ -127,14 +127,12 @@ private struct PanelItemList: View {
                     .lineLimit(1)
             }
             .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
-            .foregroundStyle(.white)
+            .foregroundStyle(FluidTheme.Ink.secondary)
             .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
             .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
-            .background(Color.white.opacity(FluidTheme.Panel.CARD_BACKGROUND_OPACITY))
-            .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle())
         .fixedSize(horizontal: true, vertical: false)
         .help(command.title)
     }
@@ -158,19 +156,15 @@ private struct PanelItemList: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(selected ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
                 .lineLimit(1)
                 .padding(.horizontal, FluidTheme.Chrome.WING_STATUS_HORIZONTAL_PADDING)
                 .padding(.vertical, FluidTheme.Chrome.WING_STATUS_VERTICAL_PADDING)
-                .background(Color.white.opacity(
-                    selected
-                        ? FluidTheme.Chrome.SWITCH_ICON_BACKGROUND_OPACITY
-                        : FluidTheme.Chrome.WING_STATUS_BACKGROUND_OPACITY
-                ))
+                .background(selected ? FluidTheme.Surface.selected : Color.clear)
                 .clipShape(Capsule())
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle())
     }
 
     private func itemRow(_ item: ResultItem) -> some View {
@@ -183,7 +177,7 @@ private struct PanelItemList: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressButtonStyle())
                 .help(commandTitle(panel.itemCommandID) ?? "使用这条")
             } else {
                 ResultItemRow(item: item)
@@ -232,19 +226,19 @@ private struct PanelItemList: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
-                .foregroundStyle(accent ? FluidTheme.Panel.ACCENT_COLOR : .white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+                .foregroundStyle(accent ? FluidTheme.Panel.ACCENT_COLOR : FluidTheme.Ink.secondary)
                 .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
                 .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle())
         .help(help)
     }
 
     private func hint(_ text: String) -> some View {
         Text(text)
             .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-            .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+            .foregroundStyle(FluidTheme.Ink.secondary)
     }
 
     private func filtered(_ items: [ResultItem]) -> [ResultItem] {
@@ -302,7 +296,7 @@ public struct ResultItemRow: View {
                     .lineLimit(1)
                 if !item.subtitle.isEmpty, item.subtitle != item.title {
                     Text(item.subtitle)
-                        .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+                        .foregroundStyle(FluidTheme.Ink.secondary)
                         .lineLimit(2)
                 }
             }

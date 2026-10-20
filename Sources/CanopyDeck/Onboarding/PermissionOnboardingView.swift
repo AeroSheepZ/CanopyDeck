@@ -6,6 +6,30 @@ private enum PermissionOnboardingTiming {
     static let GRANT_POLL_INTERVAL: TimeInterval = 0.5
 }
 
+/// 引导占满设置窗口。字号和按钮按这扇窗来，不借用设置行里的小按钮。
+private enum PermissionOnboardingMetrics {
+    static let STEP_COUNT = 3
+    /// 默认窗宽下左右仍留得住黑边。再窄，说明在最小窗宽里会贴边。
+    static let COLUMN_MAX_WIDTH: CGFloat = 560
+    static let BLOCK_GAP: CGFloat = 28
+    static let TITLE_BODY_GAP: CGFloat = 12
+    static let BUTTON_GAP: CGFloat = 16
+    static let ROW_GAP: CGFloat = 8
+    static let TITLE_FONT_SIZE: CGFloat = 28
+    static let BODY_FONT_SIZE: CGFloat = 17
+    static let RAIL_FONT_SIZE: CGFloat = 13
+    static let ROW_HINT_FONT_SIZE: CGFloat = 14
+    static let BUTTON_FONT_SIZE: CGFloat = 16
+    static let BUTTON_HORIZONTAL_PADDING: CGFloat = 22
+    /// 加上字高后，按钮高度够得着指针，不再是设置行里的小胶囊。
+    static let BUTTON_VERTICAL_PADDING: CGFloat = 12
+    static let RAIL_MARK_HEIGHT: CGFloat = 2
+    static let SWITCH_WIDTH: CGFloat = 52
+    static let SWITCH_HEIGHT: CGFloat = 32
+    /// 示意图旋钮离槽边的空隙。再小会贴边，再大槽就不成胶囊。
+    static let SWITCH_KNOB_INSET: CGFloat = 3
+}
+
 /// 首次打开和系统页「重新查看」共用这一份。走完或跳过之后不再自动出现。
 @MainActor
 @Observable
@@ -27,28 +51,41 @@ struct PermissionOnboardingView: View {
     @State private var finderDenied = false
 
     var body: some View {
-        SettingsPage {
-            SettingsCard(step.title) {
+        VStack(alignment: .leading, spacing: PermissionOnboardingMetrics.BLOCK_GAP) {
+            stepRail
+            VStack(alignment: .leading, spacing: PermissionOnboardingMetrics.TITLE_BODY_GAP) {
+                Text(step.title)
+                    .font(.system(size: PermissionOnboardingMetrics.TITLE_FONT_SIZE, weight: .semibold))
+                    .foregroundStyle(FluidTheme.Ink.primary)
                 Text(step.explanation)
-                    .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
-                    .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
-                if step == .accessibility {
-                    permissionMock
-                }
-                HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
-                    if let action = step.primaryTitle(finderDenied: finderDenied) {
-                        SettingsActionButton(action, isProminent: true) {
-                            performPrimary()
-                        }
+                    .font(.system(size: PermissionOnboardingMetrics.BODY_FONT_SIZE))
+                    .foregroundStyle(FluidTheme.Ink.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if step == .accessibility {
+                accessibilityRow
+            }
+            if step == .finder {
+                finderRow
+            }
+            HStack(spacing: PermissionOnboardingMetrics.BUTTON_GAP) {
+                Spacer(minLength: 0)
+                if step != .done {
+                    OnboardingActionButton("稍后") {
+                        advance()
                     }
-                    if step != .done {
-                        SettingsActionButton("稍后") {
-                            advance()
-                        }
+                }
+                if let action = step.primaryTitle(finderDenied: finderDenied) {
+                    OnboardingActionButton(action, isProminent: true) {
+                        performPrimary()
                     }
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: PermissionOnboardingMetrics.COLUMN_MAX_WIDTH)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .background(FluidTheme.ColorPalette.BACKGROUND)
         .task(id: step) {
             while !Task.isCancelled {
                 permissionManager.refreshStatus()
@@ -61,25 +98,50 @@ struct PermissionOnboardingView: View {
         }
     }
 
-    private var permissionMock: some View {
-        HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
-            Text("CanopyDeck")
-                .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
-                .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
-            Spacer(minLength: 0)
+    private var stepRail: some View {
+        HStack(alignment: .top, spacing: PermissionOnboardingMetrics.BUTTON_GAP) {
+            ForEach(Step.allCases, id: \.self) { item in
+                VStack(alignment: .leading, spacing: PermissionOnboardingMetrics.ROW_GAP) {
+                    Text(item.railTitle)
+                        .font(.system(size: PermissionOnboardingMetrics.RAIL_FONT_SIZE, weight: item == step ? .semibold : .medium))
+                        .foregroundStyle(item.railInk(current: step))
+                        .lineLimit(1)
+                    Rectangle()
+                        .fill(item.railMark(current: step))
+                        .frame(height: PermissionOnboardingMetrics.RAIL_MARK_HEIGHT)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private var accessibilityRow: some View {
+        OnboardingExampleRow(hint: "在系统设置的列表里打开这一项。") {
             Capsule()
-                .fill(Color.white.opacity(FluidTheme.Panel.ACTION_PROMINENT_BACKGROUND_OPACITY))
-                .frame(width: 36, height: 20)
+                .fill(FluidTheme.Surface.selected)
+                .frame(
+                    width: PermissionOnboardingMetrics.SWITCH_WIDTH,
+                    height: PermissionOnboardingMetrics.SWITCH_HEIGHT
+                )
                 .overlay(alignment: .trailing) {
                     Circle()
-                        .fill(Color.white)
-                        .padding(2)
-                        .frame(width: 20, height: 20)
+                        .fill(FluidTheme.Ink.primary)
+                        .padding(PermissionOnboardingMetrics.SWITCH_KNOB_INSET)
+                        .frame(
+                            width: PermissionOnboardingMetrics.SWITCH_HEIGHT,
+                            height: PermissionOnboardingMetrics.SWITCH_HEIGHT
+                        )
                 }
+                .accessibilityHidden(true)
         }
-        .padding(FluidTheme.Panel.CARD_PADDING)
-        .background(Color.white.opacity(FluidTheme.Panel.CARD_BACKGROUND_OPACITY))
-        .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CARD_CORNER_RADIUS, style: .continuous))
+    }
+
+    private var finderRow: some View {
+        OnboardingExampleRow(hint: finderDenied ? "已经拒绝过，系统不会再问第二次。" : "点下面的按钮，系统会询问是否允许控制访达。") {
+            Text(finderDenied ? "已拒绝" : "未允许")
+                .font(.system(size: PermissionOnboardingMetrics.BODY_FONT_SIZE, weight: .medium))
+                .foregroundStyle(finderDenied ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.caption)
+        }
     }
 
     private func performPrimary() {
@@ -129,17 +191,39 @@ struct PermissionOnboardingView: View {
         }
     }
 
-    private enum Step: Equatable {
+    private enum Step: Equatable, CaseIterable {
         case accessibility
         case finder
         case done
 
-        var title: String {
+        var index: Int {
+            switch self {
+            case .accessibility:
+                return 1
+            case .finder:
+                return 2
+            case .done:
+                return PermissionOnboardingMetrics.STEP_COUNT
+            }
+        }
+
+        var railTitle: String {
             switch self {
             case .accessibility:
                 return "辅助功能"
             case .finder:
-                return "访达自动化"
+                return "访达"
+            case .done:
+                return "完成"
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .accessibility:
+                return PermissionType.accessibility.displayName
+            case .finder:
+                return PermissionType.finderAutomation.displayName
             case .done:
                 return "可以开始使用"
             }
@@ -148,12 +232,32 @@ struct PermissionOnboardingView: View {
         var explanation: String {
             switch self {
             case .accessibility:
-                return "碰顶展开需要辅助功能。打开系统设置后，在列表里打开 CanopyDeck。"
+                return PermissionType.accessibility.explanation
             case .finder:
-                return "在终端打开当前访达目标需要允许控制访达。已经拒绝过的话，系统不会再问第二次。"
+                return PermissionType.finderAutomation.explanation
             case .done:
                 return "未授权的项目可以稍后在系统页打开。"
             }
+        }
+
+        func railInk(current: Step) -> Color {
+            if self == current {
+                return FluidTheme.Ink.primary
+            }
+            if index < current.index {
+                return FluidTheme.Ink.secondary
+            }
+            return FluidTheme.Ink.caption
+        }
+
+        func railMark(current: Step) -> Color {
+            if self == current {
+                return FluidTheme.Ink.primary
+            }
+            if index < current.index {
+                return FluidTheme.Ink.secondary
+            }
+            return FluidTheme.Surface.hairline
         }
 
         func primaryTitle(finderDenied: Bool) -> String? {
@@ -165,6 +269,65 @@ struct PermissionOnboardingView: View {
             case .done:
                 return "进入设置"
             }
+        }
+    }
+}
+
+/// 引导页的按钮。设置行的按钮是小胶囊，放进整扇窗口里点不中。
+private struct OnboardingActionButton: View {
+    let title: String
+    let isProminent: Bool
+    let action: () -> Void
+
+    init(_ title: String, isProminent: Bool = false, action: @escaping () -> Void) {
+        self.title = title
+        self.isProminent = isProminent
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: PermissionOnboardingMetrics.BUTTON_FONT_SIZE, weight: .medium))
+                .foregroundStyle(isProminent ? FluidTheme.ColorPalette.BACKGROUND : FluidTheme.Ink.primary)
+                .padding(.horizontal, PermissionOnboardingMetrics.BUTTON_HORIZONTAL_PADDING)
+                .padding(.vertical, PermissionOnboardingMetrics.BUTTON_VERTICAL_PADDING)
+                .background(isProminent ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Surface.selected)
+                .clipShape(Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressButtonStyle())
+    }
+}
+
+/// 引导页里的示例行。字号跟这一页的正文走，不跟设置行走。
+private struct OnboardingExampleRow<Control: View>: View {
+    let hint: String
+    let control: Control
+
+    init(hint: String, @ViewBuilder control: () -> Control) {
+        self.hint = hint
+        self.control = control()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PermissionOnboardingMetrics.ROW_GAP) {
+            HStack(alignment: .center, spacing: PermissionOnboardingMetrics.BUTTON_GAP) {
+                VStack(alignment: .leading, spacing: PermissionOnboardingMetrics.ROW_GAP) {
+                    Text("CanopyDeck")
+                        .font(.system(size: PermissionOnboardingMetrics.BODY_FONT_SIZE, weight: .medium))
+                        .foregroundStyle(FluidTheme.Ink.primary)
+                    Text(hint)
+                        .font(.system(size: PermissionOnboardingMetrics.ROW_HINT_FONT_SIZE))
+                        .foregroundStyle(FluidTheme.Ink.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: PermissionOnboardingMetrics.BUTTON_GAP)
+                control
+            }
+            Rectangle()
+                .fill(FluidTheme.Surface.hairline)
+                .frame(height: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
         }
     }
 }

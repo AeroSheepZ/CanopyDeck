@@ -19,20 +19,20 @@ struct ShortcutCaptureControl: View {
             if recording {
                 Text("请按快捷键")
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
-                    .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+                    .foregroundStyle(FluidTheme.Ink.primary)
                     .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
                     .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
-                    .background(Color.white.opacity(FluidTheme.Panel.ACTION_PROMINENT_BACKGROUND_OPACITY))
+                    .background(FluidTheme.Surface.selected)
                     .clipShape(Capsule())
             } else if symbols.isEmpty {
                 Text(placeholder)
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                    .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+                    .foregroundStyle(FluidTheme.Ink.caption)
             } else {
                 SettingsKeycaps(symbols: symbols)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle())
         .onDisappear { end() }
     }
 

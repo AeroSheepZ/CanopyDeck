@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import CanopyDeckKit
 
@@ -7,9 +8,7 @@ enum SettingsWindowMetrics {
     static let HEIGHT: CGFloat = 520
     static let MIN_WIDTH: CGFloat = 640
     static let MIN_HEIGHT: CGFloat = 420
-    static let SIDEBAR_MIN: CGFloat = 148
     static let SIDEBAR_IDEAL: CGFloat = 180
-    static let SIDEBAR_MAX: CGFloat = 220
 }
 
 /// 设置窗口自己的侧栏项。插件的字段和快捷键不另开页，画在插件页里该插件下面。
@@ -30,78 +29,84 @@ struct SettingsWindowView: View {
     var updateCenter = ShellUpdateCenter.shared
     var onboarding = PermissionOnboardingSession.shared
     @State private var selection: SettingsWindowPane = .preferences
+    @State private var titlebarInset: CGFloat = 0
 
     var body: some View {
-        if onboarding.shows {
-            PermissionOnboardingView()
-                .frame(
-                    minWidth: SettingsWindowMetrics.MIN_WIDTH,
-                    minHeight: SettingsWindowMetrics.MIN_HEIGHT
-                )
-        } else {
-            settingsSplit
-        }
-    }
-
-    private var settingsSplit: some View {
-        NavigationSplitView {
-            List(selection: $selection) {
-                Label("偏好", systemImage: "slider.horizontal.3")
-                    .tag(SettingsWindowPane.preferences)
-                Label("视图", systemImage: "macwindow")
-                    .tag(SettingsWindowPane.views)
-                Label("插件", systemImage: "puzzlepiece.extension")
-                    .tag(SettingsWindowPane.plugins)
-                Label("助手", systemImage: "bubble.left.and.bubble.right")
-                    .tag(SettingsWindowPane.assistant)
-                Label("系统", systemImage: "gearshape")
-                    .tag(SettingsWindowPane.system)
-            }
-            .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(
-                min: SettingsWindowMetrics.SIDEBAR_MIN,
-                ideal: SettingsWindowMetrics.SIDEBAR_IDEAL,
-                max: SettingsWindowMetrics.SIDEBAR_MAX
-            )
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if updateCenter.showsButton {
-                    Button(updateCenter.buttonTitle) {
-                        updateCenter.start()
-                    }
-                    .buttonStyle(.plain)
-                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .padding(FluidTheme.Panel.CARD_PADDING)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(spacing: 0) {
+            Color.clear
+                .frame(height: titlebarInset)
+                .frame(maxWidth: .infinity)
+            Group {
+                if onboarding.shows {
+                    PermissionOnboardingView()
+                } else {
+                    settingsSplit
                 }
             }
-        } detail: {
-            detail
-                .navigationTitle(navigationTitle)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(FluidTheme.ColorPalette.BACKGROUND)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .navigationSplitViewStyle(.balanced)
+        .background(FluidTheme.ColorPalette.BACKGROUND)
+        .background(WindowTitlebarProbe(inset: $titlebarInset))
         .frame(
             minWidth: SettingsWindowMetrics.MIN_WIDTH,
             minHeight: SettingsWindowMetrics.MIN_HEIGHT
         )
     }
 
-    private var navigationTitle: String {
-        switch selection {
-        case .preferences:
-            return "偏好"
-        case .views:
-            return "视图"
-        case .plugins:
-            return "插件"
-        case .assistant:
-            return "助手"
-        case .system:
-            return "系统"
+    private var settingsSplit: some View {
+        HStack(spacing: 0) {
+            sidebar
+            Rectangle()
+                .fill(FluidTheme.Surface.hairline)
+                .frame(width: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
+                .frame(maxHeight: .infinity)
+            detail
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+        .background(FluidTheme.ColorPalette.BACKGROUND)
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
+            sidebarButton(.preferences, title: "偏好", systemImage: "slider.horizontal.3")
+            sidebarButton(.views, title: "视图", systemImage: "macwindow")
+            sidebarButton(.plugins, title: "插件", systemImage: "puzzlepiece.extension")
+            sidebarButton(.assistant, title: "助手", systemImage: "bubble.left.and.bubble.right")
+            sidebarButton(.system, title: "系统", systemImage: "gearshape")
+            Spacer(minLength: 0)
+            if updateCenter.showsButton {
+                Button(updateCenter.buttonTitle) {
+                    updateCenter.start()
+                }
+                .buttonStyle(PressButtonStyle())
+                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
+                .foregroundStyle(FluidTheme.Ink.caption)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(FluidTheme.Panel.CARD_PADDING)
+        .frame(width: SettingsWindowMetrics.SIDEBAR_IDEAL)
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private func sidebarButton(_ pane: SettingsWindowPane, title: String, systemImage: String) -> some View {
+        let selected = selection == pane
+        return Button {
+            selection = pane
+        } label: {
+            Label(title, systemImage: systemImage)
+                .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
+                .padding(.vertical, FluidTheme.Panel.CARD_ROW_SPACING)
+                .background(selected ? FluidTheme.Surface.selected : Color.clear)
+                .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+        }
+        .buttonStyle(PressButtonStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     @ViewBuilder
@@ -308,7 +313,7 @@ private struct SettingsViewsForm: View {
                 Stepper(value: settingsStore.binding(keyPath), in: range, step: step) {
                     Text("\(settingsStore.settings[keyPath: keyPath]) \(NotchPreferenceCatalog.MILLISECONDS_UNIT)")
                         .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, design: .monospaced))
-                        .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+                        .foregroundStyle(FluidTheme.Ink.caption)
                 }
             }
         case .toggle(let id, let title, let hint, let keyPath, let enablement):
@@ -398,7 +403,7 @@ private struct SettingsPluginsForm: View {
 private struct SettingsDivider: View {
     var body: some View {
         Rectangle()
-            .fill(Color.white.opacity(FluidTheme.Panel.DIVIDER_OPACITY))
+            .fill(FluidTheme.Surface.hairline)
             .frame(height: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
     }
 }
@@ -414,7 +419,7 @@ private struct SettingsInsetLabel: View {
     var body: some View {
         Text(title)
             .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
-            .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+            .foregroundStyle(FluidTheme.Ink.secondary)
     }
 }
 
@@ -491,7 +496,7 @@ private struct SettingsSystemForm: View {
                         HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                             Text(permissionManager.isGranted(type) ? "已授权" : "未授权")
                                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                                .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+                                .foregroundStyle(FluidTheme.Ink.caption)
                             if !permissionManager.isGranted(type) {
                                 SettingsActionButton("申请授权") {
                                     permissionManager.request(type)
@@ -520,7 +525,7 @@ private struct SettingsSystemForm: View {
                 SettingsRow("版本") {
                     Text(AppVersion.fullDescription)
                         .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, design: .monospaced))
-                        .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+                        .foregroundStyle(FluidTheme.Ink.caption)
                 }
                 if AppVersion.isRelease {
                     SettingsActionButton("检查更新") {
@@ -637,7 +642,7 @@ private struct PluginSettingsCard: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressButtonStyle())
             } else {
                 headerLabel
                 Spacer(minLength: FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
@@ -669,14 +674,12 @@ private struct PluginSettingsCard: View {
         } label: {
             Image(systemName: systemName)
                 .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
-                .foregroundStyle(.white.opacity(
-                    enabled ? FluidTheme.Panel.TEXT_PRIMARY_OPACITY : FluidTheme.Panel.TEXT_DISABLED_OPACITY
-                ))
+                .foregroundStyle(enabled ? FluidTheme.Ink.secondary : FluidTheme.Ink.disabled)
                 .frame(width: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE + FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
                 .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle())
         .disabled(!enabled)
         .accessibilityLabel(label)
     }
@@ -686,14 +689,14 @@ private struct PluginSettingsCard: View {
             if hasDetails {
                 Image(systemName: "chevron.right")
                     .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
-                    .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+                    .foregroundStyle(FluidTheme.Ink.caption)
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
                     .frame(width: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE)
             }
             VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
                 Text(plugin.displayName)
                     .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
-                    .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+                    .foregroundStyle(FluidTheme.Ink.primary)
             }
         }
     }
@@ -829,7 +832,7 @@ private struct PluginSettingsCard: View {
                 Stepper(value: binding, in: min...max, step: step) {
                     Text(numberText(binding.wrappedValue))
                         .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, design: .monospaced))
-                        .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_TERTIARY_OPACITY))
+                        .foregroundStyle(FluidTheme.Ink.caption)
                 }
                 .disabled(!isPluginEnabled)
             }
@@ -838,7 +841,7 @@ private struct PluginSettingsCard: View {
                 TextField("", text: textBinding(fieldID: id, defaultValue: defaultValue), prompt: Text(placeholder))
                     .textFieldStyle(.plain)
                     .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(FluidTheme.Ink.primary)
                     .frame(width: FluidTheme.Panel.INPUT_FIELD_WIDTH)
                     .disabled(!isPluginEnabled)
             }
@@ -847,7 +850,7 @@ private struct PluginSettingsCard: View {
                 SecureField("", text: secureBinding(fieldID: id), prompt: Text(placeholder))
                     .textFieldStyle(.plain)
                     .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(FluidTheme.Ink.primary)
                     .frame(width: FluidTheme.Panel.INPUT_FIELD_WIDTH)
                     .disabled(!isPluginEnabled)
             }
@@ -930,5 +933,52 @@ private struct PluginSettingsCard: View {
             return String(Int(value))
         }
         return String(value)
+    }
+}
+
+/// 标题藏起来之后，交通灯那一条仍占的高度。内容从它下面开始。
+private struct WindowTitlebarProbe: NSViewRepresentable {
+    @Binding var inset: CGFloat
+
+    func makeNSView(context: Context) -> Probe {
+        let view = Probe()
+        view.onInset = { value in
+            guard inset != value else { return }
+            inset = value
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: Probe, context: Context) {
+        nsView.onInset = { value in
+            guard inset != value else { return }
+            inset = value
+        }
+    }
+
+    final class Probe: NSView {
+        var onInset: ((CGFloat) -> Void)?
+        private var last: CGFloat?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            publish()
+        }
+
+        override func layout() {
+            super.layout()
+            publish()
+        }
+
+        private func publish() {
+            guard let window else { return }
+            let band = window.frame.height - window.contentLayoutRect.height
+            guard last != band else { return }
+            last = band
+            let report = onInset
+            DispatchQueue.main.async {
+                report?(band)
+            }
+        }
     }
 }
