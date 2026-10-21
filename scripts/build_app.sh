@@ -7,8 +7,8 @@ cd "${PROJECT_DIR}"
 
 APP_NAME="CanopyDeck"
 # 营销版本与构建号。何时修改见 AGENTS.md 4.3。
-APP_VERSION="0.14.4"
-APP_BUILD_VERSION="31"
+APP_VERSION="0.14.5"
+APP_BUILD_VERSION="32"
 
 # 版本一致性闸门
 # 若当前 HEAD 恰好打有标签，其版本号必须与 APP_VERSION 一致，杜绝「git 标签版本 != .app
