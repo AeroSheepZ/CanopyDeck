@@ -280,7 +280,8 @@ enum AppCommand {
     }
 
     static func signer(of app: URL) throws -> Signer {
-        let result = try run("/usr/bin/codesign", ["-dv", app.path])
+        // 单层 -dv 不打印 Authority。本地开发证书的 TeamIdentifier 又是 not set，会被当成没有身份。
+        let result = try run("/usr/bin/codesign", ["-dvvv", app.path])
         let text = result.error.isEmpty ? result.output : result.error
         var team = ""
         var authority = ""
