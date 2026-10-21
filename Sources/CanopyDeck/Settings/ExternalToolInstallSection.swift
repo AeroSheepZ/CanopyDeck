@@ -6,8 +6,10 @@ import SwiftUI
 @Observable
 final class ExternalToolActivity {
     var installing = false
+    /// 这次安装提交的地址，用来标出正在安装的那一行。
+    var installingRepository: String?
     var updatingID: String?
-    /// 顶部卡片上的安装结果，以及从地址框发起的更新结果。
+    /// 发现页上的安装结果，以及从地址框发起的更新结果。
     var notice: String?
     /// 工具行上最近一次更新的结果。
     var rowNoteID: String?
@@ -19,18 +21,25 @@ final class ExternalToolActivity {
         let trimmed = repository.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !busy else { return }
         installing = true
+        installingRepository = trimmed
         notice = "正在安装…"
         rowNoteID = nil
         rowNote = nil
         Task {
             do {
                 let tool = try await RemoteToolInstaller.shared.install(repository: trimmed)
-                notice = "已安装 \(tool.name)。外部插件。"
+                notice = "\(tool.name) 已安装，已出现在「已安装」里。"
             } catch {
                 notice = error.localizedDescription
             }
             installing = false
+            installingRepository = nil
         }
+    }
+
+    func installs(_ repository: String) -> Bool {
+        guard installing, let installingRepository else { return false }
+        return installingRepository.compare(repository, options: .caseInsensitive) == .orderedSame
     }
 
     func update(_ tool: InstalledExternalTool, noteOnCard: Bool) {
@@ -46,15 +55,16 @@ final class ExternalToolActivity {
         }
         let repository = tool.repository
         let previousID = tool.id
+        let previousName = tool.name
         Task {
             let text: String
             var notedID = previousID
             do {
                 if let updated = try await RemoteToolInstaller.shared.update(repository: repository) {
-                    text = "已更新 \(updated.name)。外部插件。"
+                    text = "\(updated.name) 已更新"
                     notedID = updated.id
                 } else {
-                    text = "已是最新。"
+                    text = "\(previousName) 已是最新"
                 }
             } catch {
                 text = error.localizedDescription
@@ -70,89 +80,202 @@ final class ExternalToolActivity {
     }
 }
 
-/// 插件页顶部。只发现并安装还没装上的外部工具。更新和卸载在工具行上。
-/// 安装记录还在、但没有对应的外部工具行时，这里留卸载。
+/// 插件页的「发现」。公开仓库按行安装，按地址安装在这一段最后。
+/// 切到发现才创建，因此只在这时获取列表。
 @MainActor
 struct ExternalToolInstallSection: View {
     var activity: ExternalToolActivity
-    var kernel = Kernel.shared
     var settingsStore = SettingsStore.shared
     @State private var repositoryText = ""
+    @State private var query = ""
     @State private var listings: [RemoteToolListing] = []
     @State private var listError: String?
-    @State private var loadingList = false
+    @State private var loadingList = true
     @State private var didLoadList = false
 
     private static let SUMMARY_LIMIT = 80
 
     var body: some View {
-        SettingsCard("添加外部工具") {
-            VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-                Text("仓库")
-                    .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
-                    .foregroundStyle(FluidTheme.Ink.primary)
-                Text("写成 owner/repo，或贴 GitHub 仓库链接。点安装才会下载。")
-                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                    .foregroundStyle(FluidTheme.Ink.caption)
-                TextField("owner/repo", text: $repositoryText)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
-                    .foregroundStyle(FluidTheme.Ink.primary)
-                    .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
-                    .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
-                    .background(Color.white.opacity(FluidTheme.Panel.CARD_BACKGROUND_OPACITY))
-                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
-                    .disabled(activity.busy)
+        VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
+            SettingsFootnote(text: "作者自己打了 \(RemoteToolInstaller.TOPIC) 标签的仓库，未经审阅。只安装你信任的。")
+            filterRow
+            if listError != nil, !listings.isEmpty, !loadingList {
+                SettingsFootnote(text: "无法连接 GitHub，下面是之前获取的列表。")
             }
-            HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
-                if let tool = addressedTool {
-                    SettingsActionButton(activity.updatingID == tool.id ? "正在更新" : "更新", isProminent: true) {
-                        activity.update(tool, noteOnCard: true)
-                    }
-                    .disabled(activity.busy)
-                } else {
-                    SettingsActionButton("安装", isProminent: true) {
-                        activity.install(repositoryText)
-                    }
-                    .disabled(activity.busy || trimmedRepository.isEmpty)
-                }
-                SettingsActionButton(loadingList ? "正在刷新" : "刷新") {
-                    Task { await reload(force: true) }
-                }
-                .disabled(loadingList)
-                Spacer(minLength: 0)
-            }
+            listBody
             if let notice = activity.notice {
                 SettingsFootnote(text: notice)
             }
-            if visibleListings.isEmpty {
-                SettingsFootnote(text: emptyListText)
-            } else {
-                ForEach(visibleListings) { listing in
-                    listingRow(listing)
-                }
-                if let listError {
-                    SettingsFootnote(text: listError)
-                }
-            }
-            if !stranded.isEmpty {
-                SettingsInsetLabel("未能装上")
-                ForEach(stranded) { tool in
-                    strandedRow(tool)
-                }
-            }
+            SettingsInsetLabel("已有想装的？")
+            addressRow
         }
         .task {
             await reload(force: false)
         }
     }
 
-    private func listingRow(_ listing: RemoteToolListing) -> some View {
-        SettingsRow(listing.repository, hint: rowHint(listing)) {
-            SettingsActionButton("安装") {
-                activity.install(listing.repository)
+    private var filterRow: some View {
+        HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+            SettingsPlainField(placeholder: "按名称、作者或简介筛选", text: $query)
+            Button {
+                Task { await reload(force: true) }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
+                    .foregroundStyle(loadingList ? FluidTheme.Ink.disabled : FluidTheme.Ink.secondary)
+                    .frame(
+                        minWidth: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE + FluidTheme.Panel.ACTION_HORIZONTAL_PADDING * 2,
+                        minHeight: FluidTheme.Panel.ROW_LABEL_FONT_SIZE + FluidTheme.Panel.INPUT_VERTICAL_PADDING * 2
+                    )
+                    .contentShape(Rectangle())
             }
-            .disabled(activity.busy)
+            .buttonStyle(PressButtonStyle())
+            .disabled(loadingList)
+            .accessibilityLabel("重新获取")
+        }
+    }
+
+    @ViewBuilder
+    private var listBody: some View {
+        if listings.isEmpty, loadingList {
+            SettingsFootnote(text: "正在向 GitHub 获取插件列表。")
+        } else if listings.isEmpty, let listError {
+            HStack(alignment: .center, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                SettingsFootnote(text: failureLine(listError))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                SettingsActionButton("重试") {
+                    Task { await reload(force: true) }
+                }
+                .disabled(loadingList)
+            }
+        } else if listings.isEmpty, didLoadList {
+            SettingsFootnote(text: "没有找到打了这个标签的仓库。下面仍可以按地址安装。")
+        } else if filteredListings.isEmpty {
+            SettingsFootnote(text: "没有符合的插件")
+        } else {
+            ForEach(filteredListings) { listing in
+                listingRow(listing)
+            }
+        }
+    }
+
+    private var addressRow: some View {
+        HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+            SettingsPlainField(
+                placeholder: "owner/repo，或 GitHub 仓库链接",
+                text: $repositoryText,
+                isEnabled: !activity.busy
+            )
+            SettingsActionButton(addressTitle, isProminent: addressIsProminent) {
+                if let tool = addressedTool {
+                    activity.update(tool, noteOnCard: true)
+                } else {
+                    activity.install(repositoryText)
+                }
+            }
+            .disabled(addressDisabled)
+        }
+    }
+
+    private func listingRow(_ listing: RemoteToolListing) -> some View {
+        SettingsRow(listing.name, hint: rowHint(listing)) {
+            if isInstalled(listing.repository) {
+                Text("已安装")
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                    .foregroundStyle(FluidTheme.Ink.caption)
+            } else {
+                SettingsActionButton(activity.installs(listing.repository) ? "正在安装" : "安装") {
+                    activity.install(listing.repository)
+                }
+                .disabled(activity.busy)
+            }
+        }
+    }
+
+    private var trimmedRepository: String {
+        repositoryText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var addressedTool: InstalledExternalTool? {
+        RemoteToolInstaller.shared.installedTool(matching: repositoryText)
+    }
+
+    private var addressTitle: String {
+        if let tool = addressedTool {
+            return activity.updatingID == tool.id ? "正在更新" : "更新"
+        }
+        if activity.installs(trimmedRepository) { return "正在安装" }
+        return "安装"
+    }
+
+    private var addressIsProminent: Bool {
+        addressedTool != nil || !trimmedRepository.isEmpty
+    }
+
+    private var addressDisabled: Bool {
+        activity.busy || (addressedTool == nil && trimmedRepository.isEmpty)
+    }
+
+    private var filteredListings: [RemoteToolListing] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return listings }
+        return listings.filter { listing in
+            [listing.name, listing.owner, listing.repository, listing.summary]
+                .joined(separator: " ")
+                .localizedStandardContains(needle)
+        }
+    }
+
+    private func rowHint(_ listing: RemoteToolListing) -> String {
+        let flat = listing.summary
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let clipped = flat.count > Self.SUMMARY_LIMIT ? String(flat.prefix(Self.SUMMARY_LIMIT)) : flat
+        if clipped.isEmpty { return listing.owner }
+        return "\(listing.owner) · \(clipped)"
+    }
+
+    private func isInstalled(_ repository: String) -> Bool {
+        settingsStore.settings.installedExternalTools.contains {
+            $0.repository.compare(repository, options: .caseInsensitive) == .orderedSame
+        }
+    }
+
+    /// 错误本身已经说明是 GitHub 时不再套一层「无法连接」。
+    private func failureLine(_ error: String) -> String {
+        if error.contains("GitHub") { return error }
+        return "无法连接 GitHub：\(error)"
+    }
+
+    private func reload(force: Bool) async {
+        loadingList = true
+        do {
+            listings = try await RemoteToolInstaller.shared.listings(force: force)
+            listError = nil
+        } catch {
+            listError = error.localizedDescription
+        }
+        loadingList = false
+        didLoadList = true
+    }
+}
+
+/// 有安装记录，但已安装列表里没有对应的外部工具行。
+@MainActor
+struct StrandedExternalTools: View {
+    var activity: ExternalToolActivity
+    var kernel = Kernel.shared
+    var settingsStore = SettingsStore.shared
+
+    var body: some View {
+        if !stranded.isEmpty {
+            VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
+                SettingsInsetLabel("没出现在列表里")
+                SettingsFootnote(text: "安装记录还在，可以卸载。")
+                ForEach(stranded) { tool in
+                    strandedRow(tool)
+                }
+            }
         }
     }
 
@@ -166,19 +289,6 @@ struct ExternalToolInstallSection: View {
         }
     }
 
-    private var trimmedRepository: String {
-        repositoryText.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var addressedTool: InstalledExternalTool? {
-        RemoteToolInstaller.shared.installedTool(matching: repositoryText)
-    }
-
-    private var visibleListings: [RemoteToolListing] {
-        listings.filter { !isInstalled($0.repository) }
-    }
-
-    /// 有安装记录，但工具列表里没有对应的外部工具行。
     private var stranded: [InstalledExternalTool] {
         settingsStore.settings.installedExternalTools.filter { tool in
             guard let plugin = kernel.plugins.first(where: { $0.id == tool.id }) as? ExternalToolPlugin else {
@@ -187,38 +297,25 @@ struct ExternalToolInstallSection: View {
             return !plugin.isRepositoryInstall
         }
     }
+}
 
-    private var emptyListText: String {
-        if let listError { return listError }
-        if didLoadList {
-            if listings.isEmpty { return "没有找到带这个标签的公开仓库。填写地址仍可安装。" }
-            return "这些公开仓库已经在下面的工具列表里。"
-        }
-        return "正在查找公开仓库。"
-    }
+/// 发现页里的纯文本输入。筛选和地址共用这一套。
+private struct SettingsPlainField: View {
+    let placeholder: String
+    @Binding var text: String
+    var isEnabled = true
 
-    private func rowHint(_ listing: RemoteToolListing) -> String {
-        let flat = listing.summary.replacingOccurrences(of: "\n", with: " ")
-        let clipped = flat.count > Self.SUMMARY_LIMIT ? String(flat.prefix(Self.SUMMARY_LIMIT)) : flat
-        if clipped.isEmpty { return "外部插件" }
-        return "\(clipped) 外部插件"
-    }
-
-    private func isInstalled(_ repository: String) -> Bool {
-        settingsStore.settings.installedExternalTools.contains {
-            $0.repository.compare(repository, options: .caseInsensitive) == .orderedSame
-        }
-    }
-
-    private func reload(force: Bool) async {
-        loadingList = true
-        do {
-            listings = try await RemoteToolInstaller.shared.listings(force: force)
-            listError = nil
-        } catch {
-            listError = error.localizedDescription
-        }
-        loadingList = false
-        didLoadList = true
+    var body: some View {
+        TextField(placeholder, text: $text)
+            .textFieldStyle(.plain)
+            .autocorrectionDisabled(true)
+            .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
+            .foregroundStyle(FluidTheme.Ink.primary)
+            .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
+            .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
+            .background(Color.white.opacity(FluidTheme.Panel.CARD_BACKGROUND_OPACITY))
+            .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .disabled(!isEnabled)
     }
 }

@@ -368,11 +368,17 @@ private struct SettingsViewsForm: View {
     }
 }
 
-/// 插件页。只放工具。外部工具的安装在这一页顶部，更新和卸载在该工具自己的行上。
+/// 插件页。已安装是顺序、开关和快捷键。发现是公开仓库和按地址安装。
 @MainActor
 private struct SettingsPluginsForm: View {
+    private enum Segment: Hashable {
+        case installed
+        case discover
+    }
+
     var kernel = Kernel.shared
     var settingsStore = SettingsStore.shared
+    @State private var segment = Segment.installed
     @State private var expandedPluginID: String?
     @State private var toolActivity = ExternalToolActivity()
 
@@ -382,16 +388,65 @@ private struct SettingsPluginsForm: View {
     }
 
     var body: some View {
-        SettingsPage {
-            ExternalToolInstallSection(activity: toolActivity)
-            SettingsCard("工具") {
-                SettingsFootnote(text: "用上下箭头调整顺序。有页面的工具里，排在最前的那个是打开后的第一屏。菜单栏图标和左耳翼在视图页选。")
-                if tools.isEmpty {
-                    SettingsFootnote(text: "没有工具")
-                } else {
-                    pluginRows(tools)
+        VStack(alignment: .leading, spacing: 0) {
+            pluginsSegmentBar
+                .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
+                .padding(.top, FluidTheme.Panel.CARD_PADDING)
+                .padding(.bottom, FluidTheme.Panel.NAVIGATION_SPACING)
+            ScrollView {
+                VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_GAP) {
+                    switch segment {
+                    case .installed:
+                        installedPlugins
+                    case .discover:
+                        ExternalToolInstallSection(activity: toolActivity)
+                    }
                 }
+                .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
+                .padding(.bottom, FluidTheme.Panel.CARD_PADDING)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(FluidTheme.ColorPalette.BACKGROUND)
+    }
+
+    /// 分段留在滚动外面，列表很长时仍能切回已安装。
+    private var pluginsSegmentBar: some View {
+        HStack(spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+            pluginsSegmentButton(.installed, title: "已安装")
+            pluginsSegmentButton(.discover, title: "发现")
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func pluginsSegmentButton(_ segment: Segment, title: String) -> some View {
+        let selected = self.segment == segment
+        return Button {
+            self.segment = segment
+        } label: {
+            Text(title)
+                .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
+                .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
+                .padding(.vertical, FluidTheme.Panel.CARD_ROW_SPACING)
+                .background(selected ? FluidTheme.Surface.selected : Color.clear)
+                .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+        }
+        .buttonStyle(PressButtonStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var installedPlugins: some View {
+        VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
+            SettingsFootnote(text: "随应用带上的和从 GitHub 装上的都在这里。排在前面的，打开后先出现。菜单栏图标和左耳翼显示哪一条，在「视图」里选。")
+            if tools.isEmpty {
+                SettingsFootnote(text: "没有插件")
+            } else {
+                pluginRows(tools)
+            }
+            StrandedExternalTools(activity: toolActivity)
         }
     }
 
@@ -648,9 +703,10 @@ private struct PluginSettingsCard: View {
 
     private var permissionNote: String {
         guard let tool = installedExternalTool else { return "" }
-        let permissions = tool.permissions.isEmpty
-            ? "未声明权限"
-            : tool.permissions.map { PermissionType(rawValue: $0)?.displayName ?? $0 }.joined(separator: "、")
+        if tool.permissions.isEmpty { return "没有声明系统权限" }
+        let permissions = tool.permissions
+            .map { PermissionType(rawValue: $0)?.displayName ?? $0 }
+            .joined(separator: "、")
         return "权限：\(permissions)"
     }
 
@@ -718,7 +774,7 @@ private struct PluginSettingsCard: View {
                     .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
                     .foregroundStyle(FluidTheme.Ink.primary)
                 if installedExternalTool != nil {
-                    Text("外部")
+                    Text("GitHub")
                         .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
                         .foregroundStyle(FluidTheme.Ink.caption)
                 }
@@ -757,12 +813,12 @@ private struct PluginSettingsCard: View {
                     .disabled(!isPluginEnabled)
             }
             if !isPluginEnabled {
-                SettingsFootnote(text: "这个插件已停用。重新启用后，这里的设置会交给它。")
+                SettingsFootnote(text: "已停用。打开开关后，下面的设置才会生效。")
             }
         }
         if showsOpenShortcut {
             SettingsInsetLabel("快捷键")
-            SettingsFootnote(text: "打开和「打开页面」只展开这个插件。直接执行只跑指令。关闭表示不响应，默认回到插件自己的声明。")
+            SettingsFootnote(text: "「打开」和「打开页面」只把这个插件展开到刘海或甲板。「直接执行」只做那一件事。「关闭」是不用这个快捷键，「默认」改回插件原来的按键。")
             SettingsRow("打开", hint: "只展开这个插件的主页面") {
                 shortcutControls(
                     shortcut: openShortcut,
