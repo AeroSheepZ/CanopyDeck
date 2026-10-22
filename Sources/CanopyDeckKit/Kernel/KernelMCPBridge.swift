@@ -86,8 +86,8 @@ public enum KernelMCPBridge {
                 text = "这条命令没有对 MCP 开放"
                 break
             }
-            await kernel.performCommand(commandID, paths: request.paths)
-            text = kernel.lastResultMessage
+            let result = await kernel.performCommand(commandID, paths: request.paths)
+            text = result.message
         case "logs":
             text = kernel.logs.joined(separator: "\n")
         case "status":

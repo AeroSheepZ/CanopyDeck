@@ -135,6 +135,26 @@ for tool in CanopySysPulse CanopyOpenInTerminal CanopyClipboard CanopyAirDrop Ca
     cp "${BIN_DIR}/${tool}" "${MACOS_DIR}/${tool}"
 done
 
+# SwiftPM 把 sdk 字段写成部署目标。系统用这个字段决定窗口按钮走当前样式还是旧样式。
+# 最低系统保持二进制里的 minos，只把 sdk 改成这次编译实际用的 SDK。
+echo "==> 3.2 把主程序的链接 SDK 记成当前 SDK，窗口按钮才用系统当前样式。"
+LINKED_SDK="$(xcrun --show-sdk-version)"
+MAIN_BIN="${MACOS_DIR}/${APP_NAME}"
+MIN_OS="$(vtool -show-build "${MAIN_BIN}" | awk '/minos / { print $2; exit }')"
+LD_VERSION="$(vtool -show-build "${MAIN_BIN}" | awk '/^[[:space:]]*version / { print $2; exit }')"
+if [[ -z "${LINKED_SDK}" || -z "${MIN_OS}" ]]; then
+    echo "无法读取主程序的构建版本" >&2
+    exit 1
+fi
+STAMPED="$(mktemp)"
+if [[ -n "${LD_VERSION}" ]]; then
+    vtool -set-build-version macos "${MIN_OS}" "${LINKED_SDK}" -tool ld "${LD_VERSION}" -replace -output "${STAMPED}" "${MAIN_BIN}"
+else
+    vtool -set-build-version macos "${MIN_OS}" "${LINKED_SDK}" -replace -output "${STAMPED}" "${MAIN_BIN}"
+fi
+mv "${STAMPED}" "${MAIN_BIN}"
+echo "==> 链接 SDK ${LINKED_SDK}，最低系统 ${MIN_OS}"
+
 echo "==> 4. 检测并执行代码签名..."
 CERT_NAME="CanopyDeck Development"
 SIGN_IDENTITY="-"

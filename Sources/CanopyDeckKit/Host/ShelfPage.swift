@@ -32,7 +32,7 @@ struct ShelfPage: View {
             title: share.selectedTitle,
             symbol: "square.and.arrow.up",
             targeted: shareTargeted,
-            caption: "点按选择文件"
+            caption: "选中一项后从这里分享"
         )
         .frame(width: ShelfMetric.WELL_WIDTH, alignment: .center)
         .overlay {

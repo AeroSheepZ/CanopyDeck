@@ -9,14 +9,22 @@ public final class ShellUpdateCenter {
 
     public enum Phase: Equatable {
         case idle
+        /// 用户刚点了检查。后台定时检查不进入这里。
+        case checking
         case available(version: String)
         case downloading(fraction: Double)
         case failed(message: String)
     }
 
+    /// 手动检查落在同一行里的结果。后台检查不写。
+    public enum ManualCheck: Equatable {
+        case none
+        case current
+        case unavailable
+    }
+
     public private(set) var phase: Phase = .idle
-    /// 手动检查的结果。没有更新或暂时查不到时写在系统页，不占底栏。
-    public private(set) var checkNote: String?
+    public private(set) var manualCheck: ManualCheck = .none
 
     /// 应用进程负责下载和换包。
     public var onStart: (@MainActor () -> Void)?
@@ -27,7 +35,7 @@ public final class ShellUpdateCenter {
 
     public var showsButton: Bool {
         switch phase {
-        case .idle:
+        case .idle, .checking:
             return false
         case .available, .downloading, .failed:
             return true
@@ -36,7 +44,7 @@ public final class ShellUpdateCenter {
 
     public var buttonTitle: String {
         switch phase {
-        case .idle:
+        case .idle, .checking:
             return ""
         case .available(let version):
             return "更新到 \(version)"
@@ -48,8 +56,22 @@ public final class ShellUpdateCenter {
         }
     }
 
+    /// 手动检查开始。按钮立刻进入进行中，不等网络返回。
+    public func beginManualCheck() {
+        manualCheck = .none
+        setPhase(.checking)
+    }
+
+    /// 手动检查没有可安装的包。结果留在系统页那一行，不往底栏加按钮。
+    public func finishManualCheck(_ result: ManualCheck) {
+        manualCheck = result
+        if case .checking = phase {
+            setPhase(.idle)
+        }
+    }
+
     public func noteAvailable(_ version: String) {
-        checkNote = nil
+        manualCheck = .none
         setPhase(.available(version: version))
     }
 
@@ -59,16 +81,13 @@ public final class ShellUpdateCenter {
     }
 
     public func noteFailed(_ message: String) {
+        manualCheck = .none
         setPhase(.failed(message: message))
     }
 
     public func noteIdle() {
+        manualCheck = .none
         setPhase(.idle)
-    }
-
-    public func noteCheck(_ message: String?) {
-        checkNote = message
-        onChange?()
     }
 
     public func start() {

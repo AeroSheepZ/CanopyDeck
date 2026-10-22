@@ -69,15 +69,26 @@ final class AppUpdater {
         guard !checking, installTask == nil else { return }
         checking = true
         defer { checking = false }
+        if manual {
+            ShellUpdateCenter.shared.beginManualCheck()
+        }
         do {
             let cast = try await Appcast.load()
             guard let remote = AppVersionTriple.parse(cast.version),
                   let local = AppVersionTriple.parse(AppVersion.short),
                   remote.isNewer(than: local) else {
-                guard installTask == nil else { return }
+                guard installTask == nil else {
+                    if case .checking = ShellUpdateCenter.shared.phase {
+                        ShellUpdateCenter.shared.finishManualCheck(.none)
+                    }
+                    return
+                }
                 if case .downloading = ShellUpdateCenter.shared.phase { return }
-                ShellUpdateCenter.shared.noteIdle()
-                ShellUpdateCenter.shared.noteCheck(manual ? "已是最新" : nil)
+                if manual {
+                    ShellUpdateCenter.shared.finishManualCheck(.current)
+                } else {
+                    ShellUpdateCenter.shared.noteIdle()
+                }
                 pending = nil
                 return
             }
@@ -85,7 +96,7 @@ final class AppUpdater {
             ShellUpdateCenter.shared.noteAvailable(cast.version)
         } catch {
             if manual {
-                ShellUpdateCenter.shared.noteCheck("暂时无法检查更新")
+                ShellUpdateCenter.shared.finishManualCheck(.unavailable)
             }
         }
     }

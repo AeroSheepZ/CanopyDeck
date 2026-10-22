@@ -239,6 +239,8 @@ public enum FluidTheme {
         public static let CHIP_TITLE_MAX_WIDTH: CGFloat = 88.0
         /// 芯片上指标槽的固定宽度。短读数放得下；更长的在槽内缩小后截断。槽宽不跟指标原文变。
         public static let CHIP_METRIC_SLOT_WIDTH: CGFloat = 64.0
+        /// 实况页左侧图标轨的一格边长。只放符号，名字写在内容区顶上。
+        public static let RAIL_BUTTON_SIDE: CGFloat = 28.0
         /// 访达目标主图标边长
         public static let FINDER_TARGET_ICON_SIZE: CGFloat = 28.0
         /// 访达多项列表里每一行的图标边长

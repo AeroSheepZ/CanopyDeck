@@ -305,6 +305,17 @@ public struct ServiceHooks {
     public init() {}
 }
 
+/// 这一次 `performCommand` 自己带回来的句子。页面按这次返回值显示，不读全局结果。
+public struct CommandRunResult: Equatable, Sendable {
+    public var message: String
+    public var isFailure: Bool
+
+    public init(message: String, isFailure: Bool) {
+        self.message = message
+        self.isFailure = isFailure
+    }
+}
+
 /// 内核：装卸、登记、事件、配置。不创建窗口。
 @MainActor
 @Observable
@@ -333,6 +344,10 @@ public final class Kernel {
     /// 这一次结果的图标。命令用自己的图标，其余用勾或警示。
     public private(set) var lastResultSystemImage: String = "checkmark.circle"
     public private(set) var lastResultIsFailure = false
+    /// 最近一次写入结果的命令。快捷键行靠它认领。点按回执用 `performCommand` 的返回值。
+    public private(set) var lastResultCommandID = ""
+    /// 只在命令结果写入时增加。快捷键行靠它刷新，面板刷新不碰它。
+    public private(set) var lastResultToken = 0
     public private(set) var logs: [String] = []
 
     init() {
@@ -822,8 +837,10 @@ public final class Kernel {
         await hooks.finder?() ?? FinderContext(paths: [], failure: "访达服务未安装")
     }
 
-    public func performCommand(_ id: String, paths: [String]? = nil) async {
-        guard let command = commands.first(where: { $0.id == id }) else { return }
+    public func performCommand(_ id: String, paths: [String]? = nil) async -> CommandRunResult {
+        guard let command = commands.first(where: { $0.id == id }) else {
+            return CommandRunResult(message: "", isFailure: true)
+        }
         let context: FinderContext
         if let paths {
             context = FinderContext(paths: paths)
@@ -831,7 +848,7 @@ public final class Kernel {
             let resolved = await finderContext()
             if let failure = resolved.failure, !failure.isEmpty {
                 publishResult(title: command.title, message: failure, isFailure: true, commandID: id, items: nil)
-                return
+                return CommandRunResult(message: failure, isFailure: true)
             }
             context = resolved
         } else {
@@ -839,6 +856,7 @@ public final class Kernel {
         }
         let message = await command.perform(context)
         publishResult(title: command.title, message: message, isFailure: false, commandID: id, items: commandResults[id])
+        return CommandRunResult(message: message, isFailure: false)
     }
 
     /// 写入某个命令或面板的条目。只有命令标识会把结果卡片切过来，面板刷新不盖住上一条命令结果。
@@ -890,6 +908,8 @@ public final class Kernel {
         lastResultTitle = title
         lastResultMessage = message
         lastResultIsFailure = isFailure
+        lastResultCommandID = commandID
+        lastResultToken += 1
         lastResultItems = items ?? []
         lastResultSystemImage = commands.first(where: { $0.id == commandID })?.systemImage
             ?? (isFailure ? "exclamationmark.triangle" : "checkmark.circle")
@@ -958,7 +978,7 @@ public final class Kernel {
         case .showPage:
             onCommandShortcut?(binding.ownerID)
         case .perform:
-            await performCommand(binding.commandID)
+            _ = await performCommand(binding.commandID)
         case .openPlugin:
             onPluginOpen?(binding.ownerID)
         case .summon:

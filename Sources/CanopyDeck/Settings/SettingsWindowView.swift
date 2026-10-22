@@ -104,7 +104,12 @@ struct SettingsWindowView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
                 .padding(.vertical, FluidTheme.Panel.CARD_ROW_SPACING)
-                .background(selected ? FluidTheme.Surface.selected : Color.clear)
+                .background {
+                    if selected {
+                        RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
+                            .fill(FluidTheme.Surface.selected)
+                    }
+                }
                 .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
         }
@@ -430,7 +435,12 @@ private struct SettingsPluginsForm: View {
                 .foregroundStyle(selected ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
                 .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
                 .padding(.vertical, FluidTheme.Panel.CARD_ROW_SPACING)
-                .background(selected ? FluidTheme.Surface.selected : Color.clear)
+                .background {
+                    if selected {
+                        RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
+                            .fill(FluidTheme.Surface.selected)
+                    }
+                }
                 .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
         }
@@ -601,12 +611,7 @@ private struct SettingsSystemForm: View {
                 }
                 if AppVersion.isRelease {
                     SettingsRow("更新") {
-                        SettingsActionButton("检查更新") {
-                            updateCenter.check()
-                        }
-                    }
-                    if let note = updateCenter.checkNote {
-                        SettingsFootnote(text: note)
+                        updateRowControl
                     }
                 }
                 SettingsRow("权限引导") {
@@ -625,6 +630,43 @@ private struct SettingsSystemForm: View {
             guard isResetArmed else { return }
             try? await Task.sleep(for: .seconds(RESET_CONFIRMATION_WINDOW_SECONDS))
             isResetArmed = false
+        }
+    }
+
+    /// 检查、结果和安装都留在这一行，不往下面插入说明。
+    @ViewBuilder
+    private var updateRowControl: some View {
+        switch updateCenter.phase {
+        case .checking:
+            SettingsActionButton("正在检查", systemImage: "arrow.triangle.2.circlepath", spins: true) {}
+                .disabled(true)
+        case .available, .downloading, .failed:
+            SettingsActionButton(updateCenter.buttonTitle) {
+                updateCenter.start()
+            }
+        case .idle:
+            switch updateCenter.manualCheck {
+            case .none:
+                SettingsActionButton("检查更新") {
+                    updateCenter.check()
+                }
+            case .current:
+                updateStatus("已是最新", actionTitle: "再查一次")
+            case .unavailable:
+                updateStatus("暂时无法检查更新", actionTitle: "重试")
+            }
+        }
+    }
+
+    private func updateStatus(_ text: String, actionTitle: String) -> some View {
+        HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+            Text(text)
+                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                .foregroundStyle(FluidTheme.Ink.caption)
+                .lineLimit(1)
+            SettingsActionButton(actionTitle) {
+                updateCenter.check()
+            }
         }
     }
 

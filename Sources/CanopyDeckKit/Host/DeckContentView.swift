@@ -27,21 +27,53 @@ public struct DeckContentView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
-            ownerSwitcher
-            if let ownerID {
-                pageBody(ownerID: ownerID)
-            } else if let selectedStatus {
-                statusCard(selectedStatus, fills: true)
-            } else {
-                Text("没有正在登记的状态")
-                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                    .foregroundStyle(FluidTheme.Ink.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        HStack(alignment: .top, spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
+            if !pageSlots.isEmpty {
+                pluginRail
             }
+            VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
+                if let ownerID {
+                    pageTitle(ownerID)
+                    pageBody(ownerID: ownerID)
+                } else if let selectedStatus {
+                    pageTitle(selectedStatus.ownerID)
+                    statusCard(selectedStatus, fills: true)
+                } else {
+                    Text("没有正在登记的状态")
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                        .foregroundStyle(FluidTheme.Ink.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func pageTitle(_ ownerID: String) -> some View {
+        VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+            Text(ownerName(ownerID))
+                .font(.system(size: FluidTheme.Chrome.FACE_CARD_TITLE_FONT_SIZE, weight: .semibold))
+                .foregroundStyle(FluidTheme.Ink.primary)
+                .lineLimit(1)
+            if isAwaitingSample(selectedStatus) {
+                Text("正在采样")
+                    .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
+                    .foregroundStyle(FluidTheme.Ink.caption)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    /// 状态已经挂上，但第一笔读数还没到。条和数字的位置等数据来了再画，这里只说明正在采样。
+    private func isAwaitingSample(_ status: StatusContribution?) -> Bool {
+        guard let status else { return false }
+        return status.figures.isEmpty
+            && status.readings.isEmpty
+            && status.samples.isEmpty
+            && status.indicator.isEmpty
+            && status.text.isEmpty
     }
 
     /// 切换条以下的一块铺满剩余宽高。有面板时面板吃掉剩余高度，否则状态或命令卡片自己铺满。
@@ -102,45 +134,53 @@ public struct DeckContentView: View {
         kernel.pageSlots()
     }
 
-    @ViewBuilder
-    private var ownerSwitcher: some View {
-        let slots = pageSlots
-        if !slots.isEmpty {
-            ChipStrip {
-                HStack(spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
-                    ForEach(slots) { slot in
-                        slotChip(slot)
-                    }
+    private var pluginRail: some View {
+        ScrollView(.vertical) {
+            VStack(spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
+                ForEach(pageSlots) { slot in
+                    railButton(slot)
                 }
             }
         }
+        .frame(width: FluidTheme.Chrome.RAIL_BUTTON_SIDE)
     }
 
-    @ViewBuilder
-    private func slotChip(_ slot: PluginPageSlot) -> some View {
-        if let statusID = slot.statusID, let status = kernel.status(id: statusID) {
-            DeckChip(
-                title: ownerName(status.ownerID),
-                systemImage: status.systemImage,
-                metric: status.indicator.isEmpty ? nil : singleLine(status.indicator),
-                warning: status.level.usesAccent,
-                selected: isSlotSelected(slot)
-            ) {
-                kernel.focus(statusID: status.id)
-            }
-        } else {
-            let command = kernel.commands.first { $0.ownerID == slot.ownerID }
-            let panel = kernel.panels.first { $0.ownerID == slot.ownerID }
-            DeckChip(
-                title: ownerName(slot.ownerID),
-                systemImage: panel?.systemImage ?? command?.systemImage ?? "square.grid.2x2",
-                metric: nil,
-                warning: false,
-                selected: isSlotSelected(slot)
-            ) {
+    private func railButton(_ slot: PluginPageSlot) -> some View {
+        let selected = isSlotSelected(slot)
+        let name = ownerName(slot.ownerID)
+        let symbol = slotSymbol(slot)
+        let warning = slot.statusID.flatMap { kernel.status(id: $0)?.level.usesAccent } ?? false
+        return Button {
+            if let statusID = slot.statusID {
+                kernel.focus(statusID: statusID)
+            } else {
                 kernel.focus(ownerID: slot.ownerID)
             }
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: FluidTheme.Chrome.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
+                .foregroundStyle(warning ? FluidTheme.ColorPalette.ACCENT : (selected ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary))
+                .frame(width: FluidTheme.Chrome.RAIL_BUTTON_SIDE, height: FluidTheme.Chrome.RAIL_BUTTON_SIDE)
+                .background {
+                    if selected {
+                        Capsule().fill(FluidTheme.Surface.selected)
+                    }
+                }
+                .contentShape(Capsule())
         }
+        .buttonStyle(PressButtonStyle())
+        .help(name)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func slotSymbol(_ slot: PluginPageSlot) -> String {
+        if let statusID = slot.statusID, let status = kernel.status(id: statusID) {
+            return status.systemImage
+        }
+        let panel = kernel.panels.first { $0.ownerID == slot.ownerID }
+        let command = kernel.commands.first { $0.ownerID == slot.ownerID }
+        return panel?.systemImage ?? command?.systemImage ?? "square.grid.2x2"
     }
 
     /// 有状态的格子跟当前选中的状态走。没有状态的格子，当前插件对上即可。
@@ -193,28 +233,7 @@ public struct DeckContentView: View {
         if !commands.isEmpty {
             let rows = VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
                 ForEach(commands) { command in
-                    Button {
-                        let id = command.id
-                        Task { await kernel.performCommand(id) }
-                    } label: {
-                        HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
-                            Image(systemName: command.systemImage)
-                                .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
-                                .foregroundStyle(FluidTheme.Ink.secondary)
-                            Text(command.title)
-                                .lineLimit(1)
-                            Spacer(minLength: 0)
-                            if let shortcut = kernel.effectiveShortcut(for: command),
-                               let hotKey = GlobalHotKey(shortcut: shortcut) {
-                                CommandKeycaps(symbols: hotKey.keycapSymbols)
-                            }
-                        }
-                        .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE, weight: .medium))
-                        .foregroundStyle(FluidTheme.Ink.primary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressButtonStyle())
+                    CommandRunButton(kernel: kernel, command: command, detail: nil, enabled: true)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -294,6 +313,77 @@ private struct FinderTargetPreview: Equatable {
     var paths: [String] = []
 }
 
+/// 一条可执行的命令。进行中符号转动，返回的那句留在这一行里，停留时长与提示相同。
+private struct CommandRunButton: View {
+    var kernel: Kernel
+    var command: CommandContribution
+    var detail: String?
+    var enabled: Bool
+    @State private var spinning = false
+    @State private var note: String?
+    @State private var noteIsFailure = false
+    @State private var noteToken = 0
+
+    var body: some View {
+        let _ = kernel.lastResultToken
+        Button {
+            guard enabled else { return }
+            spinning = true
+            let id = command.id
+            Task {
+                let result = await kernel.performCommand(id)
+                spinning = false
+                CommandNoteHold.show(result, note: $note, isFailure: $noteIsFailure, token: $noteToken)
+            }
+        } label: {
+            HStack(alignment: .center, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                ActiveSymbol(systemName: command.systemImage, active: spinning)
+                    .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
+                    .foregroundStyle(enabled ? FluidTheme.Ink.secondary : FluidTheme.Ink.disabled)
+                    .frame(width: FluidTheme.Chrome.FINDER_TARGET_ROW_ICON_SIZE)
+                VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_LINE_SPACING) {
+                    Text(command.title)
+                        .lineLimit(1)
+                    if let line = caption {
+                        Text(line)
+                            .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
+                            .foregroundStyle(noteIsFailure && note != nil ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.caption)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                Spacer(minLength: 0)
+                if let shortcut = kernel.effectiveShortcut(for: command),
+                   let hotKey = GlobalHotKey(shortcut: shortcut) {
+                    CommandKeycaps(symbols: hotKey.keycapSymbols)
+                }
+            }
+            .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE, weight: .medium))
+            .foregroundStyle(enabled ? FluidTheme.Ink.primary : FluidTheme.Ink.disabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressButtonStyle())
+        .disabled(!enabled)
+        .onChange(of: kernel.lastResultToken) { _, _ in
+            guard !spinning else { return }
+            guard kernel.lastResultCommandID == command.id else { return }
+            CommandNoteHold.show(
+                CommandRunResult(message: kernel.lastResultMessage, isFailure: kernel.lastResultIsFailure),
+                note: $note,
+                isFailure: $noteIsFailure,
+                token: $noteToken
+            )
+        }
+    }
+
+    private var caption: String? {
+        if let note, !note.isEmpty { return note }
+        guard let detail, !detail.isEmpty else { return nil }
+        return detail
+    }
+}
+
 /// 依赖访达路径的命令页：上面是当前目标，下面每条命令写明自己会用哪条路径。
 private struct FinderCommandCard: View {
     var kernel: Kernel
@@ -313,8 +403,15 @@ private struct FinderCommandCard: View {
                     .fill(FluidTheme.Surface.hairline)
                     .frame(height: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
             }
-            ForEach(commands) { command in
-                commandRow(command)
+            VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
+                ForEach(commands) { command in
+                    CommandRunButton(
+                        kernel: kernel,
+                        command: command,
+                        detail: detail(for: command),
+                        enabled: canRun(command)
+                    )
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -373,43 +470,6 @@ private struct FinderCommandCard: View {
                 }
             }
         }
-    }
-
-    private func commandRow(_ command: CommandContribution) -> some View {
-        let enabled = canRun(command)
-        return Button {
-            let id = command.id
-            Task { await kernel.performCommand(id) }
-        } label: {
-            HStack(alignment: .center, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
-                Image(systemName: command.systemImage)
-                    .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
-                    .foregroundStyle(enabled ? FluidTheme.Ink.secondary : FluidTheme.Ink.disabled)
-                    .frame(width: FluidTheme.Chrome.FINDER_TARGET_ROW_ICON_SIZE)
-                VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_LINE_SPACING) {
-                    Text(command.title)
-                        .lineLimit(1)
-                    if let detail = detail(for: command), !detail.isEmpty {
-                        Text(detail)
-                            .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
-                            .foregroundStyle(FluidTheme.Ink.caption)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                }
-                Spacer(minLength: 0)
-                if let shortcut = kernel.effectiveShortcut(for: command),
-                   let hotKey = GlobalHotKey(shortcut: shortcut) {
-                    CommandKeycaps(symbols: hotKey.keycapSymbols)
-                }
-            }
-            .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE, weight: .medium))
-            .foregroundStyle(enabled ? FluidTheme.Ink.primary : FluidTheme.Ink.disabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressButtonStyle())
-        .disabled(!enabled)
     }
 
     private func canRun(_ command: CommandContribution) -> Bool {

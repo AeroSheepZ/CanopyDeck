@@ -73,13 +73,10 @@ private struct PanelItemList: View {
             }
             ScrollView(.vertical, showsIndicators: false) {
                 if items.isEmpty {
-                    hint("没有条目")
+                    hint("复制后会出现在这里")
                 } else if shown.isEmpty {
                     hint("没有匹配的条目")
                 } else {
-                    if panel.itemCommandID != nil, !panel.searchable, panel.pinCommandID == nil {
-                        hint("点按一条即可用")
-                    }
                     VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
                         ForEach(shown) { item in
                             itemRow(item)
@@ -117,12 +114,9 @@ private struct PanelItemList: View {
     }
 
     private func toolbarButton(_ command: CommandContribution) -> some View {
-        Button {
-            let id = command.id
-            Task { await kernel.performCommand(id) }
-        } label: {
+        ItemRunButton(kernel: kernel, commandID: command.id, itemID: nil) { spinning in
             HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
-                Image(systemName: command.systemImage)
+                ActiveSymbol(systemName: command.systemImage, active: spinning)
                 Text(command.title)
                     .lineLimit(1)
             }
@@ -130,94 +124,45 @@ private struct PanelItemList: View {
             .foregroundStyle(FluidTheme.Ink.secondary)
             .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
             .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(PressButtonStyle())
         .fixedSize(horizontal: true, vertical: false)
         .help(command.title)
     }
 
     private func categoryChips(_ names: [String]) -> some View {
-        ChipStrip {
-            HStack(spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
-                DeckChip(title: "全部", systemImage: nil, metric: nil, warning: false, selected: category == nil) {
-                    category = nil
-                }
-                ForEach(names, id: \.self) { name in
-                    DeckChip(title: name, systemImage: nil, metric: nil, warning: false, selected: category == name) {
-                        category = name
-                    }
+        HStack(spacing: FluidTheme.Panel.KEYCAP_SPACING) {
+            categoryWord("全部", selected: category == nil) {
+                category = nil
+            }
+            ForEach(names, id: \.self) { name in
+                categoryWord(name, selected: category == name) {
+                    category = name
                 }
             }
+            Spacer(minLength: 0)
         }
+    }
+
+    private func categoryWord(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
+                .lineLimit(1)
+                .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
+                .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
+                .background {
+                    if selected {
+                        Capsule().fill(FluidTheme.Surface.selected)
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressButtonStyle())
     }
 
     private func itemRow(_ item: ResultItem) -> some View {
-        HStack(alignment: .center, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
-            if let commandID = panel.itemCommandID {
-                Button {
-                    Task { await kernel.performCommand(commandID, paths: [item.id]) }
-                } label: {
-                    ResultItemRow(item: item)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressButtonStyle())
-                .help(commandTitle(panel.itemCommandID) ?? "使用这条")
-            } else {
-                ResultItemRow(item: item)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if let commandID = panel.openCommandID, item.opens {
-                rowAction(
-                    systemImage: commandTitleImage(commandID),
-                    help: commandTitle(commandID) ?? "打开",
-                    accent: false
-                ) {
-                    Task { await kernel.performCommand(commandID, paths: [item.id]) }
-                }
-            }
-            if let commandID = panel.pinCommandID {
-                rowAction(systemImage: item.pinned ? "pin.fill" : "pin", help: item.pinned ? "取消固定" : "固定", accent: item.pinned) {
-                    Task { await kernel.performCommand(commandID, paths: [item.id]) }
-                }
-            }
-            if let commandID = panel.deleteCommandID {
-                rowAction(systemImage: "trash", help: "删除", accent: false) {
-                    Task { await kernel.performCommand(commandID, paths: [item.id]) }
-                }
-            }
-        }
-        .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
-        .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
-        .background {
-            if item.pinned {
-                RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                    .fill(Color.white.opacity(FluidTheme.Panel.ACTION_BACKGROUND_OPACITY))
-            }
-        }
-    }
-
-    private func commandTitle(_ id: String?) -> String? {
-        guard let id else { return nil }
-        return kernel.commands.first { $0.id == id }?.title
-    }
-
-    private func commandTitleImage(_ id: String) -> String {
-        kernel.commands.first { $0.id == id }?.systemImage ?? "arrow.up.right"
-    }
-
-    private func rowAction(systemImage: String, help: String, accent: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
-                .foregroundStyle(accent ? FluidTheme.Panel.ACCENT_COLOR : FluidTheme.Ink.secondary)
-                .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
-                .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressButtonStyle())
-        .help(help)
+        PanelItemRow(kernel: kernel, panel: panel, item: item)
     }
 
     private func hint(_ text: String) -> some View {
@@ -256,6 +201,148 @@ private struct PanelItemList: View {
             }
         }
         return seen
+    }
+}
+
+/// 一行条目。主按钮和打开、固定、删除共用这一行的句子，句子来自这一次调用的返回值。
+private struct PanelItemRow: View {
+    var kernel: Kernel
+    let panel: PanelContribution
+    let item: ResultItem
+    @State private var note: String?
+    @State private var noteIsFailure = false
+    @State private var noteToken = 0
+    @State private var spinningID: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+            HStack(alignment: .center, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                if let commandID = panel.itemCommandID {
+                    Button {
+                        run(commandID)
+                    } label: {
+                        ResultItemRow(item: item)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressButtonStyle())
+                    .help(commandTitle(commandID) ?? "使用这条")
+                } else {
+                    ResultItemRow(item: item)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if let commandID = panel.openCommandID, item.opens {
+                    actionButton(
+                        commandID: commandID,
+                        systemImage: commandImage(commandID),
+                        help: commandTitle(commandID) ?? "打开",
+                        accent: false
+                    )
+                }
+                if let commandID = panel.pinCommandID {
+                    actionButton(
+                        commandID: commandID,
+                        systemImage: item.pinned ? "pin.fill" : "pin",
+                        help: item.pinned ? "取消固定" : "固定",
+                        accent: item.pinned
+                    )
+                }
+                if let commandID = panel.deleteCommandID {
+                    actionButton(
+                        commandID: commandID,
+                        systemImage: "trash",
+                        help: "删除",
+                        accent: false
+                    )
+                }
+            }
+            if let note, !note.isEmpty {
+                Text(note)
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                    .foregroundStyle(noteIsFailure ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.caption)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
+        .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
+        .background {
+            if item.pinned {
+                RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
+                    .fill(Color.white.opacity(FluidTheme.Panel.ACTION_BACKGROUND_OPACITY))
+            }
+        }
+    }
+
+    private func actionButton(commandID: String, systemImage: String, help: String, accent: Bool) -> some View {
+        Button {
+            run(commandID)
+        } label: {
+            ActiveSymbol(systemName: systemImage, active: spinningID == commandID)
+                .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
+                .foregroundStyle(accent ? FluidTheme.Panel.ACCENT_COLOR : FluidTheme.Ink.secondary)
+                .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
+                .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressButtonStyle())
+        .help(help)
+    }
+
+    private func run(_ commandID: String) {
+        spinningID = commandID
+        let itemID = item.id
+        Task {
+            let result = await kernel.performCommand(commandID, paths: [itemID])
+            if spinningID == commandID {
+                spinningID = nil
+            }
+            CommandNoteHold.show(result, note: $note, isFailure: $noteIsFailure, token: $noteToken)
+        }
+    }
+
+    private func commandTitle(_ id: String) -> String? {
+        kernel.commands.first { $0.id == id }?.title
+    }
+
+    private func commandImage(_ id: String) -> String {
+        kernel.commands.first { $0.id == id }?.systemImage ?? "arrow.up.right"
+    }
+}
+
+/// 点工具栏之后，把这次结果留在按钮上。
+private struct ItemRunButton<Label: View>: View {
+    var kernel: Kernel
+    var commandID: String
+    var itemID: String?
+    @ViewBuilder var label: (Bool) -> Label
+    @State private var spinning = false
+    @State private var note: String?
+    @State private var noteIsFailure = false
+    @State private var noteToken = 0
+
+    var body: some View {
+        Button {
+            spinning = true
+            let id = commandID
+            let itemID = itemID
+            Task {
+                let result = await kernel.performCommand(id, paths: itemID.map { [$0] })
+                spinning = false
+                CommandNoteHold.show(result, note: $note, isFailure: $noteIsFailure, token: $noteToken)
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                label(spinning)
+                if let note, !note.isEmpty {
+                    Text(note)
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                        .foregroundStyle(noteIsFailure ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.caption)
+                        .lineLimit(1)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressButtonStyle())
     }
 }
 

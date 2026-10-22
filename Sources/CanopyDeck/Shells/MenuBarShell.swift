@@ -20,6 +20,8 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
     private var deckPanel: NSPanel?
     private var hudPanel: NSPanel?
     private var deckMonitors: [Any] = []
+    /// 关掉甲板时系统会话会再回调一次，避免重入。
+    private var isClosingDeck = false
     /// 换包重启后，设置窗口当时开着就再打开。
     static var settingsVisible = false
     func activate(_ kernel: Kernel) {
@@ -79,6 +81,9 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
                 button.target = self
                 button.action = #selector(statusClicked(_:))
                 button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            }
+            if #available(macOS 27, *) {
+                item.expandedInterfaceDelegate = self
             }
             statusItem = item
         }
@@ -145,6 +150,9 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
             popUpChromeMenu()
             return
         }
+        if #available(macOS 27, *) {
+            return
+        }
         if deckPanel?.isVisible == true {
             closeDeck()
         } else {
@@ -195,6 +203,12 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
     }
 
     func closeDeck() {
+        guard !isClosingDeck else { return }
+        isClosingDeck = true
+        defer { isClosingDeck = false }
+        if #available(macOS 27, *) {
+            statusItem?.expandedInterfaceSession?.cancel()
+        }
         removeDeckMonitors()
         deckPanel?.orderOut(nil)
         NotchShell.shared.setHoverExpandSuspended(false)
@@ -446,6 +460,24 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         window.setContentSize(host.frame.size)
         window.center()
         return window
+    }
+}
+
+@available(macOS 27, *)
+extension MenuBarShell: @MainActor NSStatusItemExpandedInterfaceDelegate {
+    func statusItem(
+        _ statusItem: NSStatusItem,
+        didBegin session: NSStatusItemExpandedInterfaceSession
+    ) {
+        guard Kernel.shared.isEnabled(id) else {
+            session.cancel()
+            return
+        }
+        ShellRouter.shared.userRequestedDeck()
+    }
+
+    func statusItemDidEndExpandedInterfaceSession(_ statusItem: NSStatusItem, animated: Bool) {
+        closeDeck()
     }
 }
 

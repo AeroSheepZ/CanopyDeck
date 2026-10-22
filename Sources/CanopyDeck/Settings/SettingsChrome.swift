@@ -95,24 +95,39 @@ struct SettingsFootnote: View {
 struct SettingsActionButton: View {
     let title: String
     let isProminent: Bool
+    let systemImage: String?
+    let spins: Bool
     let action: () -> Void
 
-    init(_ title: String, isProminent: Bool = false, action: @escaping () -> Void) {
+    init(
+        _ title: String,
+        isProminent: Bool = false,
+        systemImage: String? = nil,
+        spins: Bool = false,
+        action: @escaping () -> Void
+    ) {
         self.title = title
         self.isProminent = isProminent
+        self.systemImage = systemImage
+        self.spins = spins
         self.action = action
     }
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
-                .foregroundStyle(isProminent ? FluidTheme.ColorPalette.BACKGROUND : FluidTheme.Ink.secondary)
-                .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
-                .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
-                .background(isProminent ? FluidTheme.ColorPalette.ACCENT : Color.clear)
-                .clipShape(Capsule())
-                .contentShape(Capsule())
+            HStack(spacing: FluidTheme.Panel.KEYCAP_SPACING) {
+                if let systemImage {
+                    ActiveSymbol(systemName: systemImage, active: spins)
+                }
+                Text(title)
+            }
+            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
+            .foregroundStyle(isProminent ? FluidTheme.ColorPalette.BACKGROUND : FluidTheme.Ink.secondary)
+            .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
+            .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
+            .background(isProminent ? FluidTheme.ColorPalette.ACCENT : Color.clear)
+            .clipShape(Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(PressButtonStyle())
     }

@@ -80,18 +80,18 @@ public struct DeckPageView: View {
         let updateCenter = ShellUpdateCenter.shared
         let actions = ShellChromeCatalog.actions(menuBarEnabled: true)
         return HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
-            ForEach(actions.filter { $0 != .quit }, id: \.self) { action in
-                footerButton(action == .update ? updateCenter.buttonTitle : action.title) {
-                    ShellChromeCatalog.perform(action)
+                ForEach(actions.filter { $0 != .quit }, id: \.self) { action in
+                    footerButton(action == .update ? updateCenter.buttonTitle : action.title) {
+                        ShellChromeCatalog.perform(action)
+                    }
+                }
+                Spacer(minLength: 0)
+                if let quit = actions.first(where: { $0 == .quit }) {
+                    footerButton(quit.title) {
+                        ShellChromeCatalog.perform(quit)
+                    }
                 }
             }
-            Spacer(minLength: 0)
-            if let quit = actions.first(where: { $0 == .quit }) {
-                footerButton(quit.title) {
-                    ShellChromeCatalog.perform(quit)
-                }
-            }
-        }
         .padding(.horizontal, FluidTheme.Chrome.FACE_CARD_PADDING - FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
         .frame(height: FluidTheme.Dimension.DECK_FOOTER_HEIGHT)
     }
