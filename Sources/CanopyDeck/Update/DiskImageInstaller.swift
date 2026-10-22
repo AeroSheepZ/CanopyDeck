@@ -61,9 +61,15 @@ enum DiskImageInstaller {
         return nil
     }
 
-    /// 拷贝成功后重新打开新副本并退出当前进程。失败时返回 false，调用方继续启动。
+    /// 先说明会装进「应用程序」并收走来源。取消则退出，不从映像里把应用跑起来。
+    /// 同意后拷贝。成功则重新打开新副本并退出。拷贝失败时返回 false，调用方继续启动。
+    /// 取消和成功都返回 true，调用方据此停住，不再把内核拉起来。
     @discardableResult
     static func installAndRelaunch(_ relocation: Relocation) -> Bool {
+        guard confirmInstall(relocation) else {
+            NSApp.terminate(nil)
+            return true
+        }
         let panel = installingPanel()
         let destination = URL(fileURLWithPath: applicationsPath)
         let source: URL
@@ -76,18 +82,57 @@ enum DiskImageInstaller {
             source = bundle
             arguments = [AppLaunchArgument.trashSource, bundle.path]
         }
-        panel.display()
+        // 拷贝堵住主线程。先空出这一帧，无边框提示才来得及画上。
+        RunLoop.current.run(
+            until: Date().addingTimeInterval(InstallingPanelMetrics.PAINT_TURN)
+        )
         do {
             try copyApp(from: source, to: destination)
             try AppRelaunch.spawn(app: destination, arguments: arguments)
         } catch {
             panel.close()
             alert(error.localizedDescription)
+            AppActivation.apply()
             return false
         }
         panel.close()
         NSApp.terminate(nil)
         return true
+    }
+
+    /// 菜单栏策略下对话框出不来。询问期间改成普通应用，取消后再按偏好恢复。
+    private static func confirmInstall(_ relocation: Relocation) -> Bool {
+        let accessory = NSApp.activationPolicy() == .accessory
+        if accessory {
+            NSApp.setActivationPolicy(.regular)
+        }
+        NSApp.activate()
+        let alert = NSAlert()
+        alert.messageText = "安装 CanopyDeck"
+        alert.informativeText = confirmMessage(relocation)
+        alert.addButton(withTitle: "安装")
+        let cancel = alert.addButton(withTitle: "取消")
+        cancel.keyEquivalent = "\u{1b}"
+        let accepted = alert.runModal() == .alertFirstButtonReturn
+        if !accepted, accessory {
+            AppActivation.apply()
+        }
+        return accepted
+    }
+
+    private static func confirmMessage(_ relocation: Relocation) -> String {
+        let cleanup: String
+        switch relocation {
+        case .diskImage:
+            cleanup = "装好后会推出这张映像，并把安装包放进废纸篓。"
+        case .looseCopy:
+            cleanup = "装好后会把这份应用放进废纸篓。"
+        }
+        var message = "将把它放进「应用程序」。\(cleanup)"
+        if !SettingsStore.shared.settings.hasFinishedPermissionOnboarding {
+            message += "装好后会打开设置，引导允许辅助功能和访达。"
+        }
+        return message
     }
 
     static func alert(_ message: String) {
@@ -161,7 +206,8 @@ enum DiskImageInstaller {
         """
         let result: (status: Int32, output: String, error: String)?
         if privileged {
-            let apple = "do shell script \(appleQuote(script)) with administrator privileges"
+            let prompt = appleQuote("CanopyDeck 需要管理员权限才能写入「应用程序」。")
+            let apple = "do shell script \(appleQuote(script)) with prompt \(prompt) with administrator privileges"
             result = try? AppCommand.run("/usr/bin/osascript", ["-e", apple])
         } else {
             result = try? AppCommand.run("/bin/sh", ["-c", script])
@@ -334,6 +380,8 @@ enum DiskImageInstaller {
     private enum InstallingPanelMetrics {
         static let WIDTH: CGFloat = 300
         static let HEIGHT: CGFloat = 72
+        /// 拷贝开始前让出的时间。短于一帧时，无边框提示来不及画出来。
+        static let PAINT_TURN: TimeInterval = 1.0 / 30.0
     }
 
     private static func appleQuote(_ text: String) -> String {

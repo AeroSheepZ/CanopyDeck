@@ -172,7 +172,7 @@ fi
 
 codesign --force --deep --sign "${SIGN_IDENTITY}" "${APP_BUNDLE}"
 
-# 访达窗口里只有应用。左边写双击安装，箭头指向应用。打开它才会装进应用程序，并收走映像和安装包。
+# 访达窗口里只有应用。左边写双击安装，箭头指向应用。打开并确认后才会装进应用程序，并收走映像和安装包。
 # 窗口数字是含标题栏的外框。底图和图标位置用扣掉标题栏后的内容区，像素和点一一对应。
 layout_disk_image() {
     local app_bundle="$1"
@@ -218,7 +218,8 @@ layout_disk_image() {
     fi
 
     diskutil image create blank --format UDSB --size 128m --volumeName "CanopyDeck" --fs APFS "${rw}"
-    diskutil image attach "${rw}" >/dev/null
+    # --nobrowse：挂上时访达不自己打开窗口。布置仍要开一次，窗口放在最终位置。
+    diskutil image attach --nobrowse --mountPoint "${mount}" "${rw}" >/dev/null
     if [[ ! -d "${mount}" ]]; then
         echo "磁盘映像没有挂到 ${mount}" >&2
         exit 1
@@ -230,21 +231,25 @@ layout_disk_image() {
     cp "${background}" "${mount}/.background/background.png"
     chflags hidden "${mount}/.background"
 
+    # 访达会把屏幕外的窗口拉回桌面，不能靠挪出屏幕来藏。窗口从头到尾用最终位置。
+    # 图标位置会把窗口尺寸打回默认值，所以外框要再写一遍，再等访达记下底图和图标。
+    local visible_bounds="{${window_x}, ${window_y}, $((window_x + window_width)), $((window_y + window_height))}"
+
     osascript <<EOF
 tell application "Finder"
+    open POSIX file "${mount}"
     tell disk "CanopyDeck"
-        open
+        set the bounds of container window to ${visible_bounds}
         set current view of container window to icon view
         set toolbar visible of container window to false
         set statusbar visible of container window to false
-        set the bounds of container window to {${window_x}, ${window_y}, $((window_x + window_width)), $((window_y + window_height))}
         set viewOptions to the icon view options of container window
         set arrangement of viewOptions to not arranged
         set icon size of viewOptions to ${icon_size}
         set background color of viewOptions to {${background_color}, ${background_color}, ${background_color}}
         set background picture of viewOptions to file ".background:background.png"
         set position of item "CanopyDeck.app" of container window to {${app_x}, ${app_y}}
-        set the bounds of container window to {${window_x}, ${window_y}, $((window_x + window_width)), $((window_y + window_height))}
+        set the bounds of container window to ${visible_bounds}
         update without registering applications
         delay 1
         close
