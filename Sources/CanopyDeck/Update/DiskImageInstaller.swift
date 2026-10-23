@@ -100,24 +100,17 @@ enum DiskImageInstaller {
         return true
     }
 
-    /// 菜单栏策略下对话框出不来。询问期间改成普通应用，取消后再按偏好恢复。
+    /// 先激活再 `runModal` 时，对话框会被打回普通层级，映像窗口盖在上面。
+    /// 保持菜单栏策略，进模态循环后再抬到状态栏层。
     private static func confirmInstall(_ relocation: Relocation) -> Bool {
-        let accessory = NSApp.activationPolicy() == .accessory
-        if accessory {
-            NSApp.setActivationPolicy(.regular)
-        }
-        NSApp.activate()
         let alert = NSAlert()
         alert.messageText = "安装 CanopyDeck"
         alert.informativeText = confirmMessage(relocation)
         alert.addButton(withTitle: "安装")
         let cancel = alert.addButton(withTitle: "取消")
         cancel.keyEquivalent = "\u{1b}"
-        let accepted = alert.runModal() == .alertFirstButtonReturn
-        if !accepted, accessory {
-            AppActivation.apply()
-        }
-        return accepted
+        orderAboveDiskImage(alert.window)
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     private static func confirmMessage(_ relocation: Relocation) -> String {
@@ -140,7 +133,16 @@ enum DiskImageInstaller {
         alert.messageText = "CanopyDeck"
         alert.informativeText = message
         alert.addButton(withTitle: "好")
+        orderAboveDiskImage(alert.window)
         alert.runModal()
+    }
+
+    /// `runModal` 开始后才会定层级。提前设置会被打回普通窗口。
+    private static func orderAboveDiskImage(_ window: NSWindow) {
+        DispatchQueue.main.async {
+            window.level = .statusBar
+            window.orderFrontRegardless()
+        }
     }
 
     /// 先拷到临时目录并确认包完整，再换上。换不上时把旧包放回原处。
