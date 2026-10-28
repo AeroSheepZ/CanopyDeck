@@ -137,11 +137,11 @@ ${SOURCE_REVISION_PLIST}
 </plist>
 EOF
 
-echo "==> 3.05 写入空本地化目录，主程序与工具进程都能解析 zh-Hans / en。"
+echo "==> 3.05 写入 Resources 下空本地化目录，主程序能解析 zh-Hans / en。"
+# 不得放进 MacOS：空 .lproj 会被 codesign 当成非法子 bundle。
+# 工具进程走各自 Bundle.module 资源包 + CANOPY_APPLE_LANGUAGES，不依赖 MacOS/*.lproj。
 mkdir -p "${RESOURCES_DIR}/zh-Hans.lproj" "${RESOURCES_DIR}/en.lproj"
-mkdir -p "${MACOS_DIR}/zh-Hans.lproj" "${MACOS_DIR}/en.lproj"
 touch "${RESOURCES_DIR}/zh-Hans.lproj/.keep" "${RESOURCES_DIR}/en.lproj/.keep"
-touch "${MACOS_DIR}/zh-Hans.lproj/.keep" "${MACOS_DIR}/en.lproj/.keep"
 
 echo "==> 3.1 拷贝工具进程到 MacOS 目录，与主程序并排。"
 for tool in CanopySysPulse CanopyOpenInTerminal CanopyClipboard CanopyAirDrop CanopyMCP; do
