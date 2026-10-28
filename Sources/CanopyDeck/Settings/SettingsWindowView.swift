@@ -45,7 +45,7 @@ struct SettingsWindowView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .background(FluidTheme.ColorPalette.BACKGROUND)
+        .background(FluidTheme.Canvas.page)
         .background(WindowTitlebarProbe(inset: $titlebarInset))
         .frame(
             minWidth: SettingsWindowMetrics.MIN_WIDTH,
@@ -63,16 +63,16 @@ struct SettingsWindowView: View {
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .background(FluidTheme.ColorPalette.BACKGROUND)
+        .background(FluidTheme.Canvas.page)
     }
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
-            sidebarButton(.preferences, title: "偏好", systemImage: "slider.horizontal.3")
-            sidebarButton(.views, title: "视图", systemImage: "macwindow")
-            sidebarButton(.plugins, title: "插件", systemImage: "puzzlepiece.extension")
-            sidebarButton(.assistant, title: "助手", systemImage: "bubble.left.and.bubble.right")
-            sidebarButton(.system, title: "系统", systemImage: "gearshape")
+            sidebarButton(.preferences, title: String(localized: "偏好", bundle: .module), systemImage: "slider.horizontal.3")
+            sidebarButton(.views, title: String(localized: "视图", bundle: .module), systemImage: "macwindow")
+            sidebarButton(.plugins, title: String(localized: "插件", bundle: .module), systemImage: "puzzlepiece.extension")
+            sidebarButton(.assistant, title: String(localized: "助手", bundle: .module), systemImage: "bubble.left.and.bubble.right")
+            sidebarButton(.system, title: String(localized: "系统", bundle: .module), systemImage: "gearshape")
             Spacer(minLength: 0)
             if updateCenter.showsButton {
                 Rectangle()
@@ -148,11 +148,11 @@ private struct SettingsPreferencesForm: View {
 
     var body: some View {
         SettingsPage {
-            SettingsCard("通用") {
-                settingsToggle("登录时自动启动", isOn: launchAtLoginBinding)
-                settingsToggle("隐藏 Dock 图标", isOn: hideDockIconBinding)
+            SettingsCard(String(localized: "通用", bundle: .module)) {
+                settingsToggle(String(localized: "登录时自动启动", bundle: .module), isOn: launchAtLoginBinding)
+                settingsToggle(String(localized: "隐藏 Dock 图标", bundle: .module), isOn: hideDockIconBinding)
             }
-            SettingsFootnote(text: "打开后，平时不在 Dock 显示。设置窗口打开时会暂时出现，方便使用顶部菜单。")
+            SettingsFootnote(text: String(localized: "打开后，平时不在 Dock 显示。设置窗口打开时会暂时出现，方便使用顶部菜单。", bundle: .module))
         }
     }
 
@@ -204,10 +204,10 @@ private struct SettingsViewsForm: View {
 
     var body: some View {
         SettingsPage {
-            SettingsCard("刘海") {
+            SettingsCard(String(localized: "刘海", bundle: .module)) {
                 settingsToggle(
-                    "显示刘海",
-                    hint: "关掉后，屏幕上不再显示刘海。召唤快捷键改去打开甲板。",
+                    String(localized: "显示刘海", bundle: .module),
+                    hint: String(localized: "关掉后，屏幕上不再显示刘海。召唤快捷键改去打开甲板。", bundle: .module),
                     isOn: enabledBinding(ShellID.notch)
                 )
                 if !kernel.isEnabled(ShellID.notch) {
@@ -226,10 +226,10 @@ private struct SettingsViewsForm: View {
                     }
                 }
             }
-            SettingsCard("菜单栏") {
+            SettingsCard(String(localized: "菜单栏", bundle: .module)) {
                 settingsToggle(
-                    "指标和甲板",
-                    hint: "不关掉菜单栏图标。关掉后，图标旁不再显示指标，左键不再打开甲板。没有刘海时，召唤也不再打开甲板。右键可以重新启用。",
+                    String(localized: "指标和甲板", bundle: .module),
+                    hint: String(localized: "不关掉菜单栏图标。关掉后，图标旁不再显示指标，左键不再打开甲板。没有刘海时，召唤也不再打开甲板。右键可以重新启用。", bundle: .module),
                     isOn: enabledBinding(ShellID.menuBar)
                 )
             }
@@ -238,12 +238,12 @@ private struct SettingsViewsForm: View {
 
     private var launcherShortcutRow: some View {
         VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
-            SettingsRow("召唤快捷键", hint: "刘海开着时只展开刘海。否则只打开甲板。一次只打开一面。") {
+            SettingsRow(String(localized: "召唤快捷键", bundle: .module), hint: String(localized: "刘海开着时只展开刘海。否则只打开甲板。一次只打开一面。", bundle: .module)) {
                 HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                     ShortcutCaptureControl(shortcut: settingsStore.settings.launcherShortcut) { raw in
                         commitLauncherShortcut(raw)
                     }
-                    SettingsActionButton("默认") {
+                    SettingsActionButton(String(localized: "默认", bundle: .module)) {
                         shortcutError = nil
                         settingsStore.set(\.launcherShortcut, to: UserSettings.DEFAULT_LAUNCHER_SHORTCUT)
                     }
@@ -260,9 +260,9 @@ private struct SettingsViewsForm: View {
     @ViewBuilder
     private var leadingStatusRow: some View {
         if !metricStatuses.isEmpty {
-            SettingsRow("菜单栏图标和左耳翼", hint: "没选时用插件顺序里第一条可作指标的状态。右耳翼只留告警、严重，以及没有标成只提醒的提示") {
+            SettingsRow(String(localized: "菜单栏图标和左耳翼", bundle: .module), hint: String(localized: "没选时用插件顺序里第一条可作指标的状态。右耳翼只留告警、严重，以及没有标成只提醒的提示", bundle: .module)) {
                 Picker("", selection: leadingStatusBinding) {
-                    Text("按插件顺序").tag(String?.none)
+                    Text("按插件顺序", bundle: .module).tag(String?.none)
                     ForEach(metricStatuses) { status in
                         Text(statusChoiceTitle(status)).tag(Optional(status.id))
                     }
@@ -275,7 +275,7 @@ private struct SettingsViewsForm: View {
 
     private func commitLauncherShortcut(_ raw: String) {
         if let conflict = Kernel.shared.shortcutConflict(raw: raw, ignoringCommandID: nil) {
-            shortcutError = "已被\(conflict)占用"
+            shortcutError = String(localized: "已被\(conflict)占用", bundle: .module)
             return
         }
         shortcutError = nil
@@ -413,14 +413,14 @@ private struct SettingsPluginsForm: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(FluidTheme.ColorPalette.BACKGROUND)
+        .background(FluidTheme.Canvas.page)
     }
 
     /// 分段留在滚动外面，列表很长时仍能切回已安装。
     private var pluginsSegmentBar: some View {
         HStack(spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-            pluginsSegmentButton(.installed, title: "已安装")
-            pluginsSegmentButton(.discover, title: "发现")
+            pluginsSegmentButton(.installed, title: String(localized: "已安装", bundle: .module))
+            pluginsSegmentButton(.discover, title: String(localized: "发现", bundle: .module))
             Spacer(minLength: 0)
         }
     }
@@ -450,9 +450,9 @@ private struct SettingsPluginsForm: View {
 
     private var installedPlugins: some View {
         VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
-            SettingsFootnote(text: "随应用带上的和从 GitHub 装上的都在这里。排在前面的，打开后先出现。菜单栏图标和左耳翼显示哪一条，在「视图」里选。")
+            SettingsFootnote(text: String(localized: "随应用带上的和从 GitHub 装上的都在这里。排在前面的，打开后先出现。菜单栏图标和左耳翼显示哪一条，在「视图」里选。", bundle: .module))
             if tools.isEmpty {
-                SettingsFootnote(text: "没有插件")
+                SettingsFootnote(text: String(localized: "没有插件", bundle: .module))
             } else {
                 pluginRows(tools)
             }
@@ -523,9 +523,9 @@ private struct SettingsAssistantForm: View {
     var body: some View {
         SettingsPage {
             SettingsCard("MCP") {
-                SettingsFootnote(text: "本机助手通过 MCP 连接后，只能列出并执行这里打开的命令。关掉不影响刘海、甲板和快捷键。")
+                SettingsFootnote(text: String(localized: "本机助手通过 MCP 连接后，只能列出并执行这里打开的命令。关掉不影响刘海、甲板和快捷键。", bundle: .module))
                 if groups.isEmpty {
-                    SettingsFootnote(text: "没有可以交给助手的命令")
+                    SettingsFootnote(text: String(localized: "没有可以交给助手的命令", bundle: .module))
                 } else {
                     ForEach(groups, id: \.plugin.id) { group in
                         SettingsInsetLabel(group.plugin.displayName)
@@ -572,19 +572,19 @@ private struct SettingsSystemForm: View {
 
     var body: some View {
         SettingsPage {
-            SettingsCard("系统权限") {
+            SettingsCard(String(localized: "系统权限", bundle: .module)) {
                 ForEach(PermissionType.presentedInSettings, id: \.id) { type in
                     SettingsRow(type.displayName, hint: type.explanation) {
                         HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
-                            Text(permissionManager.isGranted(type) ? "已授权" : "未授权")
+                            Text(permissionManager.isGranted(type) ? String(localized: "已授权", bundle: .module) : String(localized: "未授权", bundle: .module))
                                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
                                 .foregroundStyle(FluidTheme.Ink.caption)
                             if !permissionManager.isGranted(type) {
-                                SettingsActionButton("申请授权") {
+                                SettingsActionButton(String(localized: "申请授权", bundle: .module)) {
                                     permissionManager.request(type)
                                 }
                             }
-                            SettingsActionButton("系统设置") {
+                            SettingsActionButton(String(localized: "系统设置", bundle: .module)) {
                                 PermissionManager.openSystemSettings(for: type)
                             }
                         }
@@ -592,8 +592,8 @@ private struct SettingsSystemForm: View {
                 }
             }
             if !services.isEmpty {
-                SettingsCard("服务") {
-                    SettingsFootnote(text: "给别的工具提供能力。关掉后，依赖它的工具会一起停。")
+                SettingsCard(String(localized: "服务", bundle: .module)) {
+                    SettingsFootnote(text: String(localized: "给别的工具提供能力。关掉后，依赖它的工具会一起停。", bundle: .module))
                     ForEach(services, id: \.id) { service in
                         SettingsRow(service.displayName) {
                             Toggle("", isOn: serviceEnabled(service.id))
@@ -603,24 +603,24 @@ private struct SettingsSystemForm: View {
                     }
                 }
             }
-            SettingsCard("关于") {
-                SettingsRow("版本") {
+            SettingsCard(String(localized: "关于", bundle: .module)) {
+                SettingsRow(String(localized: "版本", bundle: .module)) {
                     Text(AppVersion.fullDescription)
                         .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, design: .monospaced))
                         .foregroundStyle(FluidTheme.Ink.caption)
                 }
                 if AppVersion.isRelease {
-                    SettingsRow("更新") {
+                    SettingsRow(String(localized: "更新", bundle: .module)) {
                         updateRowControl
                     }
                 }
-                SettingsRow("权限引导") {
-                    SettingsActionButton("重新查看") {
+                SettingsRow(String(localized: "权限引导", bundle: .module)) {
+                    SettingsActionButton(String(localized: "重新查看", bundle: .module)) {
                         PermissionOnboardingSession.shared.replaying = true
                     }
                 }
-                SettingsRow("恢复默认设置") {
-                    SettingsActionButton(isResetArmed ? "确认恢复" : "恢复", isProminent: isResetArmed) {
+                SettingsRow(String(localized: "恢复默认设置", bundle: .module)) {
+                    SettingsActionButton(isResetArmed ? String(localized: "确认恢复", bundle: .module) : String(localized: "恢复", bundle: .module), isProminent: isResetArmed) {
                         performResetToggle()
                     }
                 }
@@ -638,7 +638,7 @@ private struct SettingsSystemForm: View {
     private var updateRowControl: some View {
         switch updateCenter.phase {
         case .checking:
-            SettingsActionButton("正在检查", systemImage: "arrow.triangle.2.circlepath", spins: true) {}
+            SettingsActionButton(String(localized: "正在检查", bundle: .module), systemImage: "arrow.triangle.2.circlepath", spins: true) {}
                 .disabled(true)
         case .available, .downloading, .failed:
             SettingsActionButton(updateCenter.buttonTitle) {
@@ -647,13 +647,13 @@ private struct SettingsSystemForm: View {
         case .idle:
             switch updateCenter.manualCheck {
             case .none:
-                SettingsActionButton("检查更新") {
+                SettingsActionButton(String(localized: "检查更新", bundle: .module)) {
                     updateCenter.check()
                 }
             case .current:
-                updateStatus("已是最新", actionTitle: "再查一次")
+                updateStatus(String(localized: "已是最新", bundle: .module), actionTitle: String(localized: "再查一次", bundle: .module))
             case .unavailable:
-                updateStatus("暂时无法检查更新", actionTitle: "重试")
+                updateStatus(String(localized: "暂时无法检查更新", bundle: .module), actionTitle: String(localized: "重试", bundle: .module))
             }
         }
     }
@@ -745,11 +745,11 @@ private struct PluginSettingsCard: View {
 
     private var permissionNote: String {
         guard let tool = installedExternalTool else { return "" }
-        if tool.permissions.isEmpty { return "没有声明系统权限" }
+        if tool.permissions.isEmpty { return String(localized: "没有声明系统权限", bundle: .module) }
         let permissions = tool.permissions
             .map { PermissionType(rawValue: $0)?.displayName ?? $0 }
             .joined(separator: "、")
-        return "权限：\(permissions)"
+        return String(localized: "权限：\(permissions)", bundle: .module)
     }
 
     private var header: some View {
@@ -780,8 +780,8 @@ private struct PluginSettingsCard: View {
 
     private var orderControls: some View {
         HStack(spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-            orderButton(systemName: "chevron.up", label: "上移", earlier: true)
-            orderButton(systemName: "chevron.down", label: "下移", earlier: false)
+            orderButton(systemName: "chevron.up", label: String(localized: "上移", bundle: .module), earlier: true)
+            orderButton(systemName: "chevron.down", label: String(localized: "下移", bundle: .module), earlier: false)
         }
     }
 
@@ -827,17 +827,20 @@ private struct PluginSettingsCard: View {
     @ViewBuilder
     private var details: some View {
         if let tool = installedExternalTool {
-            SettingsInsetLabel("来源")
+            SettingsInsetLabel(String(localized: "来源", bundle: .module))
             SettingsRow(
                 tool.repository,
-                hint: "提交 \(String(tool.commit.prefix(InstalledExternalTool.COMMIT_PREFIX_LENGTH)))"
+                hint: {
+                    let shortCommit = String(tool.commit.prefix(InstalledExternalTool.COMMIT_PREFIX_LENGTH))
+                    return String(localized: "提交 \(shortCommit)", bundle: .module)
+                }()
             ) {
                 HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
-                    SettingsActionButton(activity.updatingID == tool.id ? "正在更新" : "更新") {
+                    SettingsActionButton(activity.updatingID == tool.id ? String(localized: "正在更新", bundle: .module) : String(localized: "更新", bundle: .module)) {
                         activity.update(tool, noteOnCard: false)
                     }
                     .disabled(activity.busy)
-                    SettingsActionButton("卸载") {
+                    SettingsActionButton(String(localized: "卸载", bundle: .module)) {
                         kernel.uninstallExternal(id: tool.id)
                     }
                     .disabled(activity.busy)
@@ -849,19 +852,19 @@ private struct PluginSettingsCard: View {
             }
         }
         if let page {
-            SettingsInsetLabel("偏好")
+            SettingsInsetLabel(String(localized: "偏好", bundle: .module))
             ForEach(page.fields) { field in
                 fieldRow(field)
                     .disabled(!isPluginEnabled)
             }
             if !isPluginEnabled {
-                SettingsFootnote(text: "已停用。打开开关后，下面的设置才会生效。")
+                SettingsFootnote(text: String(localized: "已停用。打开开关后，下面的设置才会生效。", bundle: .module))
             }
         }
         if showsOpenShortcut {
-            SettingsInsetLabel("快捷键")
-            SettingsFootnote(text: "「打开」和「打开页面」只把这个插件展开到刘海或甲板。「直接执行」只做那一件事。「关闭」是不用这个快捷键，「默认」改回插件原来的按键。")
-            SettingsRow("打开", hint: "只展开这个插件的主页面") {
+            SettingsInsetLabel(String(localized: "快捷键", bundle: .module))
+            SettingsFootnote(text: String(localized: "「打开」和「打开页面」只把这个插件展开到刘海或甲板。「直接执行」只做那一件事。「关闭」是不用这个快捷键，「默认」改回插件原来的按键。", bundle: .module))
+            SettingsRow(String(localized: "打开", bundle: .module), hint: String(localized: "只展开这个插件的主页面", bundle: .module)) {
                 shortcutControls(
                     shortcut: openShortcut,
                     errorKey: Self.openShortcutErrorKey,
@@ -873,7 +876,7 @@ private struct PluginSettingsCard: View {
         }
         if !commands.isEmpty {
             ForEach(commands) { command in
-                SettingsRow(command.title, hint: command.showsPage ? "打开页面" : "直接执行") {
+                SettingsRow(command.title, hint: command.showsPage ? String(localized: "打开页面", bundle: .module) : String(localized: "直接执行", bundle: .module)) {
                     shortcutControls(
                         shortcut: kernel.effectiveShortcut(for: command) ?? "",
                         errorKey: command.id,
@@ -895,14 +898,14 @@ private struct PluginSettingsCard: View {
     ) -> some View {
         VStack(alignment: .trailing, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
             HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
-                ShortcutCaptureControl(shortcut: shortcut, placeholder: "无") { raw in
+                ShortcutCaptureControl(shortcut: shortcut, placeholder: String(localized: "无", bundle: .module)) { raw in
                     onCommit(raw)
                 }
-                SettingsActionButton("关闭") {
+                SettingsActionButton(String(localized: "关闭", bundle: .module)) {
                     shortcutErrors[errorKey] = nil
                     onClear()
                 }
-                SettingsActionButton("默认") {
+                SettingsActionButton(String(localized: "默认", bundle: .module)) {
                     shortcutErrors[errorKey] = nil
                     onReset()
                 }
@@ -924,7 +927,7 @@ private struct PluginSettingsCard: View {
 
     private func commitOpenShortcut(_ raw: String) {
         if let conflict = kernel.shortcutConflict(raw: raw, ignoringPluginOpenID: pluginID) {
-            shortcutErrors[Self.openShortcutErrorKey] = "已被\(conflict)占用"
+            shortcutErrors[Self.openShortcutErrorKey] = String(localized: "已被\(conflict)占用", bundle: .module)
             return
         }
         shortcutErrors[Self.openShortcutErrorKey] = nil
@@ -943,7 +946,7 @@ private struct PluginSettingsCard: View {
 
     private func commitShortcut(_ raw: String, command: CommandContribution) {
         if let conflict = kernel.shortcutConflict(raw: raw, ignoringCommandID: command.id) {
-            shortcutErrors[command.id] = "已被\(conflict)占用"
+            shortcutErrors[command.id] = String(localized: "已被\(conflict)占用", bundle: .module)
             return
         }
         shortcutErrors[command.id] = nil

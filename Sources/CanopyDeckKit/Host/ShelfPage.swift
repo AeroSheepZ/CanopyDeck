@@ -32,7 +32,7 @@ struct ShelfPage: View {
             title: share.selectedTitle,
             symbol: "square.and.arrow.up",
             targeted: shareTargeted,
-            caption: "选中一项后从这里分享"
+            caption: String(localized: "选中一项后从这里分享", bundle: .module)
         )
         .frame(width: ShelfMetric.WELL_WIDTH, alignment: .center)
         .overlay {
@@ -48,7 +48,7 @@ struct ShelfPage: View {
                     Image(systemName: "tray.and.arrow.down")
                         .font(.system(size: ShelfMetric.ICON_SIDE * 0.6, weight: .regular))
                         .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
-                    Text("把文件拖到这里")
+                    Text("把文件拖到这里", bundle: .module)
                         .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
                         .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
                 }
@@ -90,7 +90,7 @@ struct ShelfPage: View {
                 .frame(width: ShelfMetric.ICON_SIDE, height: ShelfMetric.ICON_SIDE)
             Text(item.name)
                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                .foregroundStyle(.white)
+                .foregroundStyle(FluidTheme.Ink.primary)
                 .lineLimit(2)
                 .truncationMode(.middle)
                 .multilineTextAlignment(.center)
@@ -99,7 +99,7 @@ struct ShelfPage: View {
         .padding(FluidTheme.Panel.CARD_ROW_SPACING)
         .background(
             RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                .fill(Color.white.opacity(selected ? FluidTheme.Chrome.SWITCH_ICON_BACKGROUND_OPACITY : 0))
+                .fill(selected ? FluidTheme.Surface.switchWell : Color.clear)
         )
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { store.open(item) }
@@ -112,18 +112,18 @@ struct ShelfPage: View {
 
     @ViewBuilder
     private func itemMenu(_ item: ShelfItem) -> some View {
-        Button("打开") { store.open(item) }
+        Button(String(localized: "打开", bundle: .module)) { store.open(item) }
         if case .file = item.kind {
-            Button("在访达中显示") { store.reveal(item) }
-            Button("拷贝路径") { store.copyPath(item) }
+            Button(String(localized: "在访达中显示", bundle: .module)) { store.reveal(item) }
+            Button(String(localized: "拷贝路径", bundle: .module)) { store.copyPath(item) }
         }
-        Button("快速查看") { preview(item) }
-        Button("分享") {
+        Button(String(localized: "快速查看", bundle: .module)) { preview(item) }
+        Button(String(localized: "分享", bundle: .module)) {
             let objects = store.shareObjects(for: item)
             _ = share.send(objects: objects, from: anchor.view)
         }
         Divider()
-        Button("移除") { store.remove(item) }
+        Button(String(localized: "移除", bundle: .module)) { store.remove(item) }
     }
 
     private func preview(_ item: ShelfItem) {
@@ -151,15 +151,15 @@ struct ShelfPage: View {
             VStack(spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
                 Image(systemName: symbol)
                     .font(.system(size: ShelfMetric.ICON_SIDE * 0.55, weight: .semibold))
-                    .foregroundStyle(targeted ? FluidTheme.ColorPalette.ACCENT : .white)
+                    .foregroundStyle(targeted ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary)
                 Text(title)
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(FluidTheme.Ink.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
                 Text(caption)
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                    .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+                    .foregroundStyle(FluidTheme.Ink.secondary)
                     .lineLimit(1)
             }
             .padding(FluidTheme.Panel.CARD_PADDING)
@@ -170,11 +170,11 @@ struct ShelfPage: View {
     private func wellChrome<Content: View>(targeted: Bool, @ViewBuilder content: () -> Content) -> some View {
         content()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.white.opacity(FluidTheme.Chrome.FACE_CARD_BACKGROUND_OPACITY))
+            .background(FluidTheme.Surface.faceCard)
             .overlay(
                 RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
                     .stroke(
-                        targeted ? FluidTheme.ColorPalette.ACCENT : Color.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY),
+                        targeted ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.secondary,
                         style: StrokeStyle(lineWidth: targeted ? 2 : 1, dash: ShelfMetric.DASH)
                     )
             )

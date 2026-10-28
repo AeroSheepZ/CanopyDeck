@@ -40,11 +40,11 @@ enum DiskImageInstaller {
         guard isTranslocated(bundle) || isDiskImage(bundle) else { return nil }
         switch mountedMatches().count {
         case 0:
-            return "安装包已经弹出，请重新打开 DMG 后再安装。"
+            return String(localized: "安装包已经弹出，请重新打开 DMG 后再安装。", bundle: .module)
         case 1:
             return nil
         default:
-            return "有多份安装映像，请只保留一份后再打开。"
+            return String(localized: "有多份安装映像，请只保留一份后再打开。", bundle: .module)
         }
     }
 
@@ -104,10 +104,10 @@ enum DiskImageInstaller {
     /// 保持菜单栏策略，进模态循环后再抬到状态栏层。
     private static func confirmInstall(_ relocation: Relocation) -> Bool {
         let alert = NSAlert()
-        alert.messageText = "安装 CanopyDeck"
+        alert.messageText = String(localized: "安装 CanopyDeck", bundle: .module)
         alert.informativeText = confirmMessage(relocation)
-        alert.addButton(withTitle: "安装")
-        let cancel = alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: String(localized: "安装", bundle: .module))
+        let cancel = alert.addButton(withTitle: String(localized: "取消", bundle: .module))
         cancel.keyEquivalent = "\u{1b}"
         orderAboveDiskImage(alert.window)
         return alert.runModal() == .alertFirstButtonReturn
@@ -117,13 +117,13 @@ enum DiskImageInstaller {
         let cleanup: String
         switch relocation {
         case .diskImage:
-            cleanup = "装好后会推出这张映像，并把安装包放进废纸篓。"
+            cleanup = String(localized: "装好后会推出这张映像，并把安装包放进废纸篓。", bundle: .module)
         case .looseCopy:
-            cleanup = "装好后会把这份应用放进废纸篓。"
+            cleanup = String(localized: "装好后会把这份应用放进废纸篓。", bundle: .module)
         }
-        var message = "将把它放进「应用程序」。\(cleanup)"
+        var message = String(localized: "将把它放进「应用程序」。\(cleanup)", bundle: .module)
         if !SettingsStore.shared.settings.hasFinishedPermissionOnboarding {
-            message += "装好后会打开设置，引导允许辅助功能和访达。"
+            message += String(localized: "装好后会打开设置，引导允许辅助功能和访达。", bundle: .module)
         }
         return message
     }
@@ -132,7 +132,7 @@ enum DiskImageInstaller {
         let alert = NSAlert()
         alert.messageText = "CanopyDeck"
         alert.informativeText = message
-        alert.addButton(withTitle: "好")
+        alert.addButton(withTitle: String(localized: "好", bundle: .module))
         orderAboveDiskImage(alert.window)
         alert.runModal()
     }
@@ -148,7 +148,7 @@ enum DiskImageInstaller {
     /// 先拷到临时目录并确认包完整，再换上。换不上时把旧包放回原处。
     private static func copyApp(from source: URL, to destination: URL) throws {
         guard destination.standardizedFileURL.path == applicationsPath else {
-            throw AppUpdateFailure("无法安装到应用程序文件夹")
+            throw AppUpdateFailure(String(localized: "无法安装到应用程序文件夹", bundle: .module))
         }
         let fileManager = FileManager.default
         let stagingRoot = fileManager.temporaryDirectory
@@ -161,16 +161,16 @@ enum DiskImageInstaller {
             try fileManager.createDirectory(at: stagingRoot, withIntermediateDirectories: true)
             let copied = try AppCommand.run("/usr/bin/ditto", [source.path, staged.path])
             guard copied.status == 0, fileManager.fileExists(atPath: infoPlist(staged)) else {
-                throw AppUpdateFailure("无法安装到应用程序文件夹")
+                throw AppUpdateFailure(String(localized: "无法安装到应用程序文件夹", bundle: .module))
             }
         } catch {
             try? fileManager.removeItem(at: stagingRoot)
-            throw AppUpdateFailure("无法安装到应用程序文件夹")
+            throw AppUpdateFailure(String(localized: "无法安装到应用程序文件夹", bundle: .module))
         }
         let swapped = replaceBundle(at: destination, with: staged)
         try? fileManager.removeItem(at: stagingRoot)
         guard swapped, fileManager.fileExists(atPath: infoPlist(destination)) else {
-            throw AppUpdateFailure("无法安装到应用程序文件夹")
+            throw AppUpdateFailure(String(localized: "无法安装到应用程序文件夹", bundle: .module))
         }
     }
 
@@ -208,7 +208,7 @@ enum DiskImageInstaller {
         """
         let result: (status: Int32, output: String, error: String)?
         if privileged {
-            let prompt = appleQuote("CanopyDeck 需要管理员权限才能写入「应用程序」。")
+            let prompt = appleQuote(String(localized: "CanopyDeck 需要管理员权限才能写入「应用程序」。", bundle: .module))
             let apple = "do shell script \(appleQuote(script)) with prompt \(prompt) with administrator privileges"
             result = try? AppCommand.run("/usr/bin/osascript", ["-e", apple])
         } else {
@@ -356,7 +356,6 @@ enum DiskImageInstaller {
             backing: .buffered,
             defer: false
         )
-        panel.appearance = NSAppearance(named: .darkAqua)
         panel.level = .floating
         panel.isFloatingPanel = true
         panel.hasShadow = true
@@ -394,11 +393,11 @@ enum DiskImageInstaller {
 /// 映像里的应用拷进「应用程序」时的那一块。无边框，跟映像底图同一套黑。
 private struct InstallingPanelView: View {
     var body: some View {
-        Text("正在安装到应用程序文件夹")
+        Text("正在安装到应用程序文件夹", bundle: .module)
             .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
             .foregroundStyle(FluidTheme.Ink.primary)
             .lineLimit(1)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(FluidTheme.ColorPalette.BACKGROUND)
+            .background(FluidTheme.Canvas.page)
     }
 }

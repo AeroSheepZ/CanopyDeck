@@ -109,7 +109,7 @@ public final class ExternalToolPlugin: CanopyPlugin {
                     finderPathUse: Self.registryPathUse(spec.finderPathUse),
                     listed: spec.listed
                 ) { [weak self] context in
-                    guard let self, let kernel = self.kernel else { return "工具无响应" }
+                    guard let self, let kernel = self.kernel else { return String(localized: "工具无响应", bundle: .module) }
                     let response = await self.session?.perform(commandID: spec.id, paths: context.paths)
                     if let response {
                         kernel.storeItems(response.items.map(Self.item), for: spec.id)
@@ -119,19 +119,19 @@ public final class ExternalToolPlugin: CanopyPlugin {
                         if response.share {
                             let urls = context.paths.map { URL(fileURLWithPath: $0) }
                             if kernel.hooks.share?(urls) == true {
-                                return "已打开分享"
+                                return String(localized: "已打开分享", bundle: .module)
                             }
-                            return "无法打开分享"
+                            return String(localized: "无法打开分享", bundle: .module)
                         }
                         return response.message
                     }
-                    return "工具无响应"
+                    return String(localized: "工具无响应", bundle: .module)
                 }
             })
             kernel.replaceDrops(owner: id, with: manifest.drops.map { spec in
                 DropContribution(id: spec.id, ownerID: id, title: spec.title) { [weak self] urls in
                     let response = await self?.session?.drop(dropID: spec.id, paths: urls.map(\.path))
-                    return response?.message ?? "工具无响应"
+                    return response?.message ?? String(localized: "工具无响应", bundle: .module)
                 }
             })
             kernel.replacePanels(owner: id, with: manifest.panels.map { spec in
@@ -393,7 +393,7 @@ final class ToolSession: @unchecked Sendable {
             send(make(requestID))
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: Self.RESPONSE_TIMEOUT_NANOSECONDS)
-                self?.finish(requestID: requestID, result: ToolCallResult(message: "工具无响应", items: []))
+                self?.finish(requestID: requestID, result: ToolCallResult(message: String(localized: "工具无响应", bundle: .module), items: []))
             }
         }
     }
@@ -411,7 +411,7 @@ final class ToolSession: @unchecked Sendable {
         waiters.removeAll()
         waiterLock.unlock()
         for waiter in pending.values {
-            waiter(ToolCallResult(message: "工具已退出", items: []))
+            waiter(ToolCallResult(message: String(localized: "工具已退出", bundle: .module), items: []))
         }
     }
 }

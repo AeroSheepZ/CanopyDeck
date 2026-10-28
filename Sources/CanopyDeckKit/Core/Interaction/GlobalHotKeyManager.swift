@@ -75,7 +75,7 @@ public struct GlobalHotKey: Hashable, Sendable, CustomStringConvertible {
         if modifiers.contains(.option) { symbols.append("⌥") }
         if modifiers.contains(.shift) { symbols.append("⇧") }
         if modifiers.contains(.command) { symbols.append("⌘") }
-        symbols.append(keyChar == "space" ? "空格" : (keyChar.count == 1 ? keyChar.uppercased() : keyChar))
+        symbols.append(keyChar == "space" ? String(localized: "空格", bundle: .module) : (keyChar.count == 1 ? keyChar.uppercased() : keyChar))
         return symbols
     }
 
@@ -111,18 +111,21 @@ public enum GlobalHotKeyError: Error, Equatable, Sendable {
         switch self {
         case .conflict(let shortcut, let existingPluginID):
             return (
-                "快捷键 \(shortcut) 冲突",
-                "已被 \(ownerName(existingPluginID)) 占用。点快捷键可以改成别的组合"
+                String(localized: "快捷键 \(shortcut) 冲突", bundle: .module),
+                {
+                    let owner = ownerName(existingPluginID)
+                    return String(localized: "已被 \(owner) 占用。点快捷键可以改成别的组合", bundle: .module)
+                }()
             )
         case .invalidFormat(let shortcut):
             return (
-                "快捷键 \(shortcut) 格式无效",
-                "必须包含修饰键，以及字母、数字或空格"
+                String(localized: "快捷键 \(shortcut) 格式无效", bundle: .module),
+                String(localized: "必须包含修饰键，以及字母、数字或空格", bundle: .module)
             )
         case .systemRegistrationFailed(let shortcut):
             return (
-                "快捷键 \(shortcut) 注册失败",
-                "系统拒绝了这次热键占用，命令仍可从启动器或当前插件的耳翼触发"
+                String(localized: "快捷键 \(shortcut) 注册失败", bundle: .module),
+                String(localized: "系统拒绝了这次热键占用，命令仍可从启动器或当前插件的耳翼触发", bundle: .module)
             )
         }
     }

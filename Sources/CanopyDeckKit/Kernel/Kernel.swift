@@ -646,13 +646,13 @@ public final class Kernel {
         ignoringCommandID: String? = nil,
         ignoringPluginOpenID: String? = nil
     ) -> String? {
-        guard let hotKey = GlobalHotKey(shortcut: raw) else { return "格式无效" }
+        guard let hotKey = GlobalHotKey(shortcut: raw) else { return String(localized: "格式无效", bundle: .module) }
         let settings = settingsProvider()
         let editingLauncher = ignoringCommandID == nil && ignoringPluginOpenID == nil
         if !editingLauncher,
            let launcher = GlobalHotKey(shortcut: settings.launcherShortcut),
            launcher.rawRepresentation == hotKey.rawRepresentation {
-            return "召唤"
+            return String(localized: "召唤", bundle: .module)
         }
         for (pluginID, shortcut) in settings.pluginOpenShortcuts {
             if pluginID == ignoringPluginOpenID { continue }
@@ -660,7 +660,7 @@ public final class Kernel {
                   let existing = GlobalHotKey(shortcut: shortcut),
                   existing.rawRepresentation == hotKey.rawRepresentation else { continue }
             let name = plugins.first { $0.id == pluginID }?.displayName ?? pluginID
-            return "\(name) 的打开"
+            return String(localized: "\(name) 的打开", bundle: .module)
         }
         for command in commands {
             if command.id == ignoringCommandID { continue }
@@ -834,7 +834,7 @@ public final class Kernel {
 
     /// 取访达路径。钩子没接上时返回失败，不猜测路径。
     func finderContext() async -> FinderContext {
-        await hooks.finder?() ?? FinderContext(paths: [], failure: "访达服务未安装")
+        await hooks.finder?() ?? FinderContext(paths: [], failure: String(localized: "访达服务未安装", bundle: .module))
     }
 
     public func performCommand(_ id: String, paths: [String]? = nil) async -> CommandRunResult {

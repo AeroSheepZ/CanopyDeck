@@ -45,7 +45,7 @@ final class ShelfShare {
     }
 
     var selectedTitle: String {
-        providers.first { $0.id == selectedID }?.title ?? "隔空投送"
+        providers.first { $0.id == selectedID }?.title ?? String(localized: "隔空投送", bundle: .module)
     }
 
     func reloadProviders() {
@@ -63,7 +63,7 @@ final class ShelfShare {
             found.append(ShelfShareProvider(id: title, title: title, systemMenu: false, airDrop: false))
             resolved[title] = service
         }
-        found.append(ShelfShareProvider(id: Self.systemMenuID, title: "系统分享菜单", systemMenu: true, airDrop: false))
+        found.append(ShelfShareProvider(id: Self.systemMenuID, title: String(localized: "系统分享菜单", bundle: .module), systemMenu: true, airDrop: false))
         services = resolved
         providers = found
         if !found.contains(where: { $0.id == selectedID }) {
@@ -109,8 +109,8 @@ final class ShelfShare {
         panel.allowsMultipleSelection = true
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
-        panel.title = "选择要分享的文件"
-        panel.message = "选中的文件会用\(selectedTitle)发送"
+        panel.title = String(localized: "选择要分享的文件", bundle: .module)
+        panel.message = String(localized: "选中的文件会用\(selectedTitle)发送", bundle: .module)
         NSApp.activate()
         guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
         _ = send(objects: panel.urls, from: view)
@@ -166,8 +166,8 @@ final class ShelfShare {
 
     private func noteFailure() {
         MessageCenter.shared.presentPrompt(
-            title: "分享",
-            body: "无法打开分享",
+            title: String(localized: "分享", bundle: .module),
+            body: String(localized: "无法打开分享", bundle: .module),
             systemImage: "airdrop",
             isFailure: true,
             items: []
@@ -213,7 +213,7 @@ public enum ShelfHost {
                 DropContribution(
                     id: ShelfPlugin.dropID,
                     ownerID: owner,
-                    title: "放入暂存架",
+                    title: String(localized: "放入暂存架", bundle: .module),
                     approach: true
                 ) { urls in
                     ShelfStore.shared.add(files: urls)

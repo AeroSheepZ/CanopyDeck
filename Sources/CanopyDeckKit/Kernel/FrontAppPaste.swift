@@ -5,7 +5,7 @@ import CoreGraphics
 @MainActor
 public enum FrontAppPaste {
     /// 粘贴已经发出时，外壳展示这句，替换工具自己的写回结果。
-    public static let pastedMessage = "已粘贴"
+    public static let pastedMessage = String(localized: "已粘贴", bundle: .module)
     /// 美式键盘 V。粘贴是 Command 加这一键。
     private static let ANSI_V: CGKeyCode = 9
     /// 激活先前的应用之后再发键。实况窗口当时可能正是键窗，不等的话按键会进搜索框。

@@ -17,7 +17,7 @@ struct SettingsPage<Content: View>: View {
             .padding(FluidTheme.Panel.CARD_PADDING)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .background(FluidTheme.ColorPalette.BACKGROUND)
+        .background(FluidTheme.Canvas.page)
     }
 }
 

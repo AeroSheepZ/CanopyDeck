@@ -44,27 +44,27 @@ enum AppMainMenu {
 
     private static func applicationItem(target: AppDelegate) -> NSMenuItem {
         let menu = NSMenu(title: "CanopyDeck")
-        menu.addItem(item("关于 CanopyDeck", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), target: NSApp))
+        menu.addItem(item(String(localized: "关于 CanopyDeck", bundle: .module), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), target: NSApp))
         menu.addItem(.separator())
-        menu.addItem(item("设置…", action: #selector(AppDelegate.showSettings(_:)), key: ",", target: target))
+        menu.addItem(item(String(localized: "设置…", bundle: .module), action: #selector(AppDelegate.showSettings(_:)), key: ",", target: target))
         menu.addItem(.separator())
-        let services = NSMenuItem(title: "服务", action: nil, keyEquivalent: "")
+        let services = NSMenuItem(title: String(localized: "服务", bundle: .module), action: nil, keyEquivalent: "")
         let servicesMenu = NSMenu()
         services.submenu = servicesMenu
         NSApp.servicesMenu = servicesMenu
         menu.addItem(services)
         menu.addItem(.separator())
-        menu.addItem(item("隐藏 CanopyDeck", action: #selector(NSApplication.hide(_:)), key: "h", target: NSApp))
+        menu.addItem(item(String(localized: "隐藏 CanopyDeck", bundle: .module), action: #selector(NSApplication.hide(_:)), key: "h", target: NSApp))
         menu.addItem(item(
-            "隐藏其他",
+            String(localized: "隐藏其他", bundle: .module),
             action: #selector(NSApplication.hideOtherApplications(_:)),
             key: "h",
             modifiers: [.command, .option],
             target: NSApp
         ))
-        menu.addItem(item("显示全部", action: #selector(NSApplication.unhideAllApplications(_:)), target: NSApp))
+        menu.addItem(item(String(localized: "显示全部", bundle: .module), action: #selector(NSApplication.unhideAllApplications(_:)), target: NSApp))
         menu.addItem(.separator())
-        menu.addItem(item("退出 CanopyDeck", action: #selector(NSApplication.terminate(_:)), key: "q", target: NSApp))
+        menu.addItem(item(String(localized: "退出 CanopyDeck", bundle: .module), action: #selector(NSApplication.terminate(_:)), key: "q", target: NSApp))
 
         let top = NSMenuItem()
         top.submenu = menu
@@ -72,26 +72,26 @@ enum AppMainMenu {
     }
 
     private static func editItem() -> NSMenuItem {
-        let menu = NSMenu(title: "编辑")
-        menu.addItem(item("撤销", action: #selector(EditMenuActions.undo(_:)), key: "z"))
-        menu.addItem(item("重做", action: #selector(EditMenuActions.redo(_:)), key: "z", modifiers: [.command, .shift]))
+        let menu = NSMenu(title: String(localized: "编辑", bundle: .module))
+        menu.addItem(item(String(localized: "撤销", bundle: .module), action: #selector(EditMenuActions.undo(_:)), key: "z"))
+        menu.addItem(item(String(localized: "重做", bundle: .module), action: #selector(EditMenuActions.redo(_:)), key: "z", modifiers: [.command, .shift]))
         menu.addItem(.separator())
-        menu.addItem(item("剪切", action: #selector(EditMenuActions.cut(_:)), key: "x"))
-        menu.addItem(item("复制", action: #selector(EditMenuActions.copy(_:)), key: "c"))
-        menu.addItem(item("粘贴", action: #selector(EditMenuActions.paste(_:)), key: "v"))
-        menu.addItem(item("删除", action: #selector(EditMenuActions.delete(_:))))
-        menu.addItem(item("全选", action: #selector(EditMenuActions.selectAll(_:)), key: "a"))
+        menu.addItem(item(String(localized: "剪切", bundle: .module), action: #selector(EditMenuActions.cut(_:)), key: "x"))
+        menu.addItem(item(String(localized: "复制", bundle: .module), action: #selector(EditMenuActions.copy(_:)), key: "c"))
+        menu.addItem(item(String(localized: "粘贴", bundle: .module), action: #selector(EditMenuActions.paste(_:)), key: "v"))
+        menu.addItem(item(String(localized: "删除", bundle: .module), action: #selector(EditMenuActions.delete(_:))))
+        menu.addItem(item(String(localized: "全选", bundle: .module), action: #selector(EditMenuActions.selectAll(_:)), key: "a"))
         let top = NSMenuItem()
         top.submenu = menu
         return top
     }
 
     private static func windowItem() -> NSMenuItem {
-        let menu = NSMenu(title: "窗口")
-        menu.addItem(item("最小化", action: #selector(NSWindow.performMiniaturize(_:)), key: "m"))
-        menu.addItem(item("缩放", action: #selector(NSWindow.performZoom(_:))))
+        let menu = NSMenu(title: String(localized: "窗口", bundle: .module))
+        menu.addItem(item(String(localized: "最小化", bundle: .module), action: #selector(NSWindow.performMiniaturize(_:)), key: "m"))
+        menu.addItem(item(String(localized: "缩放", bundle: .module), action: #selector(NSWindow.performZoom(_:))))
         menu.addItem(.separator())
-        menu.addItem(item("关闭", action: #selector(NSWindow.performClose(_:)), key: "w"))
+        menu.addItem(item(String(localized: "关闭", bundle: .module), action: #selector(NSWindow.performClose(_:)), key: "w"))
         let top = NSMenuItem()
         top.submenu = menu
         NSApp.windowsMenu = menu

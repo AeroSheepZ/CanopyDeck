@@ -74,7 +74,7 @@ public enum KernelMCPBridge {
         let kernel = Kernel.shared
         guard let data = line.data(using: .utf8),
               let request = try? JSONDecoder().decode(MCPRequest.self, from: data) else {
-            return encode(MCPReply(id: "", text: "无法解析"))
+            return encode(MCPReply(id: "", text: String(localized: "无法解析", bundle: .module)))
         }
         let text: String
         switch request.op {
@@ -83,7 +83,7 @@ public enum KernelMCPBridge {
         case "call":
             guard let commandID = request.commandID,
                   kernel.commandsForLocalAgent().contains(where: { $0.id == commandID }) else {
-                text = "这条命令没有对 MCP 开放"
+                text = String(localized: "这条命令没有对 MCP 开放", bundle: .module)
                 break
             }
             let result = await kernel.performCommand(commandID, paths: request.paths)
@@ -93,7 +93,7 @@ public enum KernelMCPBridge {
         case "status":
             text = statusReport(kernel)
         default:
-            text = "未知操作"
+            text = String(localized: "未知操作", bundle: .module)
         }
         return encode(MCPReply(id: request.id, text: text))
     }
@@ -101,7 +101,7 @@ public enum KernelMCPBridge {
     /// 把登记表里的状态写成文本。图只留下说明和排行，不交曲线采样。
     private static func statusReport(_ kernel: Kernel) -> String {
         if kernel.statuses.isEmpty {
-            return "没有正在登记的状态"
+            return String(localized: "没有正在登记的状态", bundle: .module)
         }
         return kernel.statuses.map { statusBlock($0, kernel: kernel) }.joined(separator: "\n\n")
     }
@@ -144,10 +144,10 @@ public enum KernelMCPBridge {
 
     private static func levelTitle(_ level: CanopyDeckKit.StatusLevel) -> String {
         switch level {
-        case .quiet: return "静默"
-        case .notice: return "提示"
-        case .warning: return "告警"
-        case .critical: return "严重"
+        case .quiet: return String(localized: "静默", bundle: .module)
+        case .notice: return String(localized: "提示", bundle: .module)
+        case .warning: return String(localized: "告警", bundle: .module)
+        case .critical: return String(localized: "严重", bundle: .module)
         }
     }
 

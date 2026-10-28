@@ -4,7 +4,7 @@ import Foundation
 @MainActor
 final class FinderServicePlugin: CanopyPlugin {
     let id = "com.canopydeck.service.finder"
-    let displayName = "访达"
+    let displayName = String(localized: "访达", bundle: .module)
     let isService = true
 
     func activate(_ kernel: Kernel) {
@@ -15,7 +15,7 @@ final class FinderServicePlugin: CanopyPlugin {
             } catch let failure as FinderTargetResolver.Failure {
                 return FinderContext(paths: [], failure: failure.message)
             } catch {
-                return FinderContext(paths: [], failure: "无法读取访达")
+                return FinderContext(paths: [], failure: String(localized: "无法读取访达", bundle: .module))
             }
         }
     }

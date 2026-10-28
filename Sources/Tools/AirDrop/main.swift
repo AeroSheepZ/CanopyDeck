@@ -11,11 +11,11 @@ enum AirDropToolMain {
         let peer = ToolPeer.stdio()
         peer.send(.hello(ToolManifest(
             id: pluginID,
-            name: "暂存架",
+            name: String(localized: "暂存架", bundle: .module),
             commands: [
                 ToolCommandSpec(
                     id: sendCommandID,
-                    title: "隔空投送选中项",
+                    title: String(localized: "隔空投送选中项", bundle: .module),
                     systemImage: "airdrop",
                     shortcut: "ctrl+opt+a",
                     needsFinderTargets: true,
@@ -26,7 +26,7 @@ enum AirDropToolMain {
             panels: [
                 ToolPanelSpec(
                     id: panelID,
-                    title: "暂存架",
+                    title: String(localized: "暂存架", bundle: .module),
                     systemImage: "tray.and.arrow.down",
                     shelf: true
                 )
@@ -38,7 +38,7 @@ enum AirDropToolMain {
                 let share = !paths.isEmpty
                 peer.send(.result(
                     requestID: requestID,
-                    message: share ? "已打开分享" : "访达里没有选中的项目",
+                    message: share ? String(localized: "已打开分享", bundle: .module) : String(localized: "访达里没有选中的项目", bundle: .module),
                     items: [],
                     share: share
                 ))

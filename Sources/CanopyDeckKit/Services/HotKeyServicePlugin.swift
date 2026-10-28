@@ -6,7 +6,7 @@ final class HotKeyServicePlugin: CanopyPlugin {
     static let serviceID = "com.canopydeck.service.hotkey"
 
     let id = HotKeyServicePlugin.serviceID
-    let displayName = "热键"
+    let displayName = String(localized: "热键", bundle: .module)
     let isService = true
 
     private let manager: GlobalHotKeyManager

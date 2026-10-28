@@ -6,9 +6,9 @@ import CanopyDeckKit
 @MainActor
 enum NotchPreferenceCatalog {
     /// 只在物理刘海屏上生效的说明
-    static let NOTCH_ONLY_HINT = "仅对内建刘海屏生效"
+    static let NOTCH_ONLY_HINT = String(localized: "仅对内建刘海屏生效", bundle: .module)
     /// 刘海外壳关掉时，设置窗口在这一页底下补的一句。
-    static let SHELL_DISABLED_NOTE = "刘海已关闭。这些设置会保留，重新打开后生效。"
+    static let SHELL_DISABLED_NOTE = String(localized: "刘海已关闭。这些设置会保留，重新打开后生效。", bundle: .module)
     /// 毫秒步进的单位。
     static let MILLISECONDS_UNIT = "ms"
 
@@ -54,49 +54,49 @@ enum NotchPreferenceCatalog {
 
     static func sections() -> [Section] {
         [
-        Section(id: "timing", title: "交互时序", rows: [
+        Section(id: "timing", title: String(localized: "交互时序", bundle: .module), rows: [
             .milliseconds(
                 id: "hoverExpandDelayMs",
-                title: "悬停响应延迟",
+                title: String(localized: "悬停响应延迟", bundle: .module),
                 keyPath: \.hoverExpandDelayMs,
                 range: SettingsLimits.HOVER_EXPAND_DELAY_MS,
                 step: SettingsLimits.HOVER_EXPAND_DELAY_STEP_MS
             ),
             .milliseconds(
                 id: "collapseDelayMs",
-                title: "移出后多久收起",
+                title: String(localized: "移出后多久收起", bundle: .module),
                 keyPath: \.collapseDelayMs,
                 range: SettingsLimits.COLLAPSE_DELAY_MS,
                 step: SettingsLimits.COLLAPSE_DELAY_STEP_MS
             )
         ]),
-        Section(id: "summon", title: "唤出与收起", rows: [
+        Section(id: "summon", title: String(localized: "唤出与收起", bundle: .module), rows: [
             .toggle(
                 id: "enableClickOutsideToCollapse",
-                title: "点击岛外收起",
-                hint: "仅展开态生效，只收起不打断底层点击",
+                title: String(localized: "点击岛外收起", bundle: .module),
+                hint: String(localized: "仅展开态生效，只收起不打断底层点击", bundle: .module),
                 keyPath: \.enableClickOutsideToCollapse,
                 enablement: .always
             ),
             .toggle(
                 id: "enableEscapeToCollapse",
-                title: "按 Esc 收起",
+                title: String(localized: "按 Esc 收起", bundle: .module),
                 hint: nil,
                 keyPath: \.enableEscapeToCollapse,
                 enablement: .always
             )
         ]),
-        Section(id: "appearance", title: "耳翼", rows: [
+        Section(id: "appearance", title: String(localized: "耳翼", bundle: .module), rows: [
             .toggle(
                 id: "showLeadingWingContent",
-                title: "左耳翼",
+                title: String(localized: "左耳翼", bundle: .module),
                 hint: NOTCH_ONLY_HINT,
                 keyPath: \.showLeadingWingContent,
                 enablement: .notchedScreen
             ),
             .toggle(
                 id: "showTrailingWingContent",
-                title: "右耳翼",
+                title: String(localized: "右耳翼", bundle: .module),
                 hint: NOTCH_ONLY_HINT,
                 keyPath: \.showTrailingWingContent,
                 enablement: .notchedScreen

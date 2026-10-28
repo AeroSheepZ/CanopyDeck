@@ -47,10 +47,11 @@ public final class ShellUpdateCenter {
         case .idle, .checking:
             return ""
         case .available(let version):
-            return "更新到 \(version)"
+            return String(localized: "更新到 \(version)", bundle: .module)
         case .downloading(let fraction):
-            guard fraction >= 0 else { return "正在下载" }
-            return "正在下载 \(Int((fraction * 100).rounded()))%"
+            guard fraction >= 0 else { return String(localized: "正在下载", bundle: .module) }
+            let percent = Int((fraction * 100).rounded())
+            return String(localized: "正在下载 \(percent)%", bundle: .module)
         case .failed(let message):
             return message
         }
@@ -92,7 +93,7 @@ public final class ShellUpdateCenter {
 
     public func start() {
         guard let onStart else {
-            noteFailed("更新没有接入")
+            noteFailed(String(localized: "更新没有接入", bundle: .module))
             return
         }
         onStart()

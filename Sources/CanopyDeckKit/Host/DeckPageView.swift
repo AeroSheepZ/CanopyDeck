@@ -12,13 +12,13 @@ public enum ShellChromeAction: String, Hashable {
     public var title: String {
         switch self {
         case .resumeMenuBar:
-            return "启用指标和甲板"
+            return String(localized: "启用指标和甲板", bundle: .module)
         case .update:
             return ShellUpdateCenter.shared.buttonTitle
         case .openSettings:
-            return "设置…"
+            return String(localized: "设置…", bundle: .module)
         case .quit:
-            return "退出 CanopyDeck"
+            return String(localized: "退出 CanopyDeck", bundle: .module)
         }
     }
 }

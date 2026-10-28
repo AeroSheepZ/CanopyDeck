@@ -15,11 +15,11 @@ public enum PermissionType: String, Sendable, CaseIterable, Identifiable {
     public var displayName: String {
         switch self {
         case .accessibility:
-            return "辅助功能"
+            return String(localized: "辅助功能", bundle: .module)
         case .screenCapture:
-            return "屏幕录制"
+            return String(localized: "屏幕录制", bundle: .module)
         case .finderAutomation:
-            return "自动化（Finder）"
+            return String(localized: "自动化（Finder）", bundle: .module)
         }
     }
     
@@ -27,11 +27,11 @@ public enum PermissionType: String, Sendable, CaseIterable, Identifiable {
     public var explanation: String {
         switch self {
         case .accessibility:
-            return "用于感知全局光标位置，驱动顶边缘碰顶与悬停唤出。"
+            return String(localized: "用于感知全局光标位置，驱动顶边缘碰顶与悬停唤出。", bundle: .module)
         case .screenCapture:
-            return "当前版本尚无截图类能力，仅保留状态探针，不会索取授权。"
+            return String(localized: "当前版本尚无截图类能力，仅保留状态探针，不会索取授权。", bundle: .module)
         case .finderAutomation:
-            return "用于读取当前访达窗口里选中的文件或目录；没有选中项时读取窗口正在显示的目录。"
+            return String(localized: "用于读取当前访达窗口里选中的文件或目录；没有选中项时读取窗口正在显示的目录。", bundle: .module)
         }
     }
     

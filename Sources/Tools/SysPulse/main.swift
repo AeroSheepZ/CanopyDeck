@@ -24,10 +24,10 @@ enum SysPulseToolMain {
     static let COMPACT_POWER = "power"
     static let COMPACT_NETWORK = "network"
     static let LABEL_CPU = "CPU"
-    static let LABEL_MEMORY = "内存"
-    static let LABEL_DISK = "磁盘"
-    static let LABEL_POWER = "电源"
-    static let LABEL_NETWORK = "网络"
+    static let LABEL_MEMORY = String(localized: "内存", bundle: .module)
+    static let LABEL_DISK = String(localized: "磁盘", bundle: .module)
+    static let LABEL_POWER = String(localized: "电源", bundle: .module)
+    static let LABEL_NETWORK = String(localized: "网络", bundle: .module)
     /// 紧凑网络一边的宽度：四位数字加一个单位字母，上下行拼起来长度不变。
     static let COMPACT_RATE_DIGITS = 4
     static let BYTES_PER_GIBIBYTE: Double = 1_073_741_824
@@ -43,10 +43,10 @@ enum SysPulseToolMain {
     static let PID_BUFFER_START = 512
     static let PID_BUFFER_LIMIT = 8192
     static let PROCESS_NAME_BYTES = 256
-    static let THERMAL_NOMINAL = "正常"
-    static let THERMAL_FAIR = "偏热"
-    static let THERMAL_SERIOUS = "严重"
-    static let THERMAL_CRITICAL = "危急"
+    static let THERMAL_NOMINAL = String(localized: "正常", bundle: .module)
+    static let THERMAL_FAIR = String(localized: "偏热", bundle: .module)
+    static let THERMAL_SERIOUS = String(localized: "严重", bundle: .module)
+    static let THERMAL_CRITICAL = String(localized: "危急", bundle: .module)
     static let STATISTICS_KEY = "Statistics"
     static let BYTES_READ_KEY = "Bytes (Read)"
     static let BYTES_WRITTEN_KEY = "Bytes (Write)"
@@ -56,11 +56,11 @@ enum SysPulseToolMain {
         let state = SamplerState()
         peer.send(.hello(ToolManifest(
             id: pluginID,
-            name: "系统监控",
+            name: String(localized: "系统监控", bundle: .module),
             preferences: [
                 .picker(
                     id: "primaryMetric",
-                    label: "紧凑指标",
+                    label: String(localized: "紧凑指标", bundle: .module),
                     options: [
                         ToolPreferenceOption(value: COMPACT_CPU, label: LABEL_CPU),
                         ToolPreferenceOption(value: COMPACT_MEMORY, label: LABEL_MEMORY),
@@ -72,7 +72,7 @@ enum SysPulseToolMain {
                 ),
                 .stepper(
                     id: "highLoadThreshold",
-                    label: "CPU 告警（%）",
+                    label: String(localized: "CPU 告警（%）", bundle: .module),
                     min: HIGH_LOAD_THRESHOLD_MIN,
                     max: HIGH_LOAD_THRESHOLD_MAX,
                     step: HIGH_LOAD_THRESHOLD_STEP,
@@ -80,7 +80,7 @@ enum SysPulseToolMain {
                 ),
                 .stepper(
                     id: "memoryAlertThreshold",
-                    label: "内存告警（%）",
+                    label: String(localized: "内存告警（%）", bundle: .module),
                     min: HIGH_LOAD_THRESHOLD_MIN,
                     max: HIGH_LOAD_THRESHOLD_MAX,
                     step: HIGH_LOAD_THRESHOLD_STEP,
@@ -88,12 +88,12 @@ enum SysPulseToolMain {
                 ),
                 .toggle(
                     id: "thermalAlert",
-                    label: "热状态计入告警",
+                    label: String(localized: "热状态计入告警", bundle: .module),
                     defaultValue: true
                 ),
                 .stepper(
                     id: "refreshInterval",
-                    label: "刷新间隔（秒）",
+                    label: String(localized: "刷新间隔（秒）", bundle: .module),
                     min: REFRESH_INTERVAL_MIN,
                     max: REFRESH_INTERVAL_MAX,
                     step: REFRESH_INTERVAL_STEP,
@@ -231,13 +231,17 @@ final class SamplerState: @unchecked Sendable {
         }
         if let network {
             figures.append(.rates(
-                label: "网络",
-                detail: "下行 \(Self.rateText(network.down)) · 上行 \(Self.rateText(network.up))",
+                label: String(localized: "网络", bundle: .module),
+                detail: {
+                    let down = Self.rateText(network.down)
+                    let up = Self.rateText(network.up)
+                    return String(localized: "下行 \(down) · 上行 \(up)", bundle: .module)
+                }(),
                 history: networkWave
             ))
         }
         if !processes.isEmpty {
-            figures.append(.ranks(label: "进程", rows: processes))
+            figures.append(.ranks(label: String(localized: "进程", bundle: .module), rows: processes))
         }
 
         let compact = Self.compactReadout(
@@ -362,14 +366,14 @@ final class SamplerState: @unchecked Sendable {
         let swap = Double(swapUsed)
         let span = used + free + swap
         var segments = [
-            StatusMeter(label: "已用", fraction: span > 0 ? used / span : 0),
-            StatusMeter(label: "空闲", fraction: span > 0 ? free / span : 0)
+            StatusMeter(label: String(localized: "已用", bundle: .module), fraction: span > 0 ? used / span : 0),
+            StatusMeter(label: String(localized: "空闲", bundle: .module), fraction: span > 0 ? free / span : 0)
         ]
         if swap > 0, span > 0 {
-            segments.append(StatusMeter(label: "交换", fraction: swap / span))
+            segments.append(StatusMeter(label: String(localized: "交换", bundle: .module), fraction: swap / span))
         }
         let detail = "\(Self.gigabytes(memory.used)) / \(Self.gigabytes(memory.total)) GB"
-        return .stacked(label: "内存", segments: segments, detail: detail, accent: accent)
+        return .stacked(label: String(localized: "内存", bundle: .module), segments: segments, detail: detail, accent: accent)
     }
 
     private func diskFigure(
@@ -379,11 +383,13 @@ final class SamplerState: @unchecked Sendable {
         let fraction = disk.total > 0 ? Double(disk.used) / Double(disk.total) : 0
         var parts = ["\(Self.diskPercent(disk))%"]
         if let rates {
-            parts.append("读 \(Self.rateText(rates.read))")
-            parts.append("写 \(Self.rateText(rates.write))")
+            let read = Self.rateText(rates.read)
+            let write = Self.rateText(rates.write)
+            parts.append(String(localized: "读 \(read)", bundle: .module))
+            parts.append(String(localized: "写 \(write)", bundle: .module))
         }
         return .meter(
-            label: "磁盘",
+            label: String(localized: "磁盘", bundle: .module),
             fraction: fraction,
             detail: parts.joined(separator: " · "),
             accent: false
@@ -395,9 +401,9 @@ final class SamplerState: @unchecked Sendable {
         if let watts = battery.watts {
             parts.append(String(format: "%.1f W", watts))
         }
-        parts.append(battery.onAC ? "接通电源" : "使用电池")
+        parts.append(battery.onAC ? String(localized: "接通电源", bundle: .module) : String(localized: "使用电池", bundle: .module))
         return .meter(
-            label: "电源",
+            label: String(localized: "电源", bundle: .module),
             fraction: battery.fraction,
             detail: parts.joined(separator: " · "),
             accent: false

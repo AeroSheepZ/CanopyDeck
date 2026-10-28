@@ -7,25 +7,25 @@ extension Kernel {
         install(FinderServicePlugin())
         install(ExternalToolPlugin(
             id: "com.canopydeck.plugin.syspulse",
-            displayName: "系统监控",
+            displayName: String(localized: "系统监控", bundle: .module),
             executableName: "CanopySysPulse",
             publishesStatus: true
         ))
         install(ExternalToolPlugin(
             id: "com.canopydeck.plugin.openinterminal",
-            displayName: "在终端打开",
+            displayName: String(localized: "在终端打开", bundle: .module),
             executableName: "CanopyOpenInTerminal",
             serviceDependencies: ["com.canopydeck.service.finder"]
         ))
         // 剪贴板只提醒，不预留指标位。
         install(ExternalToolPlugin(
             id: "com.canopydeck.plugin.clipboard",
-            displayName: "剪贴板",
+            displayName: String(localized: "剪贴板", bundle: .module),
             executableName: "CanopyClipboard"
         ))
         install(ExternalToolPlugin(
             id: "com.canopydeck.plugin.airdrop",
-            displayName: "暂存架",
+            displayName: String(localized: "暂存架", bundle: .module),
             executableName: "CanopyAirDrop"
         ))
     }

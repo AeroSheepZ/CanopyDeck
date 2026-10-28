@@ -39,7 +39,7 @@ public struct DeckContentView: View {
                     pageTitle(selectedStatus.ownerID)
                     statusCard(selectedStatus, fills: true)
                 } else {
-                    Text("没有正在登记的状态")
+                    Text("没有正在登记的状态", bundle: .module)
                         .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
                         .foregroundStyle(FluidTheme.Ink.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -58,7 +58,7 @@ public struct DeckContentView: View {
                 .foregroundStyle(FluidTheme.Ink.primary)
                 .lineLimit(1)
             if isAwaitingSample(selectedStatus) {
-                Text("正在采样")
+                Text("正在采样", bundle: .module)
                     .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
                     .foregroundStyle(FluidTheme.Ink.caption)
                     .lineLimit(1)
@@ -431,11 +431,11 @@ private struct FinderCommandCard: View {
     @ViewBuilder
     private var targetHeader: some View {
         if !preview.hasLoaded {
-            targetNote("正在读取访达里选中的项目")
+            targetNote(String(localized: "正在读取访达里选中的项目", bundle: .module))
         } else if let failure = preview.failure, !failure.isEmpty {
             targetNote(failure)
         } else if preview.paths.isEmpty {
-            targetNote("访达里没有选中的项目")
+            targetNote(String(localized: "访达里没有选中的项目", bundle: .module))
         } else if preview.paths.count == 1, let path = preview.paths.first {
             HStack(alignment: .center, spacing: FluidTheme.Chrome.FACE_CARD_ITEM_SPACING) {
                 fileIcon(path, side: FluidTheme.Chrome.FINDER_TARGET_ICON_SIZE)
@@ -453,7 +453,7 @@ private struct FinderCommandCard: View {
             }
         } else {
             VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-                targetNote("选中了 \(preview.paths.count) 项")
+                targetNote(String(localized: "选中了 \(preview.paths.count) 项", bundle: .module))
                 let visible = Array(preview.paths.prefix(FluidTheme.Chrome.FINDER_TARGET_MAX_VISIBLE))
                 ForEach(Array(visible.enumerated()), id: \.offset) { _, path in
                     HStack(spacing: FluidTheme.Chrome.FACE_CARD_ITEM_SPACING) {
@@ -466,7 +466,7 @@ private struct FinderCommandCard: View {
                 }
                 let hidden = preview.paths.count - visible.count
                 if hidden > 0 {
-                    targetNote("还有 \(hidden) 项")
+                    targetNote(String(localized: "还有 \(hidden) 项", bundle: .module))
                 }
             }
         }
@@ -488,17 +488,17 @@ private struct FinderCommandCard: View {
         guard preview.hasLoaded, preview.failure == nil else { return nil }
         switch command.finderPathUse {
         case .item:
-            guard preview.paths.count == 1, let path = preview.paths.first else { return "需要只选中一项" }
+            guard preview.paths.count == 1, let path = preview.paths.first else { return String(localized: "需要只选中一项", bundle: .module) }
             return displayPath(path)
         case .parent:
-            guard preview.paths.count == 1, let path = preview.paths.first else { return "需要只选中一项" }
+            guard preview.paths.count == 1, let path = preview.paths.first else { return String(localized: "需要只选中一项", bundle: .module) }
             return displayPath(parentDirectory(of: path))
         case .all:
             if preview.paths.count == 1, let path = preview.paths.first {
                 return displayPath(path)
             }
             if preview.paths.count > 1 {
-                return "复制 \(preview.paths.count) 条路径"
+                return String(localized: "复制 \(preview.paths.count) 条路径", bundle: .module)
             }
             return nil
         case nil:
@@ -553,10 +553,10 @@ private struct CommandKeycaps: View {
             ForEach(symbols, id: \.self) { symbol in
                 Text(symbol)
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
-                    .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY))
+                    .foregroundStyle(FluidTheme.Ink.primary)
                     .padding(.horizontal, FluidTheme.Panel.KEYCAP_HORIZONTAL_PADDING)
                     .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
-                    .background(Color.white.opacity(FluidTheme.Panel.ACTION_BACKGROUND_OPACITY))
+                    .background(FluidTheme.Surface.action)
                     .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
             }
         }
@@ -574,7 +574,7 @@ struct StatusLineView: View {
         HStack(alignment: .center, spacing: FluidTheme.Chrome.COMPACT_STATUS_ICON_SPACING) {
             Image(systemName: status.systemImage)
                 .font(.system(size: FluidTheme.Chrome.COMPACT_STATUS_ICON_FONT_SIZE, weight: .medium))
-                .foregroundStyle(status.level.usesAccent ? FluidTheme.ColorPalette.ACCENT : .white)
+                .foregroundStyle(status.level.usesAccent ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary)
             if lines.count > 1 {
                 VStack(alignment: .leading, spacing: FluidTheme.Chrome.COMPACT_STATUS_LINE_SPACING) {
                     ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
@@ -591,7 +591,7 @@ struct StatusLineView: View {
     private func compactLine(_ line: String) -> some View {
         Text(line)
             .font(.system(size: FluidTheme.Chrome.COMPACT_STATUS_TEXT_FONT_SIZE, weight: .medium, design: .monospaced))
-            .foregroundStyle(.white)
+            .foregroundStyle(FluidTheme.Ink.primary)
             .lineLimit(1)
             .frame(height: FluidTheme.Chrome.COMPACT_STATUS_LINE_HEIGHT)
     }
@@ -760,12 +760,12 @@ private struct StatusFigureRow: View {
     }
 
     private func coreBars(_ fractions: [Double], accent: Bool) -> some View {
-        let color = accent ? FluidTheme.ColorPalette.ACCENT : Color.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY)
+        let color = accent ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary
         return HStack(alignment: .bottom, spacing: FluidTheme.Panel.CORE_BAR_SPACING) {
             ForEach(Array(fractions.enumerated()), id: \.offset) { _, fraction in
                 let clamped = min(max(fraction, 0), 1)
                 RoundedRectangle(cornerRadius: FluidTheme.Panel.METER_BAR_HEIGHT / 2, style: .continuous)
-                    .fill(Color.white.opacity(FluidTheme.Panel.METER_TRACK_OPACITY))
+                    .fill(FluidTheme.Surface.meterTrack)
                     .frame(maxWidth: .infinity)
                     .frame(height: FluidTheme.Panel.CORE_BAR_HEIGHT)
                     .overlay(alignment: .bottom) {
@@ -780,9 +780,9 @@ private struct StatusFigureRow: View {
 
     private func meterBar(fraction: Double, accent: Bool) -> some View {
         let clamped = min(max(fraction, 0), 1)
-        let color = accent ? FluidTheme.ColorPalette.ACCENT : Color.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY)
+        let color = accent ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary
         return Capsule()
-            .fill(Color.white.opacity(FluidTheme.Panel.METER_TRACK_OPACITY))
+            .fill(FluidTheme.Surface.meterTrack)
             .overlay(alignment: .leading) {
                 GeometryReader { proxy in
                     Capsule()
@@ -795,7 +795,7 @@ private struct StatusFigureRow: View {
 
     private func stackedBar(_ segments: [StatusMeter], accent: Bool) -> some View {
         Capsule()
-            .fill(Color.white.opacity(FluidTheme.Panel.METER_TRACK_OPACITY))
+            .fill(FluidTheme.Surface.meterTrack)
             .overlay(alignment: .leading) {
                 GeometryReader { proxy in
                     HStack(spacing: 0) {
@@ -814,12 +814,12 @@ private struct StatusFigureRow: View {
     private func segmentColor(index: Int, accent: Bool) -> Color {
         switch index {
         case 0:
-            return accent ? FluidTheme.ColorPalette.ACCENT : Color.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY)
+            return accent ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary
         case 1:
-            return Color.white.opacity(FluidTheme.Panel.TEXT_DISABLED_OPACITY)
+            return FluidTheme.Ink.disabled
         default:
             return accent
-                ? Color.white.opacity(FluidTheme.Panel.TEXT_PRIMARY_OPACITY)
+                ? FluidTheme.Ink.primary
                 : FluidTheme.ColorPalette.ACCENT
         }
     }
@@ -831,7 +831,7 @@ private struct StatusSparkline: View {
     var height: CGFloat = FluidTheme.Panel.WAVE_CHART_HEIGHT
 
     var body: some View {
-        let color = warning ? FluidTheme.ColorPalette.ACCENT : Color.white
+        let color = warning ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary
         GeometryReader { proxy in
             let points = points(in: proxy.size)
             ZStack {

@@ -46,7 +46,7 @@ enum FinderTargetResolver {
         case .granted:
             break
         case .denied, .notDetermined, .unavailable:
-            throw Failure(message: "需要允许 CanopyDeck 控制访达")
+            throw Failure(message: String(localized: "需要允许 CanopyDeck 控制访达", bundle: .module))
         }
         let output = try await runScript()
         return try parse(output)
@@ -67,9 +67,9 @@ enum FinderTargetResolver {
                 if finished.terminationStatus != 0 {
                     NSLog("CanopyDeck: 读取 Finder 失败 %d %@", finished.terminationStatus, text)
                     if text.contains("-1743") {
-                        gate.resume(throwing: Failure(message: "需要允许 CanopyDeck 控制访达"))
+                        gate.resume(throwing: Failure(message: String(localized: "需要允许 CanopyDeck 控制访达", bundle: .module)))
                     } else {
-                        gate.resume(throwing: Failure(message: "无法读取 Finder 窗口"))
+                        gate.resume(throwing: Failure(message: String(localized: "无法读取 Finder 窗口", bundle: .module)))
                     }
                     return
                 }
@@ -79,13 +79,13 @@ enum FinderTargetResolver {
                 try process.run()
             } catch {
                 NSLog("CanopyDeck: 无法启动访达脚本 %@", error.localizedDescription)
-                gate.resume(throwing: Failure(message: "无法读取 Finder 窗口"))
+                gate.resume(throwing: Failure(message: String(localized: "无法读取 Finder 窗口", bundle: .module)))
                 return
             }
             DispatchQueue.global().asyncAfter(deadline: .now() + SCRIPT_TIMEOUT) {
                 guard process.isRunning else { return }
                 process.terminate()
-                gate.resume(throwing: Failure(message: "读取 Finder 超时"))
+                gate.resume(throwing: Failure(message: String(localized: "读取 Finder 超时", bundle: .module)))
             }
         }
     }
@@ -93,23 +93,23 @@ enum FinderTargetResolver {
     private static func parse(_ output: String) throws -> [String] {
         let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
-            throw Failure(message: "没有打开的 Finder 窗口")
+            throw Failure(message: String(localized: "没有打开的 Finder 窗口", bundle: .module))
         }
         if trimmed.hasPrefix(UNREADABLE_PREFIX) {
             NSLog("CanopyDeck: Finder 窗口没有可读目录 %@", trimmed)
-            throw Failure(message: "无法读取 Finder 窗口")
+            throw Failure(message: String(localized: "无法读取 Finder 窗口", bundle: .module))
         }
         let lines = trimmed.split(whereSeparator: \.isNewline).map(String.init)
         var paths: [String] = []
         for line in lines {
             guard let url = URL(string: line), url.isFileURL else {
                 NSLog("CanopyDeck: Finder 返回的不是文件 URL %@", line)
-                throw Failure(message: "无法读取 Finder 窗口")
+                throw Failure(message: String(localized: "无法读取 Finder 窗口", bundle: .module))
             }
             paths.append(url.path)
         }
         if paths.isEmpty {
-            throw Failure(message: "没有打开的 Finder 窗口")
+            throw Failure(message: String(localized: "没有打开的 Finder 窗口", bundle: .module))
         }
         return paths
     }

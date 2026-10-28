@@ -71,7 +71,7 @@ struct PermissionOnboardingView: View {
             HStack(spacing: PermissionOnboardingMetrics.BUTTON_GAP) {
                 Spacer(minLength: 0)
                 if step != .done {
-                    OnboardingActionButton("稍后") {
+                    OnboardingActionButton(String(localized: "稍后", bundle: .module)) {
                         advance()
                     }
                 }
@@ -85,7 +85,7 @@ struct PermissionOnboardingView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(maxWidth: PermissionOnboardingMetrics.COLUMN_MAX_WIDTH)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        .background(FluidTheme.ColorPalette.BACKGROUND)
+        .background(FluidTheme.Canvas.page)
         .task(id: step) {
             while !Task.isCancelled {
                 permissionManager.refreshStatus()
@@ -116,7 +116,7 @@ struct PermissionOnboardingView: View {
     }
 
     private var accessibilityRow: some View {
-        OnboardingExampleRow(hint: "在系统设置的列表里打开这一项。") {
+        OnboardingExampleRow(hint: String(localized: "在系统设置的列表里打开这一项。", bundle: .module)) {
             Capsule()
                 .fill(FluidTheme.Surface.selected)
                 .frame(
@@ -137,8 +137,8 @@ struct PermissionOnboardingView: View {
     }
 
     private var finderRow: some View {
-        OnboardingExampleRow(hint: finderDenied ? "已经拒绝过，系统不会再问第二次。" : "点下面的按钮，系统会询问是否允许控制访达。") {
-            Text(finderDenied ? "已拒绝" : "未允许")
+        OnboardingExampleRow(hint: finderDenied ? String(localized: "已经拒绝过，系统不会再问第二次。", bundle: .module) : String(localized: "点下面的按钮，系统会询问是否允许控制访达。", bundle: .module)) {
+            Text(finderDenied ? String(localized: "已拒绝", bundle: .module) : String(localized: "未允许", bundle: .module))
                 .font(.system(size: PermissionOnboardingMetrics.BODY_FONT_SIZE, weight: .medium))
                 .foregroundStyle(finderDenied ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.caption)
         }
@@ -210,11 +210,11 @@ struct PermissionOnboardingView: View {
         var railTitle: String {
             switch self {
             case .accessibility:
-                return "辅助功能"
+                return String(localized: "辅助功能", bundle: .module)
             case .finder:
-                return "访达"
+                return String(localized: "访达", bundle: .module)
             case .done:
-                return "完成"
+                return String(localized: "完成", bundle: .module)
             }
         }
 
@@ -225,7 +225,7 @@ struct PermissionOnboardingView: View {
             case .finder:
                 return PermissionType.finderAutomation.displayName
             case .done:
-                return "可以开始使用"
+                return String(localized: "可以开始使用", bundle: .module)
             }
         }
 
@@ -236,7 +236,7 @@ struct PermissionOnboardingView: View {
             case .finder:
                 return PermissionType.finderAutomation.explanation
             case .done:
-                return "未授权的项目可以稍后在系统页打开。"
+                return String(localized: "未授权的项目可以稍后在系统页打开。", bundle: .module)
             }
         }
 
@@ -263,11 +263,11 @@ struct PermissionOnboardingView: View {
         func primaryTitle(finderDenied: Bool) -> String? {
             switch self {
             case .accessibility:
-                return "打开辅助功能"
+                return String(localized: "打开辅助功能", bundle: .module)
             case .finder:
-                return finderDenied ? "打开自动化设置" : "允许控制访达"
+                return finderDenied ? String(localized: "打开自动化设置", bundle: .module) : String(localized: "允许控制访达", bundle: .module)
             case .done:
-                return "进入设置"
+                return String(localized: "进入设置", bundle: .module)
             }
         }
     }

@@ -1,7 +1,16 @@
+import AppKit
 import SwiftUI
 
 /// CanopyDeck 核心视觉度量与动画曲线常量
 public enum FluidTheme {
+    /// 按视图有效外观在深浅两套 NSColor 之间切换。岛面板锁深色时一律落到深色侧。
+    private static func adaptiveColor(light: @escaping () -> NSColor, dark: @escaping () -> NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil, dynamicProvider: { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return isDark ? dark() : light()
+        }))
+    }
+
     /// 核心尺寸
     public enum Dimension {
         /// 默认紧凑态高度（无刘海屏幕回退）
@@ -433,18 +442,76 @@ public enum FluidTheme {
         public static let ACCENT_COLOR = ColorPalette.ACCENT
     }
 
-    /// 三档墨色。说明取 `Panel.TEXT_TERTIARY_OPACITY`，高于禁用态，中文在纯黑上仍可读。
-    public enum Ink {
-        public static let primary = Color.white.opacity(Panel.TEXT_PRIMARY_OPACITY)
-        public static let secondary = Color.white.opacity(Panel.TEXT_SECONDARY_OPACITY)
-        public static let caption = Color.white.opacity(Panel.TEXT_TERTIARY_OPACITY)
-        public static let disabled = Color.white.opacity(Panel.TEXT_DISABLED_OPACITY)
+    /// 设置页、甲板、底部提示行的页面底。跟系统外观。岛体底座仍只用 `ColorPalette.BACKGROUND`。
+    public enum Canvas {
+        public static let page = FluidTheme.adaptiveColor(
+            light: { NSColor(calibratedWhite: 0.96, alpha: 1) },
+            dark: {
+                NSColor(
+                    calibratedRed: 0.05,
+                    green: 0.05,
+                    blue: 0.05,
+                    alpha: 1
+                )
+            }
+        )
     }
 
-    /// 表面。选中与发丝线各只有一档。
+    /// 三档墨色。说明取 `Panel.TEXT_TERTIARY_OPACITY`，高于禁用态。深色底用白字，浅色底用黑字。
+    public enum Ink {
+        public static let primary = FluidTheme.adaptiveColor(
+            light: { NSColor.black.withAlphaComponent(Panel.TEXT_PRIMARY_OPACITY) },
+            dark: { NSColor.white.withAlphaComponent(Panel.TEXT_PRIMARY_OPACITY) }
+        )
+        public static let secondary = FluidTheme.adaptiveColor(
+            light: { NSColor.black.withAlphaComponent(Panel.TEXT_SECONDARY_OPACITY) },
+            dark: { NSColor.white.withAlphaComponent(Panel.TEXT_SECONDARY_OPACITY) }
+        )
+        public static let caption = FluidTheme.adaptiveColor(
+            light: { NSColor.black.withAlphaComponent(Panel.TEXT_TERTIARY_OPACITY) },
+            dark: { NSColor.white.withAlphaComponent(Panel.TEXT_TERTIARY_OPACITY) }
+        )
+        public static let disabled = FluidTheme.adaptiveColor(
+            light: { NSColor.black.withAlphaComponent(Panel.TEXT_DISABLED_OPACITY) },
+            dark: { NSColor.white.withAlphaComponent(Panel.TEXT_DISABLED_OPACITY) }
+        )
+    }
+
+    /// 表面。选中、发丝线与卡片底各只有一档，随外观解析。
     public enum Surface {
-        /// 选中芯片、侧栏选中行。略亮于纯黑画布，与导航底同一档。
-        public static let selected = Color.white.opacity(Chrome.NAV_BACKGROUND_OPACITY)
-        public static let hairline = Color.white.opacity(Panel.DIVIDER_OPACITY)
+        /// 选中芯片、侧栏选中行。
+        public static let selected = FluidTheme.adaptiveColor(
+            light: { NSColor.black.withAlphaComponent(Chrome.NAV_BACKGROUND_OPACITY) },
+            dark: { NSColor.white.withAlphaComponent(Chrome.NAV_BACKGROUND_OPACITY) }
+        )
+        public static let hairline = FluidTheme.adaptiveColor(
+            light: { NSColor.black.withAlphaComponent(Panel.DIVIDER_OPACITY) },
+            dark: { NSColor.white.withAlphaComponent(Panel.DIVIDER_OPACITY) }
+        )
+        /// 设置行输入底、列表面板卡片底。
+        public static let card = FluidTheme.adaptiveColor(
+            light: { NSColor.black.withAlphaComponent(Panel.CARD_BACKGROUND_OPACITY) },
+            dark: { NSColor.white.withAlphaComponent(Panel.CARD_BACKGROUND_OPACITY) }
+        )
+        /// 耳翼/芯片类浅底，度量同源 `Chrome.FACE_CARD_BACKGROUND_OPACITY`。
+        public static let faceCard = FluidTheme.adaptiveColor(
+            light: { NSColor.black.withAlphaComponent(Chrome.FACE_CARD_BACKGROUND_OPACITY) },
+            dark: { NSColor.white.withAlphaComponent(Chrome.FACE_CARD_BACKGROUND_OPACITY) }
+        )
+        /// 键帽与行内动作底，度量同源 `Panel.ACTION_BACKGROUND_OPACITY`。
+        public static let action = FluidTheme.adaptiveColor(
+            light: { NSColor.black.withAlphaComponent(Panel.ACTION_BACKGROUND_OPACITY) },
+            dark: { NSColor.white.withAlphaComponent(Panel.ACTION_BACKGROUND_OPACITY) }
+        )
+        /// 仪表轨道底，度量同源 `Panel.METER_TRACK_OPACITY`。
+        public static let meterTrack = FluidTheme.adaptiveColor(
+            light: { NSColor.black.withAlphaComponent(Panel.METER_TRACK_OPACITY) },
+            dark: { NSColor.white.withAlphaComponent(Panel.METER_TRACK_OPACITY) }
+        )
+        /// 选中井格/切换底，度量同源 `Chrome.SWITCH_ICON_BACKGROUND_OPACITY`。
+        public static let switchWell = FluidTheme.adaptiveColor(
+            light: { NSColor.black.withAlphaComponent(Chrome.SWITCH_ICON_BACKGROUND_OPACITY) },
+            dark: { NSColor.white.withAlphaComponent(Chrome.SWITCH_ICON_BACKGROUND_OPACITY) }
+        )
     }
 }

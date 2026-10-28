@@ -22,13 +22,13 @@ final class ExternalToolActivity {
         guard !trimmed.isEmpty, !busy else { return }
         installing = true
         installingRepository = trimmed
-        notice = "正在安装…"
+        notice = String(localized: "正在安装…", bundle: .module)
         rowNoteID = nil
         rowNote = nil
         Task {
             do {
                 let tool = try await RemoteToolInstaller.shared.install(repository: trimmed)
-                notice = "\(tool.name) 已安装，已出现在「已安装」里。"
+                notice = String(localized: "\(tool.name) 已安装，已出现在「已安装」里。", bundle: .module)
             } catch {
                 notice = error.localizedDescription
             }
@@ -46,12 +46,12 @@ final class ExternalToolActivity {
         guard !busy else { return }
         updatingID = tool.id
         if noteOnCard {
-            notice = "正在更新…"
+            notice = String(localized: "正在更新…", bundle: .module)
             rowNoteID = nil
             rowNote = nil
         } else {
             rowNoteID = tool.id
-            rowNote = "正在更新…"
+            rowNote = String(localized: "正在更新…", bundle: .module)
         }
         let repository = tool.repository
         let previousID = tool.id
@@ -61,10 +61,10 @@ final class ExternalToolActivity {
             var notedID = previousID
             do {
                 if let updated = try await RemoteToolInstaller.shared.update(repository: repository) {
-                    text = "\(updated.name) 已更新"
+                    text = String(localized: "\(updated.name) 已更新", bundle: .module)
                     notedID = updated.id
                 } else {
-                    text = "\(previousName) 已是最新"
+                    text = String(localized: "\(previousName) 已是最新", bundle: .module)
                 }
             } catch {
                 text = error.localizedDescription
@@ -97,16 +97,16 @@ struct ExternalToolInstallSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
-            SettingsFootnote(text: "作者自己打了 \(RemoteToolInstaller.TOPIC) 标签的仓库，未经审阅。只安装你信任的。")
+            SettingsFootnote(text: String(localized: "作者自己打了 \(RemoteToolInstaller.TOPIC) 标签的仓库，未经审阅。只安装你信任的。", bundle: .module))
             filterRow
             if listError != nil, !listings.isEmpty, !loadingList {
-                SettingsFootnote(text: "无法连接 GitHub，下面是之前获取的列表。")
+                SettingsFootnote(text: String(localized: "无法连接 GitHub，下面是之前获取的列表。", bundle: .module))
             }
             listBody
             if let notice = activity.notice {
                 SettingsFootnote(text: notice)
             }
-            SettingsInsetLabel("已有想装的？")
+            SettingsInsetLabel(String(localized: "已有想装的？", bundle: .module))
             addressRow
         }
         .task {
@@ -116,7 +116,7 @@ struct ExternalToolInstallSection: View {
 
     private var filterRow: some View {
         HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
-            SettingsPlainField(placeholder: "按名称、作者或简介筛选", text: $query)
+            SettingsPlainField(placeholder: String(localized: "按名称、作者或简介筛选", bundle: .module), text: $query)
             Button {
                 Task { await reload(force: true) }
             } label: {
@@ -131,27 +131,27 @@ struct ExternalToolInstallSection: View {
             }
             .buttonStyle(PressButtonStyle())
             .disabled(loadingList)
-            .accessibilityLabel("重新获取")
+            .accessibilityLabel(String(localized: "重新获取", bundle: .module))
         }
     }
 
     @ViewBuilder
     private var listBody: some View {
         if listings.isEmpty, loadingList {
-            SettingsFootnote(text: "正在向 GitHub 获取插件列表。")
+            SettingsFootnote(text: String(localized: "正在向 GitHub 获取插件列表。", bundle: .module))
         } else if listings.isEmpty, let listError {
             HStack(alignment: .center, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                 SettingsFootnote(text: failureLine(listError))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                SettingsActionButton("重试") {
+                SettingsActionButton(String(localized: "重试", bundle: .module)) {
                     Task { await reload(force: true) }
                 }
                 .disabled(loadingList)
             }
         } else if listings.isEmpty, didLoadList {
-            SettingsFootnote(text: "没有找到打了这个标签的仓库。下面仍可以按地址安装。")
+            SettingsFootnote(text: String(localized: "没有找到打了这个标签的仓库。下面仍可以按地址安装。", bundle: .module))
         } else if filteredListings.isEmpty {
-            SettingsFootnote(text: "没有符合的插件")
+            SettingsFootnote(text: String(localized: "没有符合的插件", bundle: .module))
         } else {
             ForEach(filteredListings) { listing in
                 listingRow(listing)
@@ -162,7 +162,7 @@ struct ExternalToolInstallSection: View {
     private var addressRow: some View {
         HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
             SettingsPlainField(
-                placeholder: "owner/repo，或 GitHub 仓库链接",
+                placeholder: String(localized: "owner/repo，或 GitHub 仓库链接", bundle: .module),
                 text: $repositoryText,
                 isEnabled: !activity.busy
             )
@@ -180,11 +180,11 @@ struct ExternalToolInstallSection: View {
     private func listingRow(_ listing: RemoteToolListing) -> some View {
         SettingsRow(listing.name, hint: rowHint(listing)) {
             if isInstalled(listing.repository) {
-                Text("已安装")
+                Text("已安装", bundle: .module)
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
                     .foregroundStyle(FluidTheme.Ink.caption)
             } else {
-                SettingsActionButton(activity.installs(listing.repository) ? "正在安装" : "安装") {
+                SettingsActionButton(activity.installs(listing.repository) ? String(localized: "正在安装", bundle: .module) : String(localized: "安装", bundle: .module)) {
                     activity.install(listing.repository)
                 }
                 .disabled(activity.busy)
@@ -202,10 +202,10 @@ struct ExternalToolInstallSection: View {
 
     private var addressTitle: String {
         if let tool = addressedTool {
-            return activity.updatingID == tool.id ? "正在更新" : "更新"
+            return activity.updatingID == tool.id ? String(localized: "正在更新", bundle: .module) : String(localized: "更新", bundle: .module)
         }
-        if activity.installs(trimmedRepository) { return "正在安装" }
-        return "安装"
+        if activity.installs(trimmedRepository) { return String(localized: "正在安装", bundle: .module) }
+        return String(localized: "安装", bundle: .module)
     }
 
     private var addressIsProminent: Bool {
@@ -244,7 +244,7 @@ struct ExternalToolInstallSection: View {
     /// 错误本身已经说明是 GitHub 时不再套一层「无法连接」。
     private func failureLine(_ error: String) -> String {
         if error.contains("GitHub") { return error }
-        return "无法连接 GitHub：\(error)"
+        return String(localized: "无法连接 GitHub：\(error)", bundle: .module)
     }
 
     private func reload(force: Bool) async {
@@ -270,8 +270,8 @@ struct StrandedExternalTools: View {
     var body: some View {
         if !stranded.isEmpty {
             VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
-                SettingsInsetLabel("没出现在列表里")
-                SettingsFootnote(text: "安装记录还在，可以卸载。")
+                SettingsInsetLabel(String(localized: "没出现在列表里", bundle: .module))
+                SettingsFootnote(text: String(localized: "安装记录还在，可以卸载。", bundle: .module))
                 ForEach(stranded) { tool in
                     strandedRow(tool)
                 }
@@ -282,7 +282,7 @@ struct StrandedExternalTools: View {
     private func strandedRow(_ tool: InstalledExternalTool) -> some View {
         let prefix = String(tool.commit.prefix(InstalledExternalTool.COMMIT_PREFIX_LENGTH))
         return SettingsRow(tool.name, hint: "\(tool.repository) \(prefix)") {
-            SettingsActionButton("卸载") {
+            SettingsActionButton(String(localized: "卸载", bundle: .module)) {
                 kernel.uninstallExternal(id: tool.id)
             }
             .disabled(activity.busy)
@@ -313,7 +313,7 @@ private struct SettingsPlainField: View {
             .foregroundStyle(FluidTheme.Ink.primary)
             .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
             .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
-            .background(Color.white.opacity(FluidTheme.Panel.CARD_BACKGROUND_OPACITY))
+            .background(FluidTheme.Surface.card)
             .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
             .frame(maxWidth: .infinity, alignment: .leading)
             .disabled(!isEnabled)

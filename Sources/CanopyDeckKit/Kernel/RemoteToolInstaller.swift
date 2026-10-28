@@ -22,41 +22,41 @@ public enum RemoteToolError: Error, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unrecognizedRepository:
-            return "仓库地址要写成 owner/repo，或 GitHub 仓库链接"
+            return String(localized: "仓库地址要写成 owner/repo，或 GitHub 仓库链接", bundle: .module)
         case .missingManifest:
-            return "这个提交的根目录没有可用的 canopy.json"
+            return String(localized: "这个提交的根目录没有可用的 canopy.json", bundle: .module)
         case .missingRelease:
-            return "这个提交没有对应的 Release，或 Release 里没有清单写的可执行文件"
+            return String(localized: "这个提交没有对应的 Release，或 Release 里没有清单写的可执行文件", bundle: .module)
         case .identifierTaken(let id):
-            return "标识 \(id) 已经有插件在用"
+            return String(localized: "标识 \(id) 已经有插件在用", bundle: .module)
         case .unsafeName:
-            return "清单里的标识或可执行文件名不能包含路径"
+            return String(localized: "清单里的标识或可执行文件名不能包含路径", bundle: .module)
         case .cannotStore:
-            return "下载下来的程序写不进本机"
+            return String(localized: "下载下来的程序写不进本机", bundle: .module)
         case .tooLarge(let limit):
-            return "可执行文件超过 \(limit) 字节"
+            return String(localized: "可执行文件超过 \(limit) 字节", bundle: .module)
         case .identityMismatch:
-            return "进程标识和清单不一致，已卸下"
+            return String(localized: "进程标识和清单不一致，已卸下", bundle: .module)
         case .noHello:
-            return "工具进程没有完成登记，已卸下"
+            return String(localized: "工具进程没有完成登记，已卸下", bundle: .module)
         case .updateIdentityMismatch:
-            return "进程标识和清单不一致，原来的版本还在"
+            return String(localized: "进程标识和清单不一致，原来的版本还在", bundle: .module)
         case .updateNoHello:
-            return "工具进程没有完成登记，原来的版本还在"
+            return String(localized: "工具进程没有完成登记，原来的版本还在", bundle: .module)
         case .updateKeptPrevious:
-            return "更新没有完成，原来的版本还在"
+            return String(localized: "更新没有完成，原来的版本还在", bundle: .module)
         case .unreadable:
-            return "GitHub 的响应无法识别"
+            return String(localized: "GitHub 的响应无法识别", bundle: .module)
         case .http(let status):
             if status == 403 || status == 429 {
-                return "GitHub 拒绝了这次请求。未登录的次数有限，过一会儿再试"
+                return String(localized: "GitHub 拒绝了这次请求。未登录的次数有限，过一会儿再试", bundle: .module)
             }
             if status == 404 {
-                return "找不到这个仓库或文件"
+                return String(localized: "找不到这个仓库或文件", bundle: .module)
             }
-            return "GitHub 返回 \(status)"
+            return String(localized: "GitHub 返回 \(status)", bundle: .module)
         case .network(let message):
-            return "连不上 GitHub：\(message)"
+            return String(localized: "连不上 GitHub：\(message)", bundle: .module)
         }
     }
 }
@@ -684,7 +684,7 @@ private final class BoundedAssetDownload: NSObject, URLSessionDownloadDelegate, 
             return
         }
         guard (200..<300).contains(status), let kept else {
-            finish(.failure(status == 0 ? RemoteToolError.network("下载没有完成") : RemoteToolError.http(status)))
+            finish(.failure(status == 0 ? RemoteToolError.network(String(localized: "下载没有完成", bundle: .module)) : RemoteToolError.http(status)))
             return
         }
         guard let size = Self.fileSize(at: kept) else {

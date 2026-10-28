@@ -9,7 +9,7 @@ private let DECK_ESCAPE_KEY_CODE: UInt16 = 53
 @MainActor
 final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked Sendable {
     let id = ShellID.menuBar
-    let displayName = "指标和甲板"
+    let displayName = String(localized: "指标和甲板", bundle: .module)
     let isViewport = true
 
     private var statusItem: NSStatusItem?
@@ -279,7 +279,6 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
                 backing: .buffered,
                 defer: false
             )
-        panel.appearance = NSAppearance(named: .darkAqua)
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
@@ -445,11 +444,10 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
             backing: .buffered,
             defer: false
         )
-        window.title = "设置"
+        window.title = String(localized: "设置", bundle: .module)
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.toolbarStyle = .unified
-        window.appearance = NSAppearance(named: .darkAqua)
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.contentMinSize = NSSize(

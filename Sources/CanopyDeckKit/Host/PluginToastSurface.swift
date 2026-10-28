@@ -19,7 +19,7 @@ public final class PluginToastSurface: IslandSurface {
 
     public init() {}
 
-    public var displayName: String { "提示" }
+    public var displayName: String { String(localized: "提示", bundle: .module) }
 
     public var preferredExpandedSize: CGSize {
         CGSize(

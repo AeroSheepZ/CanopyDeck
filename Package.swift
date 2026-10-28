@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "CanopyDeck",
+    defaultLocalization: "zh-Hans",
     platforms: [
         .macOS(.v14)
     ],
@@ -34,27 +35,32 @@ let package = Package(
         .executableTarget(
             name: "CanopySysPulse",
             dependencies: ["CanopyToolWire"],
-            path: "Sources/Tools/SysPulse"
+            path: "Sources/Tools/SysPulse",
+            resources: [.process("Resources")]
         ),
         .executableTarget(
             name: "CanopyOpenInTerminal",
             dependencies: ["CanopyToolWire"],
-            path: "Sources/Tools/OpenInTerminal"
+            path: "Sources/Tools/OpenInTerminal",
+            resources: [.process("Resources")]
         ),
         .executableTarget(
             name: "CanopyClipboard",
             dependencies: ["CanopyToolWire"],
-            path: "Sources/Tools/Clipboard"
+            path: "Sources/Tools/Clipboard",
+            resources: [.process("Resources")]
         ),
         .executableTarget(
             name: "CanopyAirDrop",
             dependencies: ["CanopyToolWire"],
-            path: "Sources/Tools/AirDrop"
+            path: "Sources/Tools/AirDrop",
+            resources: [.process("Resources")]
         ),
         .executableTarget(
             name: "CanopyMCP",
             dependencies: ["CanopyToolWire"],
-            path: "Sources/Tools/MCP"
+            path: "Sources/Tools/MCP",
+            resources: [.process("Resources")]
         ),
         .target(
             name: "CanopyDeckKit",

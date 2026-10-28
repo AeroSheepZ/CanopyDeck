@@ -23,11 +23,11 @@ enum ClipboardToolMain {
     static let retentionQuarter = "quarter"
     static let retentionUnlimited = "unlimited"
 
-    static let categoryText = "文本"
-    static let categoryLink = "链接"
-    static let categoryColor = "颜色"
-    static let categoryImage = "图片"
-    static let categoryFiles = "文件"
+    static let categoryText = String(localized: "文本", bundle: .module)
+    static let categoryLink = String(localized: "链接", bundle: .module)
+    static let categoryColor = String(localized: "颜色", bundle: .module)
+    static let categoryImage = String(localized: "图片", bundle: .module)
+    static let categoryFiles = String(localized: "文件", bundle: .module)
     /// 密码管理器用来标记不可收录的剪贴板类型。
     static let concealedPasteboardType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
     /// 临时内容，例如输入法或自动填充刚放上去、不该进历史的一项。
@@ -55,7 +55,7 @@ enum ClipboardToolMain {
     static let ICON_PIXEL_SIZE: CGFloat = 64
     /// 一次复制最多记下的文件个数。再多的不进这一条。
     static let MAX_FILE_COUNT = 200
-    static let emptyIndicator = "空"
+    static let emptyIndicator = String(localized: "空", bundle: .module)
     static let unreadableHistoryFileName = "history.json.unreadable"
 
     static let directoryName = "Clipboard"
@@ -67,40 +67,40 @@ enum ClipboardToolMain {
         let store = ClipboardStore()
         peer.send(.hello(ToolManifest(
             id: pluginID,
-            name: "剪贴板",
+            name: String(localized: "剪贴板", bundle: .module),
             commands: [
                 ToolCommandSpec(
                     id: openCommandID,
-                    title: "剪贴板历史",
+                    title: String(localized: "剪贴板历史", bundle: .module),
                     systemImage: "doc.on.clipboard",
                     showsPage: true
                 ),
                 ToolCommandSpec(
                     id: clearCommandID,
-                    title: "清除未固定",
+                    title: String(localized: "清除未固定", bundle: .module),
                     systemImage: "trash"
                 ),
                 ToolCommandSpec(
                     id: restoreCommandID,
-                    title: "粘贴",
+                    title: String(localized: "粘贴", bundle: .module),
                     systemImage: "doc.on.clipboard",
                     listed: false
                 ),
                 ToolCommandSpec(
                     id: openLinkCommandID,
-                    title: "打开",
+                    title: String(localized: "打开", bundle: .module),
                     systemImage: "arrow.up.right",
                     listed: false
                 ),
                 ToolCommandSpec(
                     id: pinCommandID,
-                    title: "固定",
+                    title: String(localized: "固定", bundle: .module),
                     systemImage: "pin",
                     listed: false
                 ),
                 ToolCommandSpec(
                     id: deleteCommandID,
-                    title: "删除",
+                    title: String(localized: "删除", bundle: .module),
                     systemImage: "trash",
                     listed: false
                 )
@@ -108,7 +108,7 @@ enum ClipboardToolMain {
             panels: [
                 ToolPanelSpec(
                     id: panelID,
-                    title: "剪贴板",
+                    title: String(localized: "剪贴板", bundle: .module),
                     systemImage: "doc.on.clipboard",
                     itemCommandID: restoreCommandID,
                     searchable: true,
@@ -122,13 +122,13 @@ enum ClipboardToolMain {
             preferences: [
                 .picker(
                     id: retentionPreferenceID,
-                    label: "未固定保留",
+                    label: String(localized: "未固定保留", bundle: .module),
                     options: [
-                        ToolPreferenceOption(value: retentionDay, label: "1 天"),
-                        ToolPreferenceOption(value: retentionWeek, label: "7 天"),
-                        ToolPreferenceOption(value: retentionMonth, label: "30 天"),
-                        ToolPreferenceOption(value: retentionQuarter, label: "90 天"),
-                        ToolPreferenceOption(value: retentionUnlimited, label: "不限")
+                        ToolPreferenceOption(value: retentionDay, label: String(localized: "1 天", bundle: .module)),
+                        ToolPreferenceOption(value: retentionWeek, label: String(localized: "7 天", bundle: .module)),
+                        ToolPreferenceOption(value: retentionMonth, label: String(localized: "30 天", bundle: .module)),
+                        ToolPreferenceOption(value: retentionQuarter, label: String(localized: "90 天", bundle: .module)),
+                        ToolPreferenceOption(value: retentionUnlimited, label: String(localized: "不限", bundle: .module))
                     ],
                     defaultValue: DEFAULT_RETENTION
                 )
@@ -319,7 +319,8 @@ final class ClipboardStore: @unchecked Sendable {
     private let decoder = JSONDecoder()
     private let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
-        formatter.dateFormat = "M月d日 HH:mm"
+        formatter.locale = .current
+        formatter.setLocalizedDateFormatFromTemplate("MMMdjm")
         return formatter
     }()
 
@@ -352,7 +353,7 @@ final class ClipboardStore: @unchecked Sendable {
             }
             sweepImagesLocked()
         } catch {
-            peer.send(.log("剪贴板记录无法读取"))
+            peer.send(.log(String(localized: "剪贴板记录无法读取", bundle: .module)))
             quarantineCorruptHistory()
             entries = []
         }
@@ -422,19 +423,19 @@ final class ClipboardStore: @unchecked Sendable {
         case ClipboardToolMain.clearCommandID:
             return (clearUnpinned(), false)
         case ClipboardToolMain.restoreCommandID:
-            guard let itemID else { return ("这条记录已经不在", false) }
+            guard let itemID else { return (String(localized: "这条记录已经不在", bundle: .module), false) }
             return restore(itemID)
         case ClipboardToolMain.openLinkCommandID:
-            guard let itemID else { return ("这条记录已经不在", false) }
+            guard let itemID else { return (String(localized: "这条记录已经不在", bundle: .module), false) }
             return (openEntry(itemID), false)
         case ClipboardToolMain.pinCommandID:
-            guard let itemID else { return ("这条记录已经不在", false) }
+            guard let itemID else { return (String(localized: "这条记录已经不在", bundle: .module), false) }
             return (togglePin(itemID), false)
         case ClipboardToolMain.deleteCommandID:
-            guard let itemID else { return ("这条记录已经不在", false) }
+            guard let itemID else { return (String(localized: "这条记录已经不在", bundle: .module), false) }
             return (delete(itemID), false)
         default:
-            return ("未知命令", false)
+            return (String(localized: "未知命令", bundle: .module), false)
         }
     }
 
@@ -442,7 +443,7 @@ final class ClipboardStore: @unchecked Sendable {
         let snapshot = snapshot()
         peer.send(.status(ToolStatusLine(
             id: ClipboardToolMain.statusID,
-            text: "剪贴板",
+            text: String(localized: "剪贴板", bundle: .module),
             systemImage: "doc.on.clipboard",
             level: snapshot.alerts ? .notice : .quiet,
             indicator: snapshot.indicator,
@@ -457,21 +458,21 @@ final class ClipboardStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         let count = entries.count
-        if count == 0 { return "剪贴板还没有记录" }
+        if count == 0 { return String(localized: "剪贴板还没有记录", bundle: .module) }
         let pinned = entries.filter(\.pinned).count
-        if pinned == 0 { return "\(count) 条记录" }
-        return "\(count) 条记录，固定 \(pinned) 条"
+        if pinned == 0 { return String(localized: "\(count) 条记录", bundle: .module) }
+        return String(localized: "\(count) 条记录，固定 \(pinned) 条", bundle: .module)
     }
 
     private func restore(_ id: String) -> (message: String, paste: Bool) {
         lock.lock()
         guard let entry = entries.first(where: { $0.id == id }) else {
             lock.unlock()
-            return ("这条记录已经不在", false)
+            return (String(localized: "这条记录已经不在", bundle: .module), false)
         }
         let snapshot = entry
         lock.unlock()
-        guard write(snapshot, to: NSPasteboard.general) else { return ("无法写入剪贴板", false) }
+        guard write(snapshot, to: NSPasteboard.general) else { return (String(localized: "无法写入剪贴板", bundle: .module), false) }
         lock.lock()
         if let index = entries.firstIndex(where: { $0.id == id }) {
             let now = Date()
@@ -483,59 +484,59 @@ final class ClipboardStore: @unchecked Sendable {
         ignoredChangeCount = NSPasteboard.general.changeCount
         saveLocked()
         lock.unlock()
-        return ("已拷回", true)
+        return (String(localized: "已拷回", bundle: .module), true)
     }
 
     private func openEntry(_ id: String) -> String {
         lock.lock()
         let entry = entries.first { $0.id == id }
         lock.unlock()
-        guard let entry, let url = Self.linkURL(entry.body) else { return "这条不是链接" }
-        guard NSWorkspace.shared.open(url) else { return "无法打开" }
-        return "已打开"
+        guard let entry, let url = Self.linkURL(entry.body) else { return String(localized: "这条不是链接", bundle: .module) }
+        guard NSWorkspace.shared.open(url) else { return String(localized: "无法打开", bundle: .module) }
+        return String(localized: "已打开", bundle: .module)
     }
 
     private func togglePin(_ id: String) -> String {
         lock.lock()
         defer { lock.unlock() }
-        guard let index = entries.firstIndex(where: { $0.id == id }) else { return "这条记录已经不在" }
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return String(localized: "这条记录已经不在", bundle: .module) }
         if entries[index].pinned {
             entries[index].pinned = false
             entries[index].pinnedAt = nil
             _ = expireLocked()
             saveLocked()
-            return "已取消固定"
+            return String(localized: "已取消固定", bundle: .module)
         }
         if entries.filter(\.pinned).count >= ClipboardToolMain.PIN_LIMIT {
-            return "固定已经满了"
+            return String(localized: "固定已经满了", bundle: .module)
         }
         entries[index].pinned = true
         entries[index].pinnedAt = Date()
         saveLocked()
-        return "已固定"
+        return String(localized: "已固定", bundle: .module)
     }
 
     private func delete(_ id: String) -> String {
         lock.lock()
         defer { lock.unlock() }
-        guard let entry = entries.first(where: { $0.id == id }) else { return "这条记录已经不在" }
+        guard let entry = entries.first(where: { $0.id == id }) else { return String(localized: "这条记录已经不在", bundle: .module) }
         discardOwnedFile(entry.imageFile)
         entries.removeAll { $0.id == id }
         saveLocked()
-        return "已删除"
+        return String(localized: "已删除", bundle: .module)
     }
 
     private func clearUnpinned() -> String {
         lock.lock()
         defer { lock.unlock() }
         let doomed = entries.filter { !$0.pinned }
-        if doomed.isEmpty { return "没有未固定的记录" }
+        if doomed.isEmpty { return String(localized: "没有未固定的记录", bundle: .module) }
         for entry in doomed {
             discardOwnedFile(entry.imageFile)
         }
         entries.removeAll { !$0.pinned }
         saveLocked()
-        return "已清除 \(doomed.count) 条未固定记录"
+        return String(localized: "已清除 \(doomed.count) 条未固定记录", bundle: .module)
     }
 
     private func ingestText(_ raw: String) -> Bool {
@@ -585,12 +586,12 @@ final class ClipboardStore: @unchecked Sendable {
         if kept.count == 1 {
             title = URL(fileURLWithPath: kept[0]).lastPathComponent
         } else {
-            title = "\(kept.count) 个文件"
+            title = String(localized: "\(kept.count) 个文件", bundle: .module)
         }
         let entry = ClipEntry(
             id: id,
             kind: .files,
-            title: title.isEmpty ? "文件" : title,
+            title: title.isEmpty ? String(localized: "文件", bundle: .module) : title,
             body: kept.joined(separator: "\n"),
             imageFile: icon,
             filePaths: kept,
@@ -770,7 +771,7 @@ final class ClipboardStore: @unchecked Sendable {
                 let line = clip(name, limit: ClipboardToolMain.INDICATOR_CHARACTER_LIMIT)
                 return line.isEmpty ? ClipboardToolMain.categoryFiles : line
             }
-            return "\(entry.filePaths.count) 个文件"
+            return String(localized: "\(entry.filePaths.count) 个文件", bundle: .module)
         }
     }
 
@@ -871,7 +872,7 @@ final class ClipboardStore: @unchecked Sendable {
         guard let rep = NSBitmapImageRep(data: data), rep.pixelsWide > 0, rep.pixelsHigh > 0 else {
             return ClipboardToolMain.categoryImage
         }
-        return "图片 \(rep.pixelsWide)×\(rep.pixelsHigh)"
+        return String(localized: "图片 \(rep.pixelsWide)×\(rep.pixelsHigh)", bundle: .module)
     }
 
     private func storedText(_ raw: String) -> String {

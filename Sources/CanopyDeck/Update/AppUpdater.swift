@@ -105,11 +105,11 @@ final class AppUpdater {
         let center = ShellUpdateCenter.shared
         guard AppVersion.isRelease else { return }
         guard DiskImageInstaller.isInstalled(Bundle.main.bundleURL) else {
-            center.noteFailed("请先安装到应用程序文件夹")
+            center.noteFailed(String(localized: "请先安装到应用程序文件夹", bundle: .module))
             return
         }
         guard let cast = pending else {
-            center.noteFailed("没有可安装的更新")
+            center.noteFailed(String(localized: "没有可安装的更新", bundle: .module))
             return
         }
         center.noteProgress(-1)
@@ -124,16 +124,16 @@ final class AppUpdater {
             )
             NSApp.terminate(nil)
         } catch let failure as AppUpdateFailure {
-            center.noteFailed(failure.errorDescription ?? "下载失败")
+            center.noteFailed(failure.errorDescription ?? String(localized: "下载失败", bundle: .module))
         } catch {
-            center.noteFailed("下载失败")
+            center.noteFailed(String(localized: "下载失败", bundle: .module))
         }
     }
 
     private func download(_ cast: Appcast) async throws -> URL {
         let directory = try stageDirectory()
         let zip = directory.appendingPathComponent("CanopyDeck-macos.zip")
-        var lastError: Error = AppUpdateFailure("下载失败")
+        var lastError: Error = AppUpdateFailure(String(localized: "下载失败", bundle: .module))
         for attempt in 0..<AppUpdateDownload.MAX_ATTEMPTS {
             if attempt > 0 {
                 try await Task.sleep(nanoseconds: UInt64(attempt) * 2_000_000_000)
@@ -145,13 +145,13 @@ final class AppUpdater {
                 let data = try Data(contentsOf: zip)
                 let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
                 guard digest.caseInsensitiveCompare(cast.zipSHA256) == .orderedSame else {
-                    throw AppUpdateFailure("校验失败")
+                    throw AppUpdateFailure(String(localized: "校验失败", bundle: .module))
                 }
                 guard let signature = Data(base64Encoded: cast.zipSignature),
                       let keyData = Data(base64Encoded: AppUpdateSignature.PUBLIC_KEY_BASE64),
                       let key = try? Curve25519.Signing.PublicKey(rawRepresentation: keyData),
                       key.isValidSignature(signature, for: data) else {
-                    throw AppUpdateFailure("校验失败")
+                    throw AppUpdateFailure(String(localized: "校验失败", bundle: .module))
                 }
                 return zip
             } catch {
@@ -168,23 +168,23 @@ final class AppUpdater {
         try? FileManager.default.removeItem(at: unpacked)
         try FileManager.default.createDirectory(at: unpacked, withIntermediateDirectories: true)
         let result = try AppCommand.run("/usr/bin/ditto", ["-x", "-k", zip.path, unpacked.path])
-        guard result.status == 0 else { throw AppUpdateFailure("无法解压更新") }
+        guard result.status == 0 else { throw AppUpdateFailure(String(localized: "无法解压更新", bundle: .module)) }
         let app = unpacked.appendingPathComponent("CanopyDeck.app")
         guard FileManager.default.fileExists(atPath: app.path) else {
-            throw AppUpdateFailure("更新包里没有应用")
+            throw AppUpdateFailure(String(localized: "更新包里没有应用", bundle: .module))
         }
         let verify = try AppCommand.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
-        guard verify.status == 0 else { throw AppUpdateFailure("签名无效") }
+        guard verify.status == 0 else { throw AppUpdateFailure(String(localized: "签名无效", bundle: .module)) }
         let incoming = try AppCommand.signer(of: app)
         let current = try AppCommand.signer(of: Bundle.main.bundleURL)
-        guard incoming == current else { throw AppUpdateFailure("签名不一致") }
+        guard incoming == current else { throw AppUpdateFailure(String(localized: "签名不一致", bundle: .module)) }
         return app
     }
 
     private func replace(stagedApp: URL) throws {
         let bundle = Bundle.main.bundleURL
         guard DiskImageInstaller.replaceBundle(at: bundle, with: stagedApp) else {
-            throw AppUpdateFailure("无法替换当前应用")
+            throw AppUpdateFailure(String(localized: "无法替换当前应用", bundle: .module))
         }
         let stageRoot = stagedApp.deletingLastPathComponent().deletingLastPathComponent()
         if stageRoot.lastPathComponent == ".canopydeck-update" || stageRoot.lastPathComponent == "update" {
@@ -223,7 +223,7 @@ struct Appcast: Decodable {
     static func load() async throws -> Appcast {
         let (data, response) = try await URLSession.shared.data(from: AppUpdateFeed.LATEST_URL)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            throw AppUpdateFailure("暂时无法检查更新")
+            throw AppUpdateFailure(String(localized: "暂时无法检查更新", bundle: .module))
         }
         return try JSONDecoder().decode(Appcast.self, from: data)
     }
@@ -305,7 +305,7 @@ enum AppCommand {
             }
         }
         guard !team.isEmpty || !authority.isEmpty else {
-            throw AppUpdateFailure("无法确认签名身份")
+            throw AppUpdateFailure(String(localized: "无法确认签名身份", bundle: .module))
         }
         return Signer(team: team, authority: authority)
     }
@@ -373,7 +373,7 @@ private final class DownloadWatcher: NSObject, URLSessionDownloadDelegate, @unch
             try? FileManager.default.removeItem(at: destination)
             try FileManager.default.moveItem(at: location, to: destination)
         } catch {
-            finish(.failure(AppUpdateFailure("下载失败")))
+            finish(.failure(AppUpdateFailure(String(localized: "下载失败", bundle: .module))))
         }
     }
 
@@ -384,11 +384,11 @@ private final class DownloadWatcher: NSObject, URLSessionDownloadDelegate, @unch
         }
         if let http = task.response as? HTTPURLResponse, http.statusCode != 200 {
             try? FileManager.default.removeItem(at: destination)
-            finish(.failure(AppUpdateFailure("下载失败")))
+            finish(.failure(AppUpdateFailure(String(localized: "下载失败", bundle: .module))))
             return
         }
         guard FileManager.default.fileExists(atPath: destination.path) else {
-            finish(.failure(AppUpdateFailure("下载失败")))
+            finish(.failure(AppUpdateFailure(String(localized: "下载失败", bundle: .module))))
             return
         }
         finish(.success(()))
@@ -427,13 +427,13 @@ enum AppRelaunch {
         }
         var argv: [UnsafeMutablePointer<CChar>?] = [argv0, argv1, argv2, nil]
         var attr: posix_spawnattr_t?
-        guard posix_spawnattr_init(&attr) == 0 else { throw AppUpdateFailure("无法重新打开") }
+        guard posix_spawnattr_init(&attr) == 0 else { throw AppUpdateFailure(String(localized: "无法重新打开", bundle: .module)) }
         defer { posix_spawnattr_destroy(&attr) }
         guard posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSID)) == 0 else {
-            throw AppUpdateFailure("无法重新打开")
+            throw AppUpdateFailure(String(localized: "无法重新打开", bundle: .module))
         }
         let spawned = posix_spawn(&pidOut, "/bin/sh", nil, &attr, &argv, environ)
-        guard spawned == 0 else { throw AppUpdateFailure("无法重新打开") }
+        guard spawned == 0 else { throw AppUpdateFailure(String(localized: "无法重新打开", bundle: .module)) }
     }
 
     private static func shellQuote(_ text: String) -> String {

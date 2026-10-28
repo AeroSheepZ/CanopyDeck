@@ -30,20 +30,20 @@ enum CanopyMCPMain {
                     "content": [["type": "text", "text": text]]
                 ], id: object["id"] as Any)
             default:
-                write(error: "不认识的方法", id: object["id"] as Any)
+                write(error: String(localized: "不认识的方法", bundle: .module), id: object["id"] as Any)
             }
         }
     }
 
     static func toolList() -> [[String: Any]] {
         [
-            tool("list_commands", "列出设置里对 MCP 开放的命令", [:]),
-            tool("call_command", "执行一条命令", [
+            tool("list_commands", String(localized: "列出设置里对 MCP 开放的命令", bundle: .module), [:]),
+            tool("call_command", String(localized: "执行一条命令", bundle: .module), [
                 "commandID": ["type": "string"],
                 "paths": ["type": "array", "items": ["type": "string"]]
             ], required: ["commandID"]),
-            tool("read_logs", "读取插件日志", [:]),
-            tool("read_status", "读取已登记的指标", [:])
+            tool("read_logs", String(localized: "读取插件日志", bundle: .module), [:]),
+            tool("read_status", String(localized: "读取已登记的指标", bundle: .module), [:])
         ]
     }
 
@@ -74,22 +74,22 @@ enum CanopyMCPMain {
         case "read_status":
             return ask(["op": "status"])
         default:
-            return "未知工具"
+            return String(localized: "未知工具", bundle: .module)
         }
     }
 
     static func ask(_ fields: [String: Any]) -> String {
         var payload = fields
         payload["id"] = UUID().uuidString
-        guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return "无法编码" }
+        guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return String(localized: "无法编码", bundle: .module) }
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0 else { return "无法连接" }
+        guard fd >= 0 else { return String(localized: "无法连接", bundle: .module) }
         defer { close(fd) }
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
         let path = CanopySupportPaths.socketFile().path
         let capacity = MemoryLayout.size(ofValue: address.sun_path)
-        guard path.utf8.count < capacity else { return "套接字路径过长" }
+        guard path.utf8.count < capacity else { return String(localized: "套接字路径过长", bundle: .module) }
         withUnsafeMutablePointer(to: &address.sun_path) { pointer in
             path.withCString { source in
                 _ = strncpy(UnsafeMutableRawPointer(pointer).assumingMemoryBound(to: CChar.self), source, capacity - 1)
@@ -100,14 +100,14 @@ enum CanopyMCPMain {
                 connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
             }
         }
-        guard connected == 0 else { return "CanopyDeck 没有在运行" }
+        guard connected == 0 else { return String(localized: "CanopyDeck 没有在运行", bundle: .module) }
         var packet = data
         packet.append(10)
         let written = packet.withUnsafeBytes { raw -> Int in
             guard let base = raw.baseAddress else { return -1 }
             return Darwin.write(fd, base, raw.count)
         }
-        guard written == packet.count else { return "无法写入" }
+        guard written == packet.count else { return String(localized: "无法写入", bundle: .module) }
         var buffer = Data()
         var byte: UInt8 = 0
         while buffer.count < 1_000_000 {
@@ -118,7 +118,7 @@ enum CanopyMCPMain {
         }
         guard let object = try? JSONSerialization.jsonObject(with: buffer) as? [String: Any],
               let text = object["text"] as? String else {
-            return "没有回应"
+            return String(localized: "没有回应", bundle: .module)
         }
         return text
     }

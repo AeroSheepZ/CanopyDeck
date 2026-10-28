@@ -227,17 +227,17 @@ struct SneakPromptWing: View {
         HStack(spacing: FluidTheme.Chrome.PLUGIN_ICON_NAME_SPACING) {
             Image(systemName: message.systemImage)
                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
-                .foregroundStyle(message.isFailure ? FluidTheme.ColorPalette.ACCENT : .white)
+                .foregroundStyle(message.isFailure ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary)
             Text(message.title)
                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(FluidTheme.Ink.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
                 .layoutPriority(1)
             if !message.body.isEmpty {
                 Text(message.body.replacingOccurrences(of: "\n", with: " "))
                     .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
-                    .foregroundStyle(message.isFailure ? FluidTheme.ColorPalette.ACCENT : .white)
+                    .foregroundStyle(message.isFailure ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
             }
@@ -254,7 +254,7 @@ public struct MessageHUDView: View {
             HStack(spacing: FluidTheme.Chrome.PLUGIN_ICON_NAME_SPACING) {
                 Image(systemName: message.systemImage)
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
-                    .foregroundStyle(message.isFailure ? FluidTheme.ColorPalette.ACCENT : .white)
+                    .foregroundStyle(message.isFailure ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary)
                 Text(message.title)
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
                     .lineLimit(1)
@@ -265,10 +265,10 @@ public struct MessageHUDView: View {
                         .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(FluidTheme.Ink.primary)
             .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(FluidTheme.ColorPalette.BACKGROUND)
+            .background(FluidTheme.Canvas.page)
             .clipShape(RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous))
         }
     }

@@ -8,7 +8,7 @@ private let SHORTCUT_CANCEL_KEY_CODE: UInt16 = 53
 /// 设置窗口里的快捷键按钮。点一下后记下下一次带修饰键的按键。
 struct ShortcutCaptureControl: View {
     let shortcut: String
-    var placeholder: String = "未设置"
+    var placeholder: String = String(localized: "未设置", bundle: .module)
     let onCommit: (String) -> Void
 
     @State private var recording = false
@@ -18,7 +18,7 @@ struct ShortcutCaptureControl: View {
         Button(action: begin) {
             // 录制文案和键帽叠在一起量宽。点按切换时，行尾控件的外沿不动。
             ZStack {
-                Text("请按快捷键")
+                Text("请按快捷键", bundle: .module)
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
                     .foregroundStyle(FluidTheme.Ink.primary)
                     .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)

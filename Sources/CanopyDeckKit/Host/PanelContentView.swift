@@ -20,7 +20,7 @@ public struct PanelContentView: View {
         if let panel = kernel.panels.first(where: { $0.id == panelID }) {
             panelBody(panel)
         } else {
-            Text("没有这块面板")
+            Text("没有这块面板", bundle: .module)
                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
                 .foregroundStyle(FluidTheme.Ink.secondary)
         }
@@ -73,9 +73,9 @@ private struct PanelItemList: View {
             }
             ScrollView(.vertical, showsIndicators: false) {
                 if items.isEmpty {
-                    hint("复制后会出现在这里")
+                    hint(String(localized: "复制后会出现在这里", bundle: .module))
                 } else if shown.isEmpty {
-                    hint("没有匹配的条目")
+                    hint(String(localized: "没有匹配的条目", bundle: .module))
                 } else {
                     VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
                         ForEach(shown) { item in
@@ -100,7 +100,7 @@ private struct PanelItemList: View {
             focusGeneration: searchFocusGeneration
         )
         .frame(maxWidth: .infinity, minHeight: FluidTheme.Panel.ROW_LABEL_FONT_SIZE + FluidTheme.Panel.INPUT_VERTICAL_PADDING * 2)
-        .background(Color.white.opacity(FluidTheme.Panel.CARD_BACKGROUND_OPACITY))
+        .background(FluidTheme.Surface.card)
         .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture {
@@ -131,7 +131,7 @@ private struct PanelItemList: View {
 
     private func categoryChips(_ names: [String]) -> some View {
         HStack(spacing: FluidTheme.Panel.KEYCAP_SPACING) {
-            categoryWord("全部", selected: category == nil) {
+            categoryWord(String(localized: "全部", bundle: .module), selected: category == nil) {
                 category = nil
             }
             ForEach(names, id: \.self) { name in
@@ -226,7 +226,7 @@ private struct PanelItemRow: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(PressButtonStyle())
-                    .help(commandTitle(commandID) ?? "使用这条")
+                    .help(commandTitle(commandID) ?? String(localized: "使用这条", bundle: .module))
                 } else {
                     ResultItemRow(item: item)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -235,7 +235,7 @@ private struct PanelItemRow: View {
                     actionButton(
                         commandID: commandID,
                         systemImage: commandImage(commandID),
-                        help: commandTitle(commandID) ?? "打开",
+                        help: commandTitle(commandID) ?? String(localized: "打开", bundle: .module),
                         accent: false
                     )
                 }
@@ -243,7 +243,7 @@ private struct PanelItemRow: View {
                     actionButton(
                         commandID: commandID,
                         systemImage: item.pinned ? "pin.fill" : "pin",
-                        help: item.pinned ? "取消固定" : "固定",
+                        help: item.pinned ? String(localized: "取消固定", bundle: .module) : String(localized: "固定", bundle: .module),
                         accent: item.pinned
                     )
                 }
@@ -251,7 +251,7 @@ private struct PanelItemRow: View {
                     actionButton(
                         commandID: commandID,
                         systemImage: "trash",
-                        help: "删除",
+                        help: String(localized: "删除", bundle: .module),
                         accent: false
                     )
                 }
@@ -268,7 +268,7 @@ private struct PanelItemRow: View {
         .background {
             if item.pinned {
                 RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                    .fill(Color.white.opacity(FluidTheme.Panel.ACTION_BACKGROUND_OPACITY))
+                    .fill(FluidTheme.Surface.action)
             }
         }
     }
@@ -364,7 +364,7 @@ public struct ResultItemRow: View {
             }
             VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
                 Text(item.title)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(FluidTheme.Ink.primary)
                     .lineLimit(1)
                 if !item.subtitle.isEmpty, item.subtitle != item.title {
                     Text(item.subtitle)
@@ -430,14 +430,14 @@ private final class SearchFieldContainer: NSView {
         field.drawsBackground = false
         field.focusRingType = .none
         field.font = font
-        field.textColor = .white
+        field.textColor = .labelColor
         field.maximumNumberOfLines = 1
         field.cell?.wraps = false
         field.cell?.isScrollable = true
         field.placeholderAttributedString = NSAttributedString(
-            string: "搜索",
+            string: String(localized: "搜索", bundle: .module),
             attributes: [
-                .foregroundColor: NSColor.white.withAlphaComponent(FluidTheme.Panel.TEXT_TERTIARY_OPACITY),
+                .foregroundColor: NSColor.secondaryLabelColor,
                 .font: font
             ]
         )
