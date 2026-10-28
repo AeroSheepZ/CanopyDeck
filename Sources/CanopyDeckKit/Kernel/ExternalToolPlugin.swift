@@ -53,7 +53,9 @@ public final class ExternalToolPlugin: CanopyPlugin {
         }
         let session = ToolSession(executable: url)
         self.session = session
-        session.start { [weak self] event in
+        // 语言只从仓储偏好推导，禁止读级联后的 AppleLanguages（跟随系统时会误钉死具体 code）。
+        let languageEnv = SettingsStore.shared.settings.appLanguage.processEnvironmentValue
+        session.start(languageEnvironmentValue: languageEnv) { [weak self] event in
             Task { @MainActor in
                 self?.receive(event)
             }
@@ -323,13 +325,20 @@ final class ToolSession: @unchecked Sendable {
         self.executable = executable
     }
 
-    func start(onEvent: @escaping @Sendable (ToolSessionEvent) -> Void) {
+    func start(
+        languageEnvironmentValue: String,
+        onEvent: @escaping @Sendable (ToolSessionEvent) -> Void
+    ) {
         guard !started else { return }
         started = true
         process.executableURL = executable
         process.standardInput = inputPipe
         process.standardOutput = outputPipe
         process.standardError = FileHandle.nullDevice
+        var environment = ProcessInfo.processInfo.environment
+        // 宿主已按偏好写入环境键；工具启动时只读这一键，不碰主线程仓储。
+        environment[ProcessLocalization.environmentKey] = languageEnvironmentValue
+        process.environment = environment
         process.terminationHandler = { [weak self] _ in
             self?.failWaiters()
             onEvent(.exited)

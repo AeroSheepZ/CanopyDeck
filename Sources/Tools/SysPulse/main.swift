@@ -52,6 +52,7 @@ enum SysPulseToolMain {
     static let BYTES_WRITTEN_KEY = "Bytes (Write)"
 
     static func main() {
+        ProcessLocalization.bootstrapFromEnvironment()
         let peer = ToolPeer.stdio()
         let state = SamplerState()
         peer.send(.hello(ToolManifest(

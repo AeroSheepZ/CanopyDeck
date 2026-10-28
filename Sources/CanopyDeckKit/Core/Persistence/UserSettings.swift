@@ -55,6 +55,10 @@ public struct UserSettings: Codable, Sendable, Equatable {
     public var installedExternalTools: [InstalledExternalTool]
     /// 权限引导是否已经走完或跳过。缺省为假，下次打开设置仍会先进入引导。
     public var hasFinishedPermissionOnboarding: Bool
+    /// 界面语言。默认跟随系统。
+    public var appLanguage: AppLanguagePreference
+    /// 设置窗与甲板外观。默认跟随系统。刘海始终深色。
+    public var appAppearance: AppAppearancePreference
     /// 召唤快捷键的默认声明。设置页恢复默认后回到这个值
     public static let DEFAULT_LAUNCHER_SHORTCUT = "ctrl+opt+space"
     /// 平时不占 Dock。关掉这项后图标常驻。
@@ -85,7 +89,9 @@ public struct UserSettings: Codable, Sendable, Equatable {
         pluginOpenShortcuts: [String: String] = [:],
         mcpHiddenCommandIDs: Set<String> = [],
         installedExternalTools: [InstalledExternalTool] = [],
-        hasFinishedPermissionOnboarding: Bool = false
+        hasFinishedPermissionOnboarding: Bool = false,
+        appLanguage: AppLanguagePreference = .system,
+        appAppearance: AppAppearancePreference = .system
     ) {
         self.hoverExpandDelayMs = hoverExpandDelayMs
         self.collapseDelayMs = collapseDelayMs
@@ -107,6 +113,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.mcpHiddenCommandIDs = mcpHiddenCommandIDs
         self.installedExternalTools = installedExternalTools
         self.hasFinishedPermissionOnboarding = hasFinishedPermissionOnboarding
+        self.appLanguage = appLanguage
+        self.appAppearance = appAppearance
     }
     
     private enum CodingKeys: String, CodingKey {
@@ -130,6 +138,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
         case mcpHiddenCommandIDs
         case installedExternalTools
         case hasFinishedPermissionOnboarding
+        case appLanguage
+        case appAppearance
     }
     
     /// 已废弃字段登记：仅供历史持久化载荷识别，解码时显式读取并丢弃，不参与任何运行时语义
@@ -181,6 +191,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.mcpHiddenCommandIDs = try container.decodeIfPresent(Set<String>.self, forKey: .mcpHiddenCommandIDs) ?? defaults.mcpHiddenCommandIDs
         self.installedExternalTools = try container.decodeIfPresent([InstalledExternalTool].self, forKey: .installedExternalTools) ?? defaults.installedExternalTools
         self.hasFinishedPermissionOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasFinishedPermissionOnboarding) ?? defaults.hasFinishedPermissionOnboarding
+        self.appLanguage = try container.decodeIfPresent(AppLanguagePreference.self, forKey: .appLanguage) ?? defaults.appLanguage
+        self.appAppearance = try container.decodeIfPresent(AppAppearancePreference.self, forKey: .appAppearance) ?? defaults.appAppearance
 
         _ = try deprecated.decodeIfPresent(Bool.self, forKey: .enableHoverToExpand)
         _ = try deprecated.decodeIfPresent(Bool.self, forKey: .isMotionReduced)
@@ -213,5 +225,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         try container.encode(mcpHiddenCommandIDs, forKey: .mcpHiddenCommandIDs)
         try container.encode(installedExternalTools, forKey: .installedExternalTools)
         try container.encode(hasFinishedPermissionOnboarding, forKey: .hasFinishedPermissionOnboarding)
+        try container.encode(appLanguage, forKey: .appLanguage)
+        try container.encode(appAppearance, forKey: .appAppearance)
     }
 }

@@ -20,6 +20,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
     private var deckPanel: NSPanel?
     private var hudPanel: NSPanel?
     private var deckMonitors: [Any] = []
+    private var appearanceObserver: NSObjectProtocol?
     /// 关掉甲板时系统会话会再回调一次，避免重入。
     private var isClosingDeck = false
     /// 换包重启后，设置窗口当时开着就再打开。
@@ -27,6 +28,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
     func activate(_ kernel: Kernel) {
         ensureItem()
         startRefresh()
+        observeAppearancePreference()
         ShellMessageRoute.install(kernel: kernel)
         MessageCenter.shared.onPresentationChange = { [weak self] in
             self?.syncHUD()
@@ -279,6 +281,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
                 backing: .buffered,
                 defer: false
             )
+        AppPresentation.applyAppearance(to: panel)
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
@@ -289,6 +292,26 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         panel.isMovable = false
         panel.contentView = content
         return panel
+    }
+
+    private func observeAppearancePreference() {
+        guard appearanceObserver == nil else { return }
+        appearanceObserver = NotificationCenter.default.addObserver(
+            forName: .canopyDeckAppearanceDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.applyAppearancePreference()
+            }
+        }
+        applyAppearancePreference()
+    }
+
+    private func applyAppearancePreference() {
+        AppPresentation.applyAppearance(to: settingsWindow)
+        AppPresentation.applyAppearance(to: deckPanel)
+        AppPresentation.applyAppearance(to: hudPanel)
     }
 
     /// 刘海不在、甲板也没开时，在光标所在屏的底部正中放一行。不挂在状态项下面。
@@ -448,6 +471,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.toolbarStyle = .unified
+        AppPresentation.applyAppearance(to: window)
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.contentMinSize = NSSize(

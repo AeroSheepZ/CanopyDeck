@@ -151,9 +151,34 @@ private struct SettingsPreferencesForm: View {
             SettingsCard(String(localized: "通用", bundle: .module)) {
                 settingsToggle(String(localized: "登录时自动启动", bundle: .module), isOn: launchAtLoginBinding)
                 settingsToggle(String(localized: "隐藏 Dock 图标", bundle: .module), isOn: hideDockIconBinding)
+                SettingsRow(
+                    String(localized: "语言", bundle: .module),
+                    hint: String(localized: "更改后会重新打开应用。", bundle: .module)
+                ) {
+                    Picker("", selection: languageBinding) {
+                        ForEach(AppLanguagePreference.allCases) { option in
+                            Text(option.menuTitle).tag(option)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                }
             }
             SettingsFootnote(text: String(localized: "打开后，平时不在 Dock 显示。设置窗口打开时会暂时出现，方便使用顶部菜单。", bundle: .module))
         }
+    }
+
+    private var languageBinding: Binding<AppLanguagePreference> {
+        Binding(
+            get: { settingsStore.settings.appLanguage },
+            set: { newValue in
+                guard newValue != settingsStore.settings.appLanguage else { return }
+                settingsStore.set(\.appLanguage, to: newValue)
+                AppPresentation.applyLanguageFromStore()
+                AppPresentation.relaunchForLanguageChange()
+            }
+        )
     }
 
     private func settingsToggle(_ label: String, isOn: Binding<Bool>) -> some View {
@@ -202,6 +227,16 @@ private struct SettingsViewsForm: View {
         return NotchPreferenceCatalog.isNotchedScreen(displayID: displayID, screenManager: screenManager)
     }
 
+    private var appearanceBinding: Binding<AppAppearancePreference> {
+        Binding(
+            get: { settingsStore.settings.appAppearance },
+            set: { newValue in
+                settingsStore.set(\.appAppearance, to: newValue)
+                AppPresentation.notifyAppearanceDidChange()
+            }
+        )
+    }
+
     var body: some View {
         SettingsPage {
             SettingsCard(String(localized: "刘海", bundle: .module)) {
@@ -224,6 +259,21 @@ private struct SettingsViewsForm: View {
                     if section.id == "summon" {
                         launcherShortcutRow
                     }
+                }
+            }
+            SettingsCard(String(localized: "外观", bundle: .module)) {
+                SettingsRow(
+                    String(localized: "设置与甲板", bundle: .module),
+                    hint: String(localized: "刘海始终深色，不受此项影响。", bundle: .module)
+                ) {
+                    Picker("", selection: appearanceBinding) {
+                        ForEach(AppAppearancePreference.allCases) { option in
+                            Text(option.menuTitle).tag(option)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .fixedSize()
                 }
             }
             SettingsCard(String(localized: "菜单栏", bundle: .module)) {
@@ -676,9 +726,11 @@ private struct SettingsSystemForm: View {
             return
         }
         isResetArmed = false
+        let previousLanguage = settingsStore.settings.appLanguage
         settingsStore.resetToDefaults()
         LoginItemManager.applyCurrentSetting()
         AppActivation.apply()
+        AppPresentation.applyAfterRestoreDefaults(previousLanguage: previousLanguage)
     }
 
     private func serviceEnabled(_ id: String) -> Binding<Bool> {

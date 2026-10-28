@@ -5,6 +5,7 @@ import Foundation
 /// 标准输入上的 MCP。真正的登记表在正在运行的 CanopyDeck 里，这里只转发。
 enum CanopyMCPMain {
     static func main() {
+        ProcessLocalization.bootstrapFromEnvironment()
         let input = FileHandle.standardInput
         while let body = readMessage(from: input) {
             guard let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { continue }

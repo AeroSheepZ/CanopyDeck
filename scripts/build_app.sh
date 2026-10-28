@@ -112,6 +112,13 @@ cat <<EOF > "${CONTENTS_DIR}/Info.plist"
 ${SOURCE_REVISION_PLIST}
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>zh-Hans</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>zh-Hans</string>
+        <string>en</string>
+    </array>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
@@ -130,11 +137,16 @@ ${SOURCE_REVISION_PLIST}
 </plist>
 EOF
 
+echo "==> 3.05 写入空本地化目录，主程序与工具进程都能解析 zh-Hans / en。"
+mkdir -p "${RESOURCES_DIR}/zh-Hans.lproj" "${RESOURCES_DIR}/en.lproj"
+mkdir -p "${MACOS_DIR}/zh-Hans.lproj" "${MACOS_DIR}/en.lproj"
+touch "${RESOURCES_DIR}/zh-Hans.lproj/.keep" "${RESOURCES_DIR}/en.lproj/.keep"
+touch "${MACOS_DIR}/zh-Hans.lproj/.keep" "${MACOS_DIR}/en.lproj/.keep"
+
 echo "==> 3.1 拷贝工具进程到 MacOS 目录，与主程序并排。"
 for tool in CanopySysPulse CanopyOpenInTerminal CanopyClipboard CanopyAirDrop CanopyMCP; do
     cp "${BIN_DIR}/${tool}" "${MACOS_DIR}/${tool}"
 done
-
 # SwiftPM 把 sdk 字段写成部署目标。系统用这个字段决定窗口按钮走当前样式还是旧样式。
 # 最低系统保持二进制里的 minos，只把 sdk 改成这次编译实际用的 SDK。
 echo "==> 3.2 把主程序的链接 SDK 记成当前 SDK，窗口按钮才用系统当前样式。"

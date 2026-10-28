@@ -63,6 +63,7 @@ enum ClipboardToolMain {
     static let historyFileName = "history.json"
 
     static func main() {
+        ProcessLocalization.bootstrapFromEnvironment()
         let peer = ToolPeer.stdio()
         let store = ClipboardStore()
         peer.send(.hello(ToolManifest(

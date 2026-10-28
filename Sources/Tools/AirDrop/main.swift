@@ -8,6 +8,7 @@ enum AirDropToolMain {
     static let sendCommandID = "com.canopydeck.plugin.airdrop.send-command"
 
     static func main() {
+        ProcessLocalization.bootstrapFromEnvironment()
         let peer = ToolPeer.stdio()
         peer.send(.hello(ToolManifest(
             id: pluginID,

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import CanopyDeckKit
+import CanopyToolWire
 
 @Suite("SettingsStore 偏好仓储测试")
 struct SettingsStoreTests {
@@ -43,6 +44,8 @@ struct SettingsStoreTests {
         let defaults = UserSettings()
         
         #expect(defaults.launcherShortcut == UserSettings.DEFAULT_LAUNCHER_SHORTCUT)
+        #expect(defaults.appLanguage == .system)
+        #expect(defaults.appAppearance == .system)
         #expect(defaults.enableClickOutsideToCollapse == true)
         #expect(defaults.enableEscapeToCollapse == true)
         #expect(defaults.showWingContent == true)
@@ -72,6 +75,29 @@ struct SettingsStoreTests {
         #expect(decoded.showLeadingWingContent == defaults.showLeadingWingContent)
         #expect(decoded.showTrailingWingContent == defaults.showTrailingWingContent)
         #expect(decoded.disabledPluginIDs == defaults.disabledPluginIDs)
+        #expect(decoded.appLanguage == .system)
+        #expect(decoded.appAppearance == .system)
+    }
+
+    @Test("回归：跟随系统时工具环境键必须是 systemToken，不得改用级联 AppleLanguages 的具体 code")
+    func testSystemLanguageToolEnvIsTokenNotCascadedDefaults() {
+        #expect(AppLanguagePreference.system.processEnvironmentValue == ProcessLocalization.systemToken)
+        #expect(AppLanguagePreference.english.processEnvironmentValue == "en")
+        #expect(AppLanguagePreference.chineseSimplified.processEnvironmentValue == "zh-Hans")
+
+        // 证明旧路径会误读：清掉应用域后 standard 仍可能级联出具体语言。
+        UserDefaults.standard.removeObject(forKey: "AppleLanguages")
+        if let cascaded = UserDefaults.standard.array(forKey: "AppleLanguages") as? [String],
+           let first = cascaded.first {
+            #expect(AppLanguagePreference.system.processEnvironmentValue != first)
+        }
+    }
+
+    @Test("回归：恢复默认后语言有变才需要重开进程")
+    func testRelaunchPredicateForLanguageRestore() {
+        #expect(AppLanguagePreference.shouldRelaunch(from: .english, to: .system))
+        #expect(AppLanguagePreference.shouldRelaunch(from: .chineseSimplified, to: .english))
+        #expect(!AppLanguagePreference.shouldRelaunch(from: .system, to: .system))
     }
     
     /// 已废弃字段容错：`enableHoverToExpand` 与 `isMotionReduced` 已从模型中移除并登记为「解码时显式忽略」。
