@@ -673,6 +673,22 @@
         }
       }
     },
+    "无法从「应用程序」重新打开，请到「应用程序」里打开 CanopyDeck。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法从「应用程序」重新打开，请到「应用程序」里打开 CanopyDeck。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t reopen from Applications. Open CanopyDeck in Applications."
+          }
+        }
+      }
+    },
     "安装记录还在，可以卸载。": {
       "localizations": {
         "zh-Hans": {

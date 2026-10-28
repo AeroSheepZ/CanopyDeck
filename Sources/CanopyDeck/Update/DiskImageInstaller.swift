@@ -34,9 +34,37 @@ enum DiskImageInstaller {
         }
     }
 
+    /// 当前进程在 AppTranslocation，且「应用程序」已有同版本副本时，从正式路径重开并结束转位进程。
+    /// 返回真表示调用方必须停住（已安排重开，或重开失败已告警并退出），禁止继续用转位副本跑内核。
+    @discardableResult
+    static func relaunchFromApplicationsIfTranslocated() -> Bool {
+        let bundle = Bundle.main.bundleURL
+        guard isTranslocated(bundle) else { return false }
+        let destination = URL(fileURLWithPath: applicationsPath)
+        guard FileManager.default.fileExists(atPath: infoPlist(destination)),
+              versionsMatch(destination) else {
+            return false
+        }
+        do {
+            try AppRelaunch.spawn(app: destination, arguments: [])
+            NSApp.terminate(nil)
+            return true
+        } catch {
+            alert(String(localized: "无法从「应用程序」重新打开，请到「应用程序」里打开 CanopyDeck。", bundle: .module))
+            NSApp.terminate(nil)
+            return true
+        }
+    }
+
     static func blockedMessage() -> String? {
         let bundle = Bundle.main.bundleURL
         if isInstalled(bundle) { return nil }
+        // 转位且应用程序里已有副本：交给 relaunchFromApplicationsIfTranslocated，不把用户赶回 DMG。
+        if isTranslocated(bundle),
+           FileManager.default.fileExists(atPath: infoPlist(URL(fileURLWithPath: applicationsPath))),
+           versionsMatch(URL(fileURLWithPath: applicationsPath)) {
+            return nil
+        }
         guard isTranslocated(bundle) || isDiskImage(bundle) else { return nil }
         switch mountedMatches().count {
         case 0:
@@ -175,9 +203,35 @@ enum DiskImageInstaller {
     }
 
     /// 普通权限换不上时再请求管理员权限。失败会把旧包放回。
+    /// 换包成功后一律剥隔离属性（DMG 安装与应用内更新共用，避免只修一条路径）。
     static func replaceBundle(at destination: URL, with staged: URL) -> Bool {
-        swapInstalledApp(staged: staged, destination: destination, privileged: false)
+        let swapped = swapInstalledApp(staged: staged, destination: destination, privileged: false)
             || swapInstalledApp(staged: staged, destination: destination, privileged: true)
+        guard swapped else { return false }
+        // ditto / 下载解压会带上下载隔离属性；不剥掉时仍可能被判「已损坏」或反复转位。
+        clearQuarantineTree(at: destination)
+        return true
+    }
+
+    /// 去掉包上的 com.apple.quarantine，减轻 Gatekeeper「已损坏」与 AppTranslocation 循环。
+    private static func clearQuarantineTree(at root: URL) {
+        let attribute = "com.apple.quarantine"
+        func clear(_ url: URL) {
+            url.path.withCString { path in
+                attribute.withCString { name in
+                    _ = removexattr(path, name, 0)
+                }
+            }
+        }
+        clear(root)
+        guard let enumerator = FileManager.default.enumerator(
+            at: root,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else { return }
+        for case let item as URL in enumerator {
+            clear(item)
+        }
     }
 
     /// 旧包先挪到旁边。新包就位并确认 Info.plist 之后才丢掉旧包；否则放回去。

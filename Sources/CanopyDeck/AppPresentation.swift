@@ -28,15 +28,14 @@ enum AppPresentation {
     }
 
     /// 语言变更后需要重开进程，工具登记与 Bundle 偏好才会整页换上。
-    /// 仅在新实例确实拉起后再退出；拉起失败则保留当前进程，避免偏好已写却无进程可开。
+    /// 必须先挂「等本进程退出再 open」的守护，再 terminate。
+    /// 若用 `openApplication` 激活当前实例再退出，看起来就是闪退且不会真正换语言。
     static func relaunchForLanguageChange() {
-        let url = Bundle.main.bundleURL
-        let configuration = NSWorkspace.OpenConfiguration()
-        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { application, error in
-            DispatchQueue.main.async {
-                guard error == nil, application != nil else { return }
-                NSApp.terminate(nil)
-            }
+        do {
+            try AppRelaunch.spawn(app: Bundle.main.bundleURL, arguments: [])
+            NSApp.terminate(nil)
+        } catch {
+            // 拉起守护失败则留在当前进程，偏好已写入，下次冷启动仍会生效。
         }
     }
 }

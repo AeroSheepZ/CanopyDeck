@@ -519,11 +519,11 @@ private final class DeckPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// 贴在状态项下面的甲板。页面和岛的展开主槽是同一块，窗口本身再补圆角和黑底。
+/// 贴在状态项下面的甲板。页面和岛的展开主槽是同一块；窗口圆角底用自适应 Canvas，禁止写死黑底（浅色墨会隐形）。
 private struct DeckPanelView: View {
     var body: some View {
         DeckPageView()
-            .background(Color.black)
+            .background(FluidTheme.Canvas.page)
             .clipShape(RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous))
     }
 }

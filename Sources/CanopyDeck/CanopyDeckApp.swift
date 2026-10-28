@@ -25,10 +25,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppActivation.apply()
 
         DiskImageInstaller.finishLaunchArguments()
+        // Gatekeeper 可能把「应用程序」里的包转位到 AppTranslocation；有正式安装副本就从那里重开。
+        if DiskImageInstaller.relaunchFromApplicationsIfTranslocated() {
+            return
+        }
         if let message = DiskImageInstaller.blockedMessage() {
             DiskImageInstaller.alert(message)
-        } else if let relocation = DiskImageInstaller.relocation(),
-                  DiskImageInstaller.installAndRelaunch(relocation) {
+            NSApp.terminate(nil)
+            return
+        }
+        if let relocation = DiskImageInstaller.relocation(),
+           DiskImageInstaller.installAndRelaunch(relocation) {
             return
         }
         
