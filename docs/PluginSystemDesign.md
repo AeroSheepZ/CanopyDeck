@@ -93,8 +93,10 @@ AI 调用不另建协议：内核把已勾选的命令暴露为一个本地 MCP 
 
 外部工具是独立的 git 仓库，独立进程。发现靠 GitHub topic `canopydeck-plugin`。仓库根上提交了 `canopy.json` 才能安装。可执行文件取该 commit 的 Release。宿主用系统网络接口下载，不编译这个仓库，也不运行仓库自带的构建脚本。进程拉起后第一帧的标识必须和清单一致，否则卸掉。权限写在清单里，由平台探测、弹框并在设置里显示；工具只读到允许或拒绝，不自己弹。自由界面交网页地址，视窗放进网页视图。
 
+语言由宿主写入环境变量 `CANOPY_APPLE_LANGUAGES`（取值见 `ProcessLocalization`）。Swift 工具在入口最先调用 `ProcessLocalization.bootstrapFromEnvironment()`，再发 hello。用户可见文案按该环境键解析语言：内置工具用 `ProcessLocalization.string(_:bundle:)` 读本包 lproj；外部工具只发一个可执行文件，禁止依赖 `Bundle.module` / String Catalog 资源包，文案表编进二进制。禁止工具自己改写 `AppleLanguages`，也禁止指望 `String(localized:bundle:)`——工具进程里模块包的 preferredLocalizations 不跟随 `AppleLanguages`。非 Swift 工具须读同一环境键并自行设定进程语言。工具不认当前视窗；网页面板若需跟浅深色，用网页自己的 `prefers-color-scheme`，不要向宿主问外观偏好。
+
 刘海、甲板、设置窗口不走这条安装。它们留在本仓库的应用进程里。
 
 `canopy.json` 放在仓库根。必填 `id`、`name`、`executable`。可选 `permissions`、`serviceDependencies`、`publishesStatus`。`permissions` 的取值与 `PermissionType` 的原始值一致。`executable` 是该 commit 的 Release 资源文件名。宿主按这个名字下载，不编译，也不运行仓库里的脚本。
 
-第 3 节仍是进程登记字段。外部安装以本节为准。
+第 3 节仍是进程登记字段。外部安装以本节为准。示例外部工具见公开仓库 `AeroSheepZ/CanopyText`。

@@ -3,7 +3,7 @@ import CanopyToolWire
 import Foundation
 
 final class OpenOutcome: @unchecked Sendable {
-    var text = String(localized: "无法打开", bundle: .module)
+    var text = ProcessLocalization.string("无法打开", bundle: .module)
 }
 
 enum OpenInTerminalToolMain {
@@ -33,13 +33,13 @@ enum OpenInTerminalToolMain {
         [
             .picker(
                 id: terminalField,
-                label: String(localized: "终端", bundle: .module),
+                label: ProcessLocalization.string("终端", bundle: .module),
                 options: terminals.map { ToolPreferenceOption(value: $0.bundleID, label: $0.label) },
                 defaultValue: defaultTerminal
             ),
             .picker(
                 id: editorField,
-                label: String(localized: "编辑器", bundle: .module),
+                label: ProcessLocalization.string("编辑器", bundle: .module),
                 options: editors.map { ToolPreferenceOption(value: $0.bundleID, label: $0.label) },
                 defaultValue: defaultEditor
             )
@@ -52,11 +52,11 @@ enum OpenInTerminalToolMain {
         let state = ChoiceState()
         peer.send(.hello(ToolManifest(
             id: pluginID,
-            name: String(localized: "在终端打开", bundle: .module),
+            name: ProcessLocalization.string("在终端打开", bundle: .module),
             commands: [
-                ToolCommandSpec(id: "\(pluginID).openInTerminal", title: String(localized: "在终端打开", bundle: .module), systemImage: "terminal", shortcut: "ctrl+opt+t", needsFinderTargets: true, finderPathUse: .parent),
-                ToolCommandSpec(id: "\(pluginID).openInEditor", title: String(localized: "在编辑器打开", bundle: .module), systemImage: "chevron.left.forwardslash.chevron.right", shortcut: "ctrl+opt+e", needsFinderTargets: true, finderPathUse: .item),
-                ToolCommandSpec(id: "\(pluginID).copyPath", title: String(localized: "复制路径", bundle: .module), systemImage: "doc.on.doc", shortcut: "ctrl+opt+c", needsFinderTargets: true, finderPathUse: .all)
+                ToolCommandSpec(id: "\(pluginID).openInTerminal", title: ProcessLocalization.string("在终端打开", bundle: .module), systemImage: "terminal", shortcut: "ctrl+opt+t", needsFinderTargets: true, finderPathUse: .parent),
+                ToolCommandSpec(id: "\(pluginID).openInEditor", title: ProcessLocalization.string("在编辑器打开", bundle: .module), systemImage: "chevron.left.forwardslash.chevron.right", shortcut: "ctrl+opt+e", needsFinderTargets: true, finderPathUse: .item),
+                ToolCommandSpec(id: "\(pluginID).copyPath", title: ProcessLocalization.string("复制路径", bundle: .module), systemImage: "doc.on.doc", shortcut: "ctrl+opt+c", needsFinderTargets: true, finderPathUse: .all)
             ],
             preferences: preferenceFields
         )))
@@ -86,19 +86,19 @@ enum OpenInTerminalToolMain {
         case "\(pluginID).copyPath":
             return copy(paths)
         default:
-            return String(localized: "未知命令", bundle: .module)
+            return ProcessLocalization.string("未知命令", bundle: .module)
         }
     }
 
     private static func open(paths: [String], bundleID: String, useParentOfFile: Bool) -> String {
-        guard paths.count == 1, let path = paths.first else { return String(localized: "请只选中一项", bundle: .module) }
+        guard paths.count == 1, let path = paths.first else { return ProcessLocalization.string("请只选中一项", bundle: .module) }
         var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else { return String(localized: "路径不存在", bundle: .module) }
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else { return ProcessLocalization.string("路径不存在", bundle: .module) }
         let url = useParentOfFile && !isDirectory.boolValue
             ? URL(fileURLWithPath: path).deletingLastPathComponent()
             : URL(fileURLWithPath: path)
         guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
-            return String(localized: "未找到 \(bundleID)", bundle: .module)
+            return ProcessLocalization.string("未找到 %@", bundle: .module, bundleID)
         }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
@@ -106,7 +106,7 @@ enum OpenInTerminalToolMain {
         let semaphore = DispatchSemaphore(value: 0)
         let name = url.lastPathComponent
         NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: configuration) { _, error in
-            box.text = error == nil ? String(localized: "已在 \(name) 打开", bundle: .module) : String(localized: "无法打开", bundle: .module)
+            box.text = error == nil ? ProcessLocalization.string("已在 %@ 打开", bundle: .module, name) : ProcessLocalization.string("无法打开", bundle: .module)
             semaphore.signal()
         }
         semaphore.wait()
@@ -114,12 +114,12 @@ enum OpenInTerminalToolMain {
     }
 
     private static func copy(_ paths: [String]) -> String {
-        guard !paths.isEmpty else { return String(localized: "没有可复制的路径", bundle: .module) }
+        guard !paths.isEmpty else { return ProcessLocalization.string("没有可复制的路径", bundle: .module) }
         let text = paths.joined(separator: "\n")
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        guard pasteboard.setString(text, forType: .string) else { return String(localized: "无法写入剪贴板", bundle: .module) }
-        return paths.count == 1 ? (paths.first ?? text) : String(localized: "已复制 \(paths.count) 个路径", bundle: .module)
+        guard pasteboard.setString(text, forType: .string) else { return ProcessLocalization.string("无法写入剪贴板", bundle: .module) }
+        return paths.count == 1 ? (paths.first ?? text) : ProcessLocalization.string("已复制 %lld 个路径", bundle: .module, paths.count)
     }
 }
 

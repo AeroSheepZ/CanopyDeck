@@ -54,6 +54,8 @@ Dock 默认按 `UserSettings.DEFAULT_HIDE_DOCK_ICON` 隐藏。设置窗口打开
 
 ### 安装与更新
 
+外部工具进程跟随应用的语言偏好：宿主写入 `CANOPY_APPLE_LANGUAGES`，工具按该键取文案后再登记。外部单文件工具不要附带 `Bundle.module` 资源包。写法见 `docs/PluginSystemDesign.md` 第 7 节；示例仓库是 [CanopyText](https://github.com/AeroSheepZ/CanopyText)。
+
 从 [安装包仓库](https://github.com/AeroSheepZ/CanopyDeckReleases/releases) 下载 DMG，打开后再打开里面的应用。确认安装后，它会进入「应用程序」文件夹并收走安装包；取消则安装包留在原地。已经装好的正式版发现更新后，刘海、甲板底部和设置侧栏会出现更新按钮，点一下下载并重新打开。右键菜单里也有同一项。
 
 ---

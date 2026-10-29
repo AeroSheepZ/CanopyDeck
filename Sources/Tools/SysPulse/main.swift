@@ -24,10 +24,10 @@ enum SysPulseToolMain {
     static let COMPACT_POWER = "power"
     static let COMPACT_NETWORK = "network"
     static let LABEL_CPU = "CPU"
-    static let LABEL_MEMORY = String(localized: "内存", bundle: .module)
-    static let LABEL_DISK = String(localized: "磁盘", bundle: .module)
-    static let LABEL_POWER = String(localized: "电源", bundle: .module)
-    static let LABEL_NETWORK = String(localized: "网络", bundle: .module)
+    static var LABEL_MEMORY: String { ProcessLocalization.string("内存", bundle: .module) }
+    static var LABEL_DISK: String { ProcessLocalization.string("磁盘", bundle: .module) }
+    static var LABEL_POWER: String { ProcessLocalization.string("电源", bundle: .module) }
+    static var LABEL_NETWORK: String { ProcessLocalization.string("网络", bundle: .module) }
     /// 紧凑网络一边的宽度：四位数字加一个单位字母，上下行拼起来长度不变。
     static let COMPACT_RATE_DIGITS = 4
     static let BYTES_PER_GIBIBYTE: Double = 1_073_741_824
@@ -43,10 +43,10 @@ enum SysPulseToolMain {
     static let PID_BUFFER_START = 512
     static let PID_BUFFER_LIMIT = 8192
     static let PROCESS_NAME_BYTES = 256
-    static let THERMAL_NOMINAL = String(localized: "正常", bundle: .module)
-    static let THERMAL_FAIR = String(localized: "偏热", bundle: .module)
-    static let THERMAL_SERIOUS = String(localized: "严重", bundle: .module)
-    static let THERMAL_CRITICAL = String(localized: "危急", bundle: .module)
+    static var THERMAL_NOMINAL: String { ProcessLocalization.string("正常", bundle: .module) }
+    static var THERMAL_FAIR: String { ProcessLocalization.string("偏热", bundle: .module) }
+    static var THERMAL_SERIOUS: String { ProcessLocalization.string("严重", bundle: .module) }
+    static var THERMAL_CRITICAL: String { ProcessLocalization.string("危急", bundle: .module) }
     static let STATISTICS_KEY = "Statistics"
     static let BYTES_READ_KEY = "Bytes (Read)"
     static let BYTES_WRITTEN_KEY = "Bytes (Write)"
@@ -57,11 +57,11 @@ enum SysPulseToolMain {
         let state = SamplerState()
         peer.send(.hello(ToolManifest(
             id: pluginID,
-            name: String(localized: "系统监控", bundle: .module),
+            name: ProcessLocalization.string("系统监控", bundle: .module),
             preferences: [
                 .picker(
                     id: "primaryMetric",
-                    label: String(localized: "紧凑指标", bundle: .module),
+                    label: ProcessLocalization.string("紧凑指标", bundle: .module),
                     options: [
                         ToolPreferenceOption(value: COMPACT_CPU, label: LABEL_CPU),
                         ToolPreferenceOption(value: COMPACT_MEMORY, label: LABEL_MEMORY),
@@ -73,7 +73,7 @@ enum SysPulseToolMain {
                 ),
                 .stepper(
                     id: "highLoadThreshold",
-                    label: String(localized: "CPU 告警（%）", bundle: .module),
+                    label: ProcessLocalization.string("CPU 告警（%）", bundle: .module),
                     min: HIGH_LOAD_THRESHOLD_MIN,
                     max: HIGH_LOAD_THRESHOLD_MAX,
                     step: HIGH_LOAD_THRESHOLD_STEP,
@@ -81,7 +81,7 @@ enum SysPulseToolMain {
                 ),
                 .stepper(
                     id: "memoryAlertThreshold",
-                    label: String(localized: "内存告警（%）", bundle: .module),
+                    label: ProcessLocalization.string("内存告警（%）", bundle: .module),
                     min: HIGH_LOAD_THRESHOLD_MIN,
                     max: HIGH_LOAD_THRESHOLD_MAX,
                     step: HIGH_LOAD_THRESHOLD_STEP,
@@ -89,12 +89,12 @@ enum SysPulseToolMain {
                 ),
                 .toggle(
                     id: "thermalAlert",
-                    label: String(localized: "热状态计入告警", bundle: .module),
+                    label: ProcessLocalization.string("热状态计入告警", bundle: .module),
                     defaultValue: true
                 ),
                 .stepper(
                     id: "refreshInterval",
-                    label: String(localized: "刷新间隔（秒）", bundle: .module),
+                    label: ProcessLocalization.string("刷新间隔（秒）", bundle: .module),
                     min: REFRESH_INTERVAL_MIN,
                     max: REFRESH_INTERVAL_MAX,
                     step: REFRESH_INTERVAL_STEP,
@@ -232,17 +232,17 @@ final class SamplerState: @unchecked Sendable {
         }
         if let network {
             figures.append(.rates(
-                label: String(localized: "网络", bundle: .module),
+                label: ProcessLocalization.string("网络", bundle: .module),
                 detail: {
                     let down = Self.rateText(network.down)
                     let up = Self.rateText(network.up)
-                    return String(localized: "下行 \(down) · 上行 \(up)", bundle: .module)
+                    return ProcessLocalization.string("下行 %@ · 上行 %@", bundle: .module, down, up)
                 }(),
                 history: networkWave
             ))
         }
         if !processes.isEmpty {
-            figures.append(.ranks(label: String(localized: "进程", bundle: .module), rows: processes))
+            figures.append(.ranks(label: ProcessLocalization.string("进程", bundle: .module), rows: processes))
         }
 
         let compact = Self.compactReadout(
@@ -367,14 +367,14 @@ final class SamplerState: @unchecked Sendable {
         let swap = Double(swapUsed)
         let span = used + free + swap
         var segments = [
-            StatusMeter(label: String(localized: "已用", bundle: .module), fraction: span > 0 ? used / span : 0),
-            StatusMeter(label: String(localized: "空闲", bundle: .module), fraction: span > 0 ? free / span : 0)
+            StatusMeter(label: ProcessLocalization.string("已用", bundle: .module), fraction: span > 0 ? used / span : 0),
+            StatusMeter(label: ProcessLocalization.string("空闲", bundle: .module), fraction: span > 0 ? free / span : 0)
         ]
         if swap > 0, span > 0 {
-            segments.append(StatusMeter(label: String(localized: "交换", bundle: .module), fraction: swap / span))
+            segments.append(StatusMeter(label: ProcessLocalization.string("交换", bundle: .module), fraction: swap / span))
         }
         let detail = "\(Self.gigabytes(memory.used)) / \(Self.gigabytes(memory.total)) GB"
-        return .stacked(label: String(localized: "内存", bundle: .module), segments: segments, detail: detail, accent: accent)
+        return .stacked(label: ProcessLocalization.string("内存", bundle: .module), segments: segments, detail: detail, accent: accent)
     }
 
     private func diskFigure(
@@ -386,11 +386,11 @@ final class SamplerState: @unchecked Sendable {
         if let rates {
             let read = Self.rateText(rates.read)
             let write = Self.rateText(rates.write)
-            parts.append(String(localized: "读 \(read)", bundle: .module))
-            parts.append(String(localized: "写 \(write)", bundle: .module))
+            parts.append(ProcessLocalization.string("读 %@", bundle: .module, read))
+            parts.append(ProcessLocalization.string("写 %@", bundle: .module, write))
         }
         return .meter(
-            label: String(localized: "磁盘", bundle: .module),
+            label: ProcessLocalization.string("磁盘", bundle: .module),
             fraction: fraction,
             detail: parts.joined(separator: " · "),
             accent: false
@@ -402,9 +402,9 @@ final class SamplerState: @unchecked Sendable {
         if let watts = battery.watts {
             parts.append(String(format: "%.1f W", watts))
         }
-        parts.append(battery.onAC ? String(localized: "接通电源", bundle: .module) : String(localized: "使用电池", bundle: .module))
+        parts.append(battery.onAC ? ProcessLocalization.string("接通电源", bundle: .module) : ProcessLocalization.string("使用电池", bundle: .module))
         return .meter(
-            label: String(localized: "电源", bundle: .module),
+            label: ProcessLocalization.string("电源", bundle: .module),
             fraction: battery.fraction,
             detail: parts.joined(separator: " · "),
             accent: false

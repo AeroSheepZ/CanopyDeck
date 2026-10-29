@@ -1,12 +1,14 @@
 import Foundation
 
-/// 工具进程与宿主共用的语言环境键。宿主写入，工具启动时读入本进程的 AppleLanguages。
+/// 工具进程与宿主共用的语言环境键。宿主写入；工具用 `resolvedLanguageCode()` 取文案，
+/// 不要依赖 `String(localized:bundle:)`——工具进程里 `Bundle.module` 的 preferredLocalizations
+/// 不跟随 `AppleLanguages`，且外部工具安装也不会附带资源包。
 public enum ProcessLocalization {
     public static let environmentKey = "CANOPY_APPLE_LANGUAGES"
     /// 跟随系统时环境变量取值。
     public static let systemToken = "system"
 
-    /// 工具进程入口最先调用：按宿主传入的语言偏好写入本进程 UserDefaults。
+    /// 工具进程入口最先调用：按宿主传入的语言偏好写入本进程 UserDefaults（供日期等 Locale 消费）。
     public static func bootstrapFromEnvironment() {
         guard let raw = ProcessInfo.processInfo.environment[environmentKey] else { return }
         applyAppleLanguagesCode(raw == systemToken ? nil : raw)
@@ -20,5 +22,65 @@ public enum ProcessLocalization {
             UserDefaults.standard.removeObject(forKey: "AppleLanguages")
         }
         UserDefaults.standard.synchronize()
+    }
+
+    /// 当前应使用的界面语言：宿主强制项优先，否则按系统偏好归一到 `zh-Hans` / `en`。
+    public static func resolvedLanguageCode() -> String {
+        if let raw = ProcessInfo.processInfo.environment[environmentKey],
+           raw != systemToken,
+           !raw.isEmpty {
+            return normalize(raw)
+        }
+        let preferred = Locale.preferredLanguages.first ?? "zh-Hans"
+        return normalize(preferred)
+    }
+
+    /// 从工具资源包按宿主语言取文案。内置工具有 sidecar；外部单文件工具不要走这条。
+    public static func string(_ key: String, bundle: Bundle, table: String = "Localizable") -> String {
+        lookup(key, bundle: bundle, table: table)
+    }
+
+    /// 带参数的文案；`key` 须与 String Catalog 里带 `%@` / `%lld` 的键一致。
+    public static func string(
+        _ key: String,
+        bundle: Bundle,
+        table: String = "Localizable",
+        _ arguments: CVarArg...
+    ) -> String {
+        let template = lookup(key, bundle: bundle, table: table)
+        return String(format: template, locale: formatLocale(), arguments: arguments)
+    }
+
+    private static func normalize(_ raw: String) -> String {
+        if raw.hasPrefix("en") { return "en" }
+        if raw.hasPrefix("zh") { return "zh-Hans" }
+        return raw
+    }
+
+    private static func formatLocale() -> Locale {
+        Locale(identifier: resolvedLanguageCode())
+    }
+
+    private static func lookup(_ key: String, bundle: Bundle, table: String) -> String {
+        let preferences = [resolvedLanguageCode()]
+        let available = bundle.localizations.filter { $0 != "Base" }
+        let ordered = Bundle.preferredLocalizations(from: available, forPreferences: preferences)
+        let candidates = ordered
+            + [bundle.developmentLocalization].compactMap { $0 }
+            + available
+        var seen = Set<String>()
+        for localization in candidates where seen.insert(localization).inserted {
+            if let path = bundle.path(
+                forResource: table,
+                ofType: "strings",
+                inDirectory: nil,
+                forLocalization: localization
+            ),
+                let dict = NSDictionary(contentsOfFile: path) as? [String: String],
+                let value = dict[key] {
+                return value
+            }
+        }
+        return key
     }
 }
