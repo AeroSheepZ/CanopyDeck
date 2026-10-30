@@ -3,7 +3,7 @@ import SwiftUI
 
 /// CanopyDeck 核心视觉度量与动画曲线常量
 public enum FluidTheme {
-    /// 按视图有效外观在深浅两套 NSColor 之间切换。岛面板跟 `appAppearance` 后与工作台同源解析。
+    /// 按视图有效外观在深浅两套 NSColor 之间切换。岛与工作台均跟窗口 `appAppearance`。
     private static func adaptiveColor(light: @escaping () -> NSColor, dark: @escaping () -> NSColor) -> Color {
         Color(nsColor: NSColor(name: nil, dynamicProvider: { appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -65,6 +65,12 @@ public enum FluidTheme {
             + FluidTheme.Panel.CARD_ROW_SPACING
         /// 实况页总高，含底栏。岛展开胶囊和甲板窗口都取它
         public static let DECK_PAGE_HEIGHT: CGFloat = LAUNCHER_EXPANDED_HEIGHT + DECK_FOOTER_HEIGHT
+        /// 菜单栏气泡甲板顶部尖角高度（指向状态项）。面板总高 = `DECK_PAGE_HEIGHT` + 本值。
+        public static let DECK_BUBBLE_TIP_HEIGHT: CGFloat = 10.0
+        /// 气泡尖角底边宽
+        public static let DECK_BUBBLE_TIP_WIDTH: CGFloat = 18.0
+        /// 气泡尖角顶点与状态项底边之间的空隙
+        public static let DECK_BUBBLE_STATUS_GAP: CGFloat = 2.0
         /// 一张常驻摘要的高度上限。插件交来的内容更高时由宿主裁掉，避免一张卡片占满启动器。
         public static let LAUNCHER_CARD_MAX_HEIGHT: CGFloat = 72.0
         /// 常驻吸顶视口最大宽度（充裕容纳展开后的实况页）
@@ -103,9 +109,9 @@ public enum FluidTheme {
     
     /// 颜色与渐变
     public enum ColorPalette {
-        /// 硬件死区与收拢隐匿用的恒黑。胶囊与物理刘海等宽时必须用它，浅色外观也一样。
+        /// 硬件死区恒黑，盖住物理刘海。收拢等宽时整颗胶囊只用它。
         public static let HARDWARE_VOID = Color.black
-        /// 耳翼伸出或展开后的不透明底座。深黑 / 浅近白，禁止半透明。
+        /// 耳翼外沿与工作台同源：浅近白 / 深纯黑，恒不透明。伸出后与中心黑带做水平渐变。
         public static let BACKGROUND = FluidTheme.adaptiveColor(
             light: { NSColor(calibratedWhite: 0.96, alpha: 1) },
             dark: { NSColor.black }
@@ -131,6 +137,38 @@ public enum FluidTheme {
             startPoint: .top,
             endPoint: .bottom
         )
+        /// 黑带在胶囊水平轴上的起止（0…1），与 `IslandSpatialLayout.hardwareNotchBounds` 同源，禁止假定居中。
+        public static func capsuleVoidBandStops(
+            hardwareNotchMinX: CGFloat,
+            hardwareNotchWidth: CGFloat,
+            capsuleWidth: CGFloat
+        ) -> (leading: CGFloat, trailing: CGFloat) {
+            guard capsuleWidth > 0 else { return (0, 1) }
+            let leading = min(max(hardwareNotchMinX / capsuleWidth, 0), 1)
+            let trailing = min(max((hardwareNotchMinX + hardwareNotchWidth) / capsuleWidth, 0), 1)
+            return (min(leading, trailing), max(leading, trailing))
+        }
+
+        /// 耳翼伸出或展开：黑带对齐物理刘海在胶囊内的真实位置，两侧渐变到 `BACKGROUND`。颜色均不透明。
+        public static func capsuleFillGradient(
+            voidLeadingStop: CGFloat,
+            voidTrailingStop: CGFloat
+        ) -> LinearGradient {
+            let leading = min(max(voidLeadingStop, 0), 1)
+            let trailing = min(max(voidTrailingStop, 0), 1)
+            let lo = min(leading, trailing)
+            let hi = max(leading, trailing)
+            return LinearGradient(
+                stops: [
+                    .init(color: BACKGROUND, location: 0),
+                    .init(color: HARDWARE_VOID, location: lo),
+                    .init(color: HARDWARE_VOID, location: hi),
+                    .init(color: BACKGROUND, location: 1)
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+        }
         /// 品牌强调色（琥珀），唯一出处。只用于警示和一屏里的那一个主操作。
         public static let ACCENT = Color(red: 0.95, green: 0.65, blue: 0.2)
         /// 状态点「在线/就绪」绿，唯一出处

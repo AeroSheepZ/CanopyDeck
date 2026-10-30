@@ -80,10 +80,10 @@ final class PluginLiveSurface: IslandSurface {
         HStack(spacing: FluidTheme.Chrome.PLUGIN_ICON_NAME_SPACING) {
             Image(systemName: icon)
                 .font(.system(size: FluidTheme.Chrome.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
-                .foregroundColor(.white.opacity(FluidTheme.Chrome.PLUGIN_ICON_OPACITY))
+                .foregroundStyle(FluidTheme.Ink.primary.opacity(FluidTheme.Chrome.PLUGIN_ICON_OPACITY))
             Text(name)
                 .font(.system(size: FluidTheme.Chrome.PLUGIN_NAME_FONT_SIZE, weight: .semibold))
-                .foregroundColor(.white)
+                .foregroundStyle(FluidTheme.Ink.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(FluidTheme.Scale.EXPANDED_WING_TEXT_MIN_SCALE)
         }

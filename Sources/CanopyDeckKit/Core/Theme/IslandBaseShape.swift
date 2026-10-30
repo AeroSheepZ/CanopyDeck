@@ -155,31 +155,44 @@ struct NotchBorderShape: Shape {
 struct IslandBaseShape: View {
     let cornerRadius: CGFloat
     let hasPhysicalNotch: Bool
-    /// 胶囊与物理刘海等宽（耳翼全收）时用恒黑隐匿；否则用自适应底座。
+    /// 胶囊与物理刘海等宽（耳翼全收）时纯黑隐匿；否则黑带对齐硬件死区再向外渐变到 `BACKGROUND`。
     let matchesHardwareDeadZone: Bool
+    /// 硬件死区左缘 / 胶囊宽（0…1），与 `hardwareNotchBounds.minX` 同源。
+    let voidLeadingStop: CGFloat
+    /// 硬件死区右缘 / 胶囊宽（0…1），与 `hardwareNotchBounds.maxX` 同源。
+    let voidTrailingStop: CGFloat
     
     init(
         cornerRadius: CGFloat = FluidTheme.CornerRadius.COMPACT_BOTTOM,
         hasPhysicalNotch: Bool = true,
-        matchesHardwareDeadZone: Bool = false
+        matchesHardwareDeadZone: Bool = false,
+        voidLeadingStop: CGFloat = 0,
+        voidTrailingStop: CGFloat = 1
     ) {
         self.cornerRadius = cornerRadius
         self.hasPhysicalNotch = hasPhysicalNotch
         self.matchesHardwareDeadZone = matchesHardwareDeadZone
-    }
-
-    private var fill: Color {
-        matchesHardwareDeadZone
-            ? FluidTheme.ColorPalette.HARDWARE_VOID
-            : FluidTheme.ColorPalette.BACKGROUND
+        self.voidLeadingStop = voidLeadingStop
+        self.voidTrailingStop = voidTrailingStop
     }
     
     var body: some View {
         ZStack {
             NotchShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
-                .fill(fill)
+                .fill(FluidTheme.ColorPalette.HARDWARE_VOID)
 
-            // 收拢隐匿态不描边，避免浅色外观下黑描边/白描边在硬件死区露边。
+            // 伸出/展开：黑带对齐物理刘海，两侧跟 appAppearance。
+            if !matchesHardwareDeadZone {
+                NotchShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
+                    .fill(
+                        FluidTheme.ColorPalette.capsuleFillGradient(
+                            voidLeadingStop: voidLeadingStop,
+                            voidTrailingStop: voidTrailingStop
+                        )
+                    )
+            }
+
+            // 收拢隐匿态不描边，避免硬件死区露边。
             if !matchesHardwareDeadZone {
                 NotchBorderShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
                     .stroke(

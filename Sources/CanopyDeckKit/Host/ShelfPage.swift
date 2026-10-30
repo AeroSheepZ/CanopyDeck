@@ -47,10 +47,10 @@ struct ShelfPage: View {
                 VStack(spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
                     Image(systemName: "tray.and.arrow.down")
                         .font(.system(size: ShelfMetric.ICON_SIDE * 0.6, weight: .regular))
-                        .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+                        .foregroundStyle(FluidTheme.Ink.secondary)
                     Text("把文件拖到这里", bundle: .module)
                         .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                        .foregroundStyle(.white.opacity(FluidTheme.Panel.TEXT_SECONDARY_OPACITY))
+                        .foregroundStyle(FluidTheme.Ink.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {

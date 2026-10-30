@@ -2641,18 +2641,18 @@
         }
       }
     },
-    "刘海、甲板与设置窗口共用此项。": {
+    "刘海、甲板与设置窗口共用此项。岛中心仍用黑盖住物理刘海，耳翼向外渐变到此外观色。": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "刘海、甲板与设置窗口共用此项。"
+            "value": "刘海、甲板与设置窗口共用此项。岛中心仍用黑盖住物理刘海，耳翼向外渐变到此外观色。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Applies to the notch, deck, and settings window."
+            "value": "Applies to the notch, deck, and settings window. The island center stays black over the hardware notch; the wings fade outward to this appearance."
           }
         }
       }

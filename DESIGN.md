@@ -1,9 +1,9 @@
 ---
 name: CanopyDeck
-description: macOS 工具台——自适应不透明刘海与玻璃工作台
+description: macOS 工具台——中心黑盖硬件、外沿跟外观的刘海与气泡甲板
 colors:
   island-void-dark: "#000000"
-  island-void-light: "#F5F5F5"
+  island-wing-light: "#F5F5F5"
   on-accent: "#000000"
   canopy-amber: "#F2A633"
   status-live: "#33D966"
@@ -105,16 +105,16 @@ components:
 
 **Creative North Star: "树冠与工作台"**
 
-刘海是树冠剪影：不透明自适应底座、喇叭耳翼、流体弹簧开合，盖住物理刘海死区。甲板与设置是树冠下的工作台——跟同一份 `appAppearance`，macOS 26+ 用系统玻璃，更早系统用 Material；令牌仍是 `FluidTheme.Ink` / `Surface`。品牌几乎只通过琥珀主操作与单色模板 Logo 出场。
+刘海是树冠剪影：中心黑盖物理刘海、耳翼渐变到 `appAppearance` 色、喇叭耳翼、流体弹簧开合。甲板与设置是树冠下的工作台——与刘海共用 `appAppearance`；菜单栏甲板是指向状态项的气泡；macOS 26+ 用系统玻璃，更早系统用 Material；令牌仍是 `FluidTheme.Ink` / `Surface`。品牌几乎只通过琥珀主操作与单色模板 Logo 出场。
 
-气质是克制、密、系统原生。岛上不把设置页做成第二产品；展开实况与甲板共用一页。反参考：网页风卡片堆、紫粉渐变、岛胶囊半透明穿帮硬件、把刘海做成唯一入口。
+气质是克制、密、系统原生。岛上不把设置页做成第二产品；展开实况与甲板共用一页。反参考：网页风卡片堆、紫粉渐变、岛胶囊半透明穿帮硬件、整岛突兀纸白无黑心过渡、把刘海做成唯一入口。
 
-岛底深色侧与深色页底同源纯黑；浅色侧与 `Canvas.page` light 同源近白；一律 alpha 1。只改 `FluidTheme.ColorPalette.BACKGROUND`，禁止在形状层另写灰色或半透明。
+收拢等宽用 `HARDWARE_VOID`；伸出/展开叠 `capsuleFillGradient`（黑带对齐 `hardwareNotchBounds`，两侧到 `BACKGROUND`）。
 
 **Key Characteristics:**
 
-- 统一外观偏好：刘海 / 甲板 / 设置共用 `appAppearance`
-- 分层材质：岛不透明；工作台玻璃或 Material
+- 统一外观偏好：刘海 / 甲板 / 设置共用 `appAppearance`；岛中心恒黑过渡到外沿
+- 分层材质：岛不透明；工作台玻璃 / Material；设置窗 NSVisualEffectView 托底；甲板气泡尖角对准状态项
 - 琥珀强调极省用：一屏一个主操作或警示
 - 度量唯一出处 `FluidTheme`；禁止视图层字面量
 - 形变用流体弹簧，透明度不用弹簧过冲
@@ -122,7 +122,7 @@ components:
 
 ## Colors
 
-统一外观偏好；岛与工作台材质分层。
+岛中心恒黑；外沿与工作台浅/深随 `appAppearance`。
 
 ### Primary
 
@@ -134,8 +134,8 @@ components:
 
 ### Neutral
 
-- **硬件隐匿黑** (`ColorPalette.HARDWARE_VOID`): 恒 `#000000`。胶囊与物理刘海等宽时用它，浅色外观也一样。
-- **伸出/展开底座** (`FluidTheme.ColorPalette.BACKGROUND`): 深色 `#000000`，浅色 ≈ calibratedWhite 0.96；恒不透明。
+- **硬件隐匿黑** (`ColorPalette.HARDWARE_VOID`): 恒 `#000000`。收拢等宽与渐变中心黑带。
+- **耳翼/外沿底座** (`ColorPalette.BACKGROUND`): 深色 `#000000`，浅色 ≈ calibratedWhite 0.96；经 `capsuleFillGradient` 从黑心过渡过来。
 - **琥珀上字色** (`{colors.on-accent}` / `ColorPalette.ON_ACCENT`): 恒黑，不跟外观切换。
 - **工作台页底回退** (`{colors.canvas-page-light}` / `Canvas.page`): 实心回退；浮层优先 `workbenchBackdrop`。
 - **墨色三档**（深色底示例）: primary 0.9 / secondary 0.6 / caption 0.5 / disabled 0.35 白（浅色底同透明度黑）——`FluidTheme.Ink`。
@@ -145,9 +145,9 @@ components:
 
 **The One Amber Rule.** 任一屏最多一个琥珀主操作；其余动作用幽灵/次要样式。琥珀不是装饰条。
 
-**The Shared Appearance Rule.** 刘海、设置与甲板窗口 `appearance` 均取自 `appAppearance`；底座与墨色令牌自适应；禁止改 `NSApp.appearance`。
+**The Shared Appearance Rule.** 刘海、设置与甲板窗口 `appearance` 均取自 `appAppearance`；外沿与墨色令牌自适应；禁止改 `NSApp.appearance`。
 
-**The Void Must Cover Hardware Rule.** 收拢隐匿只用 `HARDWARE_VOID`；伸出/展开用 `BACKGROUND`。禁止半透明玻璃或形状层另写灰；若仍透出硬件轮廓，先查面板与几何覆盖，再动令牌。
+**The Void Must Cover Hardware Rule.** 收拢隐匿只用 `HARDWARE_VOID`；伸出/展开黑带对齐 `hardwareNotchBounds`（可非居中），两侧渐变到 `BACKGROUND`。禁止半透明；禁止整岛纸白无黑心过渡；禁止假定黑带居中；若仍透出硬件轮廓，先查面板与几何覆盖，再动令牌。
 
 ## Typography
 
@@ -183,7 +183,7 @@ components:
 
 ## Elevation & Depth
 
-岛体深度来自不透明填充 + 顶部开口描边微光渐变（`ColorPalette.BORDER_GRADIENT`，随深浅自适应）。工作台深度来自系统玻璃或 Material，不是手绘多层阴影。设置卡用 `Surface.card` 做 inset 分组；选中态靠 `Surface.selected` 浅罩。
+岛体深度来自中心黑带 + 外沿自适应填充 + 顶部开口描边微光（`BORDER_GRADIENT`，随深浅自适应）。工作台深度来自系统玻璃或 Material；菜单栏甲板另有气泡尖角指向状态项。设置窗整窗用 `NSVisualEffectView` 托底（含标题带）；卡用 `Surface.card` 做 inset 分组；选中态靠 `Surface.selected` 浅罩。
 
 ### Shadow Vocabulary
 
@@ -219,8 +219,9 @@ components:
 
 - **设置分组:** inset 卡片（`SettingsCard` + `Surface.card`），标题在上、行间发丝线
 - **岛内/列表面板卡:** `Surface.card` 或 `faceCard`，圆角 8，内边距 8–10
-- **岛底座:** `IslandBaseShape` + `ColorPalette.BACKGROUND`（不透明自适应）
-- **工作台浮层:** `workbenchBackdrop`（玻璃或 Material）
+- **岛底座:** `IslandBaseShape` + 中心黑 / `capsuleFillGradient`（外沿跟外观）
+- **菜单栏甲板:** `DeckBubbleShape` + `workbenchBackdrop`；尖角对准状态项
+- **工作台浮层:** `workbenchBackdrop`（玻璃或 Material）；设置窗另加 AppKit 材质托底
 
 ### Inputs / Fields
 
@@ -237,16 +238,16 @@ components:
 - 紧凑/展开由布局引擎定宽高；Hit-Test 与悬停共用胶囊矩形
 - 右耳翼可承载一行提示撑开；悬停唤出区仍按未撑开胶囊
 - 切换 chrome 与插件面孔度量只引 `FluidTheme.Chrome`
-- 面板 `appearance` 跟 `appAppearance`；胶囊不做半透明玻璃
+- 面板 `appearance` 跟 `appAppearance`；耳翼指标用 `Ink`；胶囊不做半透明玻璃；浅色必须有黑心→外沿渐变
 
 ## Do's and Don'ts
 
 ### Do:
 
 - **Do** 新 UI 颜色与间距只引 `FluidTheme`（及设置侧已有的 `SettingsChrome` 组合）。
-- **Do** 刘海与工作台共用 `appAppearance`；浮层用 `workbenchBackdrop`；主操作琥珀一屏一个。
+- **Do** 刘海与工作台共用 `appAppearance`；岛中心黑盖硬件；浮层用 `workbenchBackdrop`；主操作琥珀一屏一个。
 - **Do** 岛形变用 `Animation.FLUID_SPRING`；内容入场用同源弹簧 + `EXPANDED_CONTENT_REVEAL_DELAY`。
-- **Do** 岛底保持不透明并跟外观自适应；实机确认展开态硬件刘海被盖住。
+- **Do** 浅色实机确认：中心盖住硬件、耳翼近纸白且指标为深墨；甲板尖角对准状态项。
 
 ### Don't:
 
@@ -254,4 +255,5 @@ components:
 - **Don't** 改 `NSApp.appearance` 来「统一」深浅。
 - **Don't** 把设置页塞进岛展开主槽当常驻产品面。
 - **Don't** 用比形变更快的曲线让内容先于胶囊出现。
-- **Don't** 把岛底改成半透明或接近透的灰——会穿帮物理刘海轮廓。
+- **Don't** 把岛底改成半透明或整岛突兀纸白（无黑心过渡）——会穿帮物理刘海。
+- **Don't** 让设置窗标题带只靠透明 SwiftUI 而不托 AppKit 材质——红绿灯会悬空。

@@ -494,4 +494,49 @@ struct IslandLayoutEngineTests {
         #expect(layout.spatial.leadingWingBounds.width == 0)
         #expect(layout.spatial.trailingWingBounds.width == 0)
     }
+
+    @Test("岛体黑带起止对齐 hardwareNotchBounds：紧凑仅左翼时不得按胶囊中心对称")
+    func testCapsuleVoidBandStopsFollowLeadingOnlyHardwareNotch() {
+        let layout = IslandLayoutEngine.layout(
+            geometry: makeNotchGeometry(),
+            state: .compact,
+            expandedSize: expandedSize,
+            showsLeadingWingContent: true,
+            showsTrailingWingContent: false
+        )
+        let notch = layout.spatial.hardwareNotchBounds
+        let stops = FluidTheme.ColorPalette.capsuleVoidBandStops(
+            hardwareNotchMinX: notch.minX,
+            hardwareNotchWidth: notch.width,
+            capsuleWidth: layout.capsuleWidth
+        )
+        #expect(stops.leading == notch.minX / layout.capsuleWidth)
+        #expect(stops.trailing == notch.maxX / layout.capsuleWidth)
+        // 回归：旧实现把黑带夹在 0.5±half，仅左翼时与真实刘海错位。
+        let half = (notch.width / layout.capsuleWidth) / 2
+        let centeredLeading = 0.5 - half
+        #expect(abs(stops.leading - centeredLeading) > 0.01)
+    }
+
+    @Test("岛体黑带起止对齐 hardwareNotchBounds：紧凑仅右翼时左缘落在 0")
+    func testCapsuleVoidBandStopsFollowTrailingOnlyHardwareNotch() {
+        let layout = IslandLayoutEngine.layout(
+            geometry: makeNotchGeometry(),
+            state: .compact,
+            expandedSize: expandedSize,
+            showsLeadingWingContent: false,
+            showsTrailingWingContent: true
+        )
+        let notch = layout.spatial.hardwareNotchBounds
+        let stops = FluidTheme.ColorPalette.capsuleVoidBandStops(
+            hardwareNotchMinX: notch.minX,
+            hardwareNotchWidth: notch.width,
+            capsuleWidth: layout.capsuleWidth
+        )
+        #expect(notch.minX == 0)
+        #expect(stops.leading == 0)
+        #expect(stops.trailing == notch.width / layout.capsuleWidth)
+        let half = (notch.width / layout.capsuleWidth) / 2
+        #expect(abs(stops.leading - (0.5 - half)) > 0.01)
+    }
 }

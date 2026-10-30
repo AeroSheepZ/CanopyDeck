@@ -190,7 +190,7 @@ CanopyDeck/
 
 - **流体弹簧阻尼曲线**：主面板尺寸拉伸与形变恒定采用 Apple 级物理弹簧（常量见 `FluidTheme.Animation.FLUID_SPRING`），过渡自然丝滑；
 
-- **不透明底座分层**：采用 `IslandBaseShape` 贝塞尔弧度绘制喇叭口耳翼（半径常量见 `FluidTheme.CornerRadius.TOP_EAR`）。胶囊与物理刘海等宽（耳翼全收）时填 `ColorPalette.HARDWARE_VOID`（恒黑）以屏上隐匿；耳翼伸出或展开后填 `ColorPalette.BACKGROUND`（跟 `appAppearance`，深黑/浅近白，恒不透明）。描边形状采用平直顶边开口（`NotchBorderShape`），收拢隐匿态不描边。岛胶囊不做半透明玻璃。
+- **中心黑盖硬件、外沿跟外观**：采用 `IslandBaseShape` 贝塞尔弧度绘制喇叭口耳翼（半径常量见 `FluidTheme.CornerRadius.TOP_EAR`）。收拢与物理刘海等宽时纯 `HARDWARE_VOID` 隐匿；伸出/展开在黑底上叠 `capsuleFillGradient`——黑带起止取自 `IslandSpatialLayout.hardwareNotchBounds`（紧凑态可非居中），两侧渐变到自适应 `BACKGROUND`。禁止半透明玻璃，禁止整岛突兀纸白而无黑心过渡，禁止假定黑带居中。描边形状采用平直顶边开口（`NotchBorderShape`），收拢隐匿态不描边。
 
 ### 2.4 Fail-Fast 快速失败原则
 
@@ -258,7 +258,7 @@ CanopyDeck/
 
 - **窗口属于外壳插件**：内核与工具插件不创建 `NSWindow` / `NSPanel` / SwiftUI `Settings` / `WindowGroup`。刘海外壳拥有岛面板，且只建在物理刘海屏上。菜单栏外壳拥有状态项、甲板和自己的设置窗口。除此以外不另开插件窗口；
 
-- **两套设置读写同一份仓储**：菜单栏外壳的「设置…」打开自己的窗口。偏好页是登录启动、隐藏 Dock 和语言。视图页是刘海、设置与甲板外观、菜单栏、召唤、悬停、收起和耳翼。耳翼总开关不单独成行，任一侧打开时写入 `UserSettings.showWingContent`。插件页分「已安装」和「发现」。已安装列出工具，启用开关、字段、打开快捷键和命令快捷键都在该工具下面，更新和卸载在该工具自己的行上。发现列出带标签的公开仓库，安装在每一行上，按地址安装在这一段最后。助手页是 MCP 里每条命令能否被本机助手调用。系统页是权限、热键和访达、版本和恢复默认。刘海偏好的行只有一份定义（`NotchPreferenceCatalog`）。刘海、设置窗口与甲板外观由 `UserSettings.appAppearance` 决定（默认跟随系统），工作台浮层用 `workbenchBackdrop`（macOS 26+ 玻璃，更早系统 Material），令牌用 `FluidTheme.Ink` / `FluidTheme.Surface`，只锁各窗口 `appearance`、不改 `NSApp.appearance`。岛面板按 2.12 跟同一偏好。岛上不放设置页。岛展开主槽和菜单栏甲板是同一块实况（`DeckPageView`）。底栏和状态项右键菜单的操作只有一份定义（`ShellChromeCatalog`）：设置和退出；有更新时这两处再加一项更新，设置侧栏底部用同一项。指标和甲板关掉时，右键菜单多一项「启用指标和甲板」。关掉刘海只在设置窗口的视图页。隐藏 Dock 图标由 `UserSettings.DEFAULT_HIDE_DOCK_ICON` 派生默认值；设置窗口打开期间暂时显示 Dock 和顶部左侧菜单，窗口关掉后按该偏好恢复；
+- **两套设置读写同一份仓储**：菜单栏外壳的「设置…」打开自己的窗口。偏好页是登录启动、隐藏 Dock 和语言。视图页是刘海、设置与甲板外观、菜单栏、召唤、悬停、收起和耳翼。耳翼总开关不单独成行，任一侧打开时写入 `UserSettings.showWingContent`。插件页分「已安装」和「发现」。已安装列出工具，启用开关、字段、打开快捷键和命令快捷键都在该工具下面，更新和卸载在该工具自己的行上。发现列出带标签的公开仓库，安装在每一行上，按地址安装在这一段最后。助手页是 MCP 里每条命令能否被本机助手调用。系统页是权限、热键和访达、版本和恢复默认。刘海偏好的行只有一份定义（`NotchPreferenceCatalog`）。刘海、设置窗口与甲板外观由 `UserSettings.appAppearance` 决定（默认跟随系统）；岛中心黑带与外沿渐变规则见 2.12。菜单栏甲板是带尖角的气泡，尖角对准状态项。工作台浮层用系统材质 / `workbenchBackdrop`，令牌用 `FluidTheme.Ink` / `FluidTheme.Surface`，只锁各窗口 `appearance`、不改 `NSApp.appearance`。岛上不放设置页。岛展开主槽和菜单栏甲板是同一块实况（`DeckPageView`）。底栏和状态项右键菜单的操作只有一份定义（`ShellChromeCatalog`）：设置和退出；有更新时这两处再加一项更新，设置侧栏底部用同一项。指标和甲板关掉时，右键菜单多一项「启用指标和甲板」。关掉刘海只在设置窗口的视图页。隐藏 Dock 图标由 `UserSettings.DEFAULT_HIDE_DOCK_ICON` 派生默认值；设置窗口打开期间暂时显示 Dock 和顶部左侧菜单，窗口关掉后按该偏好恢复；
 
 - **岛内插槽规则只约束刘海外壳**：见 2.13 与第 3 章。它们不是内核规则，也不是菜单栏外壳的规则。
 
@@ -272,13 +272,13 @@ CanopyDeck/
 
 - **非对称三区拓扑唯一事实**：胶囊内部所有交互与内容必须严格由 `IslandSpatialLayout` 空间拓扑网格驱动，禁止任何内容与物理刘海硬件死区（`hardwareNotchBounds`）产生重叠；展开态必须 100% 榨干利用刘海左右两翼空间（`leadingWingBounds` 与 `trailingWingBounds`），主视口安全下沉坐落于 `subNotchContentBounds`。
 
-### 2.12 岛体窗口外观跟随偏好（归刘海外壳）
+### 2.12 岛体窗口外观与中心黑带（归刘海外壳）
 
-- **窗口外观跟 `appAppearance`**：`IslandPanel` 建立与偏好变更时，将面板 `appearance` 设为 `AppAppearancePreference.windowAppearance`（跟随系统时为 nil）。底座填色与墨色令牌同源自适应，浅色下 AppKit 桥接控件取浅色前景，落在浅色底座上仍可读；
+- **窗口外观跟 `appAppearance`**：`IslandPanel` 建立与偏好变更时，将面板 `appearance` 设为 `AppAppearancePreference.windowAppearance`（跟随系统时为 nil）。外沿 `BACKGROUND` 与墨色令牌同源自适应；中心黑带恒用 `HARDWARE_VOID`；
 
-- **只锁面板，不锁 App**：严禁改写 `NSApp.appearance`——菜单栏状态项菜单等系统级 UI 仍须随系统外观走，各外壳窗口各自锁自己的 `appearance`；
+- **只锁面板，不锁 App**：严禁改写 `NSApp.appearance`——菜单栏状态项菜单等系统级 UI 仍须随系统外观走；
 
-- **底座必须不透明**：收拢隐匿用 `HARDWARE_VOID`；伸出/展开用 `BACKGROUND`（alpha 1）。禁止把岛胶囊改成半透明玻璃；
+- **底座必须不透明且中心盖硬件**：收拢隐匿用 `HARDWARE_VOID`；伸出/展开叠 `capsuleFillGradient`，黑带起止由 `capsuleVoidBandStops` 从 `hardwareNotchBounds` 推导。禁止半透明玻璃；禁止整岛突兀纸白而无黑心过渡；禁止把黑带对称夹在胶囊中心；
 
 - **错配一律在窗口层根治**：若出现前景色与底座同色的显示异常，修正点恒为该面板的 `appearance` 与底座令牌是否同源，严禁退化成逐个控件手工刷前景色的补丁（同 2.4 精神）。
 
@@ -312,7 +312,7 @@ CanopyDeck/
 
   - 顶部保留硬件级平滑耳翼（半径常量见 `FluidTheme.CornerRadius.TOP_EAR`，上限常量见 `FluidTheme.CornerRadius.TOP_EAR_MAX`）；
 
-  - 紧凑态有效宽度唯一由 `IslandLayoutEngine.layout` 定夺，**左右耳翼各自独立伸缩**：没有提示时每侧跨度 0 或 `FluidTheme.Dimension.EAR_WING_SPAN`，胶囊宽度 = 物理刘海宽 + 左跨度 + 右跨度；两侧全收拢时与物理刘海全等宽，底座填 `ColorPalette.HARDWARE_VOID`（屏上不可见，与浅色 `appAppearance` 无关）。该侧收拢判定 = 未完成冷启动唤醒（整体收拢）**或**该侧展示判定为假——展示判定唯一出处为 `IslandSurface.compactWingVisibility(settings:)`（= 总开关 `UserSettings.showWingContent` && 该侧子开关 `showLeadingWingContent` / `showTrailingWingContent` && 该侧存在紧凑内容）。耳翼是紧凑态插件内容的**唯一**落点，无内容可承载的一侧耳翼没有任何存在理由。冷启动隐匿与无内容收拢收敛到同一几何目标，判定唯一定夺于布局引擎入参，**严禁在渲染层或交互层另立同义判定**；
+  - 紧凑态有效宽度唯一由 `IslandLayoutEngine.layout` 定夺，**左右耳翼各自独立伸缩**：没有提示时每侧跨度 0 或 `FluidTheme.Dimension.EAR_WING_SPAN`，胶囊宽度 = 物理刘海宽 + 左跨度 + 右跨度；两侧全收拢时与物理刘海全等宽，底座填 `ColorPalette.HARDWARE_VOID`（屏上不可见）。该侧收拢判定 = 未完成冷启动唤醒（整体收拢）**或**该侧展示判定为假——展示判定唯一出处为 `IslandSurface.compactWingVisibility(settings:)`（= 总开关 `UserSettings.showWingContent` && 该侧子开关 `showLeadingWingContent` / `showTrailingWingContent` && 该侧存在紧凑内容）。耳翼是紧凑态插件内容的**唯一**落点，无内容可承载的一侧耳翼没有任何存在理由。冷启动隐匿与无内容收拢收敛到同一几何目标，判定唯一定夺于布局引擎入参，**严禁在渲染层或交互层另立同义判定**；
 
   - **紧凑提示只加长右耳翼，宽度按内容收**：有提示且岛仍是紧凑态时，左耳翼保持指标跨度（0 或 `FluidTheme.Dimension.EAR_WING_SPAN`），物理刘海仍锚在原位。图标、名称和正文先量宽，换行收成一行。整条提示只画在右耳翼，靠可见外沿排成一行，跨度按这行内容收到上限，高度仍是状态栏高度。放不下就在这一行里缩小。主槽位不承接提示。宽度上限是 `FluidTheme.Dimension.TOAST_EXPANDED_WIDTH`，并且扣掉 `FluidTheme.Dimension.WING_CONTENT_PADDING` 后仍落在视口里。没有刘海时屏幕底部那一行用同一套量宽。岛已经展开就不为提示再改胶囊；
 

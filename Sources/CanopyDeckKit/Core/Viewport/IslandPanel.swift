@@ -22,8 +22,7 @@ final class IslandPanel: NSPanel {
         )
         
         // 1. 窗口外观与全透明度保证
-        // 跟 `appAppearance` 锁本面板（不改 NSApp.appearance）。底座不透明且与外观同源，
-        // 避免浅色系统下 AppKit 桥接控件取到与底座反差为 0 的前景色。
+        // 跟 appAppearance：中心黑盖硬件，耳翼/外沿用自适应 BACKGROUND；只锁面板不改 NSApp.appearance。
         self.appearance = SettingsStore.shared.settings.appAppearance.windowAppearance
         self.isOpaque = false
         self.backgroundColor = .clear

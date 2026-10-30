@@ -12,7 +12,7 @@ enum AppPresentation {
         window?.appearance = SettingsStore.shared.settings.appAppearance.windowAppearance
     }
 
-    /// 通知外壳与刘海按仓储重刷各窗口外观。
+    /// 通知外壳与刘海调度按仓储重刷各窗口外观。
     static func notifyAppearanceDidChange() {
         NotificationCenter.default.post(name: .canopyDeckAppearanceDidChange, object: nil)
     }

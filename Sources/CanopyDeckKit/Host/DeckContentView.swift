@@ -616,7 +616,7 @@ struct DeckChip: View {
             HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
                 if let systemImage {
                     Image(systemName: systemImage)
-                        .foregroundStyle(warning ? FluidTheme.ColorPalette.ACCENT : .white)
+                        .foregroundStyle(warning ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary)
                 }
                 Text(title)
                     .lineLimit(1)

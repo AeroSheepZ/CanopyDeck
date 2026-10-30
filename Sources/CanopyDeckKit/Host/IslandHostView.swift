@@ -112,17 +112,24 @@ struct IslandHostView: View {
         let spatial = layout.spatial
         let wingVisible = stateMachine.isAwakened || isExpanded
         let switchers = isExpanded ? context.switchableSurfaces : []
+        let voidStops = FluidTheme.ColorPalette.capsuleVoidBandStops(
+            hardwareNotchMinX: spatial.hardwareNotchBounds.minX,
+            hardwareNotchWidth: spatial.hardwareNotchBounds.width,
+            capsuleWidth: layout.capsuleWidth
+        )
         
         ZStack(alignment: .topLeading) {
             VStack(spacing: 0) {
                 ZStack(alignment: .top) {
-                    // 1. 底座：与硬件等宽时恒黑隐匿；耳翼伸出或展开后用不透明自适应填色
+                    // 1. 底座：与硬件等宽时恒黑隐匿；伸出/展开时黑带对齐 spatial.hardwareNotchBounds（紧凑可非居中）
                     IslandBaseShape(
                         cornerRadius: layout.bottomCornerRadius,
                         hasPhysicalNotch: geometry.hasPhysicalNotch,
                         matchesHardwareDeadZone: !isExpanded
                             && spatial.leadingWingBounds.width == 0
-                            && spatial.trailingWingBounds.width == 0
+                            && spatial.trailingWingBounds.width == 0,
+                        voidLeadingStop: voidStops.leading,
+                        voidTrailingStop: voidStops.trailing
                     )
                     .frame(width: layout.capsuleWidth, height: layout.capsuleHeight)
                     .animation(shapeAnimation, value: layout.capsuleWidth)
@@ -275,9 +282,9 @@ struct IslandHostView: View {
                     } label: {
                         Image(systemName: target.iconSystemName)
                             .font(.system(size: FluidTheme.Chrome.SWITCH_ICON_FONT_SIZE, weight: .semibold))
-                            .foregroundColor(.white.opacity(FluidTheme.Chrome.SWITCH_ICON_OPACITY))
+                            .foregroundStyle(FluidTheme.Ink.primary.opacity(FluidTheme.Chrome.SWITCH_ICON_OPACITY))
                             .padding(FluidTheme.Chrome.SWITCH_ICON_PADDING)
-                            .background(Color.white.opacity(FluidTheme.Chrome.SWITCH_ICON_BACKGROUND_OPACITY))
+                            .background(FluidTheme.Surface.switchWell)
                             .clipShape(Circle())
                     }
                     .buttonStyle(.plain)

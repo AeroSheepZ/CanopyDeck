@@ -188,12 +188,16 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
 
     private func showDeck(makeKey: Bool) {
         let width = FluidTheme.Dimension.LAUNCHER_EXPANDED_WIDTH
-        let height = FluidTheme.Dimension.DECK_PAGE_HEIGHT
+        let height = Self.deckPanelHeight
         let host = NSHostingView(rootView: DeckPanelView())
         host.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        host.wantsLayer = true
+        host.layer?.backgroundColor = NSColor.clear.cgColor
+        host.autoresizingMask = [.width, .height]
         host.registerForDraggedTypes([.fileURL, .URL, .string])
-        let panel = deckPanel ?? makeDeckPanel(content: host, acceptsKey: true)
-        panel.contentView = host
+        let root = makeDeckBubbleRoot(hosting: host, size: NSSize(width: width, height: height))
+        let panel = deckPanel ?? makeDeckPanel(content: root, acceptsKey: true)
+        panel.contentView = root
         panel.setContentSize(NSSize(width: width, height: height))
         deckPanel = panel
         placeDeck(panel)
@@ -204,6 +208,21 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         NotchShell.shared.setHoverExpandSuspended(true)
         installDeckMonitors()
         MessageCenter.shared.deckVisible = true
+    }
+
+    /// 气泡命中容器托住 SwiftUI 宿主，外形外的点击穿透。
+    private func makeDeckBubbleRoot(hosting: NSView, size: NSSize) -> DeckBubbleHitContainer {
+        let root = DeckBubbleHitContainer(frame: NSRect(origin: .zero, size: size))
+        root.tipCenterX = DeckBubbleGeometry.shared.tipCenterX
+        root.tipPointsUp = DeckBubbleGeometry.shared.tipPointsUp
+        hosting.frame = root.bounds
+        root.addSubview(hosting)
+        return root
+    }
+
+    /// 气泡甲板总高：实况页 + 指向状态项的尖角。
+    private static var deckPanelHeight: CGFloat {
+        FluidTheme.Dimension.DECK_PAGE_HEIGHT + FluidTheme.Dimension.DECK_BUBBLE_TIP_HEIGHT
     }
 
     func closeDeck() {
@@ -360,20 +379,29 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
     }
 
     private func placeDeck(_ panel: NSPanel) {
-        guard let frame = deckFrame(forSize: panel.frame.size) else {
+        guard let placement = deckPlacement(forSize: panel.frame.size) else {
             panel.center()
             return
         }
-        panel.setFrameOrigin(frame.origin)
+        DeckBubbleGeometry.shared.update(
+            tipCenterX: placement.tipCenterX,
+            tipPointsUp: placement.tipPointsUp
+        )
+        if let root = panel.contentView as? DeckBubbleHitContainer {
+            root.tipCenterX = placement.tipCenterX
+            root.tipPointsUp = placement.tipPointsUp
+        }
+        panel.setFrameOrigin(placement.frame.origin)
     }
 
-    /// 甲板即将占据的屏幕区域，外加状态项本身。状态项只负责把甲板唤出来，不接收投放。
+    /// 甲板即将占据的屏幕区域（含气泡尖角），外加状态项本身。状态项只负责把甲板唤出来，不接收投放。
     private func dragApproachContains(_ point: NSPoint) -> Bool {
         let size = NSSize(
             width: FluidTheme.Dimension.LAUNCHER_EXPANDED_WIDTH,
-            height: FluidTheme.Dimension.DECK_PAGE_HEIGHT
+            height: Self.deckPanelHeight
         )
-        if let frame = deckFrame(forSize: size), frame.contains(point) {
+        if let placement = deckPlacement(forSize: size),
+           Self.point(point, insideBubbleFrame: placement.frame, tipCenterX: placement.tipCenterX, tipPointsUp: placement.tipPointsUp) {
             return true
         }
         guard let button = statusItem?.button, let buttonWindow = button.window else { return false }
@@ -381,17 +409,42 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         return rect.contains(point)
     }
 
-    private func deckFrame(forSize size: NSSize) -> NSRect? {
+    /// 气泡甲板屏幕 frame、尖角相对面板 leading 的 x，以及尖角朝向（下方朝上 / 上方朝下）。
+    private func deckPlacement(forSize size: NSSize) -> (frame: NSRect, tipCenterX: CGFloat, tipPointsUp: Bool)? {
         guard let button = statusItem?.button, let buttonWindow = button.window else { return nil }
         let rect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
         guard let screen = buttonWindow.screen ?? NSScreen.main else { return nil }
-        var origin = NSPoint(x: rect.midX - size.width / 2, y: rect.minY - size.height)
+        let gap = FluidTheme.Dimension.DECK_BUBBLE_STATUS_GAP
+        var origin = NSPoint(
+            x: rect.midX - size.width / 2,
+            y: rect.minY - size.height - gap
+        )
+        var tipPointsUp = true
         let visible = screen.visibleFrame
         origin.x = min(max(origin.x, visible.minX), visible.maxX - size.width)
         if origin.y < visible.minY {
-            origin.y = rect.maxY
+            origin.y = rect.maxY + gap
+            tipPointsUp = false
         }
-        return NSRect(origin: origin, size: size)
+        let tipCenterX = rect.midX - origin.x
+        return (NSRect(origin: origin, size: size), tipCenterX, tipPointsUp)
+    }
+
+    /// 屏幕坐标是否落在气泡外形内（与 `DeckBubbleHitContainer` 同源判定）。
+    private static func point(
+        _ point: NSPoint,
+        insideBubbleFrame frame: NSRect,
+        tipCenterX: CGFloat,
+        tipPointsUp: Bool
+    ) -> Bool {
+        guard frame.contains(point) else { return false }
+        let local = CGPoint(x: point.x - frame.minX, y: point.y - frame.minY)
+        return DeckBubbleShape.containsAppKitPoint(
+            local,
+            in: CGRect(origin: .zero, size: frame.size),
+            tipCenterX: tipCenterX,
+            tipPointsUp: tipPointsUp
+        )
     }
 
     private func installDeckMonitors() {
@@ -430,7 +483,18 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
     private func closeDeckIfOutside() {
         guard let panel = deckPanel, panel.isVisible else { return }
         let location = NSEvent.mouseLocation
-        if panel.frame.contains(location) { return }
+        let tipCenterX = (panel.contentView as? DeckBubbleHitContainer)?.tipCenterX
+            ?? DeckBubbleGeometry.shared.tipCenterX
+        let tipPointsUp = (panel.contentView as? DeckBubbleHitContainer)?.tipPointsUp
+            ?? DeckBubbleGeometry.shared.tipPointsUp
+        if Self.point(
+            location,
+            insideBubbleFrame: panel.frame,
+            tipCenterX: tipCenterX,
+            tipPointsUp: tipPointsUp
+        ) {
+            return
+        }
         if let button = statusItem?.button, let buttonWindow = button.window {
             let rect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
             if rect.contains(location) { return }
@@ -481,6 +545,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.toolbarStyle = .unified
+        // 清底 + 仅 SwiftUI glass 时标题带不涂色，红绿灯会悬空。整窗用系统材质托底。
         window.isOpaque = false
         window.backgroundColor = .clear
         AppPresentation.applyAppearance(to: window)
@@ -490,7 +555,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
             width: SettingsWindowMetrics.MIN_WIDTH,
             height: SettingsWindowMetrics.MIN_HEIGHT
         )
-        window.contentView = host
+        window.contentView = makeSettingsRoot(hosting: host)
         window.setContentSize(host.frame.size)
         window.center()
         return window
@@ -498,7 +563,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
 
     private func installSettingsContent(draft: SettingsLanguageDraft, into window: NSWindow) {
         let host = makeSettingsHostingView(languageDraft: draft)
-        window.contentView = host
+        window.contentView = makeSettingsRoot(hosting: host)
         AppPresentation.applyAppearance(to: window)
     }
 
@@ -510,7 +575,23 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
             width: SettingsWindowMetrics.WIDTH,
             height: SettingsWindowMetrics.HEIGHT
         )
+        // 默认层不透明会盖住 NSVisualEffectView，标题带只剩悬空红绿灯。
+        host.wantsLayer = true
+        host.layer?.backgroundColor = NSColor.clear.cgColor
         return host
+    }
+
+    /// 标题带与内容共用一层系统材质，避免透明标题区只有交通灯。
+    private func makeSettingsRoot(hosting: NSView) -> NSView {
+        let effect = NSVisualEffectView(frame: hosting.frame)
+        effect.material = .underWindowBackground
+        effect.blendingMode = .behindWindow
+        effect.state = .followsWindowActiveState
+        effect.autoresizingMask = [.width, .height]
+        hosting.frame = effect.bounds
+        hosting.autoresizingMask = [.width, .height]
+        effect.addSubview(hosting)
+        return effect
     }
 }
 
@@ -548,15 +629,37 @@ private final class DeckPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// 贴在状态项下面的甲板。页面和岛的展开主槽是同一块；浮层用工作台材质，禁止写死黑底。
+/// 贴在状态项下面的气泡甲板。尖角对准图标；翻到上方时尖角朝下。
 private struct DeckPanelView: View {
+    private var bubble = DeckBubbleGeometry.shared
+
     var body: some View {
-        DeckPageView()
-            .workbenchBackdrop(
-                .panel,
-                in: RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous))
+        let tipHeight = FluidTheme.Dimension.DECK_BUBBLE_TIP_HEIGHT
+        let shape = DeckBubbleShape(
+            tipCenterX: bubble.tipCenterX,
+            tipPointsUp: bubble.tipPointsUp
+        )
+        Group {
+            if bubble.tipPointsUp {
+                VStack(spacing: 0) {
+                    Color.clear
+                        .frame(height: tipHeight)
+                        .frame(maxWidth: .infinity)
+                    DeckPageView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                VStack(spacing: 0) {
+                    DeckPageView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Color.clear
+                        .frame(height: tipHeight)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .workbenchBackdrop(.panel, in: shape)
+        .clipShape(shape)
     }
 }
 

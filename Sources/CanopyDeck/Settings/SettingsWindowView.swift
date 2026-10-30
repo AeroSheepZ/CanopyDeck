@@ -46,8 +46,8 @@ struct SettingsWindowView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        // 材质铺满含标题带，避免清底窗口在交通灯一带透出桌面。
-        .workbenchBackdrop(.panel)
+        // 窗体材质由 AppKit NSVisualEffectView 托底（含标题带）；这里保持透明以免盖住。
+        .background(Color.clear)
         .background(WindowTitlebarProbe(inset: $titlebarInset))
         .frame(
             minWidth: SettingsWindowMetrics.MIN_WIDTH,
@@ -272,7 +272,7 @@ private struct SettingsViewsForm: View {
             SettingsCard(String(localized: "外观", bundle: .module)) {
                 SettingsRow(
                     String(localized: "界面外观", bundle: .module),
-                    hint: String(localized: "刘海、甲板与设置窗口共用此项。", bundle: .module)
+                    hint: String(localized: "刘海、甲板与设置窗口共用此项。岛中心仍用黑盖住物理刘海，耳翼向外渐变到此外观色。", bundle: .module)
                 ) {
                     Picker("", selection: appearanceBinding) {
                         ForEach(AppAppearancePreference.allCases) { option in
