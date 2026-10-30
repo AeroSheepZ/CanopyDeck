@@ -27,6 +27,14 @@ if [[ ! -f "${KEY_PATH}" ]]; then
     exit 1
 fi
 
+# 源码仓库是私有的，安装脚本必须出现在公开的发布仓库地址上。
+RELEASE_REPO="AeroSheepZ/CanopyDeckReleases"
+PUBLIC_INSTALL_URL="https://github.com/${RELEASE_REPO}/releases/latest/download/install_release.sh"
+if ! grep -q "${PUBLIC_INSTALL_URL}" README.md; then
+    echo "错误：README 的安装地址不是公开仓库 ${PUBLIC_INSTALL_URL}" >&2
+    exit 1
+fi
+
 # 安装脚本里的公钥和更新地址必须与应用内更新同一处。校验器内嵌字节必须与 scripts/verify-release 一致。
 SWIFT_KEY="$(sed -n 's/.*PUBLIC_KEY_BASE64 = "\([^"]*\)".*/\1/p' Sources/CanopyDeck/Update/AppUpdater.swift)"
 SWIFT_URL="$(sed -n 's/.*LATEST_URL = URL(string: "\([^"]*\)").*/\1/p' Sources/CanopyDeck/Update/AppUpdater.swift)"
@@ -70,7 +78,6 @@ SIGNATURE="$(printf '%s\n' "${SIGNATURE_TEXT}" | sed -n '2p')"
 NOTES="$(git tag -l --format='%(contents:subject)' "${GIT_TAG}")"
 SIZE="$(stat -f%z "${ZIP_PATH}")"
 NOTES_JSON="$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "${NOTES}")"
-RELEASE_REPO="AeroSheepZ/CanopyDeckReleases"
 ZIP_URL="https://github.com/${RELEASE_REPO}/releases/download/${GIT_TAG}/CanopyDeck-macos.zip"
 
 cat > "${APPCAST_PATH}" <<EOF
@@ -85,10 +92,11 @@ cat > "${APPCAST_PATH}" <<EOF
 }
 EOF
 
+INSTALL_SCRIPT="${PROJECT_DIR}/scripts/install_release.sh"
 if gh release view "${GIT_TAG}" --repo "${RELEASE_REPO}" >/dev/null 2>&1; then
-    gh release upload "${GIT_TAG}" "${DMG_PATH}" "${ZIP_PATH}" "${APPCAST_PATH}" --repo "${RELEASE_REPO}" --clobber
+    gh release upload "${GIT_TAG}" "${DMG_PATH}" "${ZIP_PATH}" "${APPCAST_PATH}" "${INSTALL_SCRIPT}" --repo "${RELEASE_REPO}" --clobber
 else
-    gh release create "${GIT_TAG}" "${DMG_PATH}" "${ZIP_PATH}" "${APPCAST_PATH}" \
+    gh release create "${GIT_TAG}" "${DMG_PATH}" "${ZIP_PATH}" "${APPCAST_PATH}" "${INSTALL_SCRIPT}" \
         --repo "${RELEASE_REPO}" \
         --target main \
         --title "${GIT_TAG}" \

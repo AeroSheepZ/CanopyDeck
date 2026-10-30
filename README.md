@@ -59,8 +59,8 @@ Dock 默认按 `UserSettings.DEFAULT_HIDE_DOCK_ICON` 隐藏。设置窗口打开
 新机器用浏览器下载 DMG 时，系统会提示无法验证开发者，需要到「系统设置 → 隐私与安全性」里选择仍要打开。要避开这次提示，把下面三条整段贴进终端。第一条把安装脚本存成文件，第二条核对校验和，第三条才执行。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/AeroSheepZ/CanopyDeck/main/scripts/install_release.sh -o /tmp/canopydeck-install.sh
-echo "63e17ea38bf615809f1a6d252c1e64e0c0bf2068a5469a7cbe1c4201b91dffc8  /tmp/canopydeck-install.sh" | shasum -a 256 -c -
+curl -fsSL https://github.com/AeroSheepZ/CanopyDeckReleases/releases/latest/download/install_release.sh -o /tmp/canopydeck-install.sh
+echo "9d19c757ff238762693d6251d817a6adc8e5a89231d6dc3ad2b354b6ca765bb9  /tmp/canopydeck-install.sh" | shasum -a 256 -c -
 bash /tmp/canopydeck-install.sh
 ```
 

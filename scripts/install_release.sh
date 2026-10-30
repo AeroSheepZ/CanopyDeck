@@ -125,8 +125,16 @@ if ! codesign --verify --deep --strict "${side}"; then
     echo "签名无效。" >&2
     exit 1
 fi
-rm -rf "${previous}"
+# 上次替换中断时，正式位置可能是空的，备份仍是唯一副本。先放回，再替换。
+if [[ ! -d "${DEST}" && -d "${previous}" ]]; then
+    if ! mv "${previous}" "${DEST}"; then
+        rm -rf "${side}"
+        echo "无法恢复已安装的 CanopyDeck。" >&2
+        exit 1
+    fi
+fi
 if [[ -d "${DEST}" ]]; then
+    rm -rf "${previous}"
     if ! mv "${DEST}" "${previous}"; then
         rm -rf "${side}"
         echo "无法替换已经安装的 CanopyDeck。" >&2
@@ -138,6 +146,14 @@ if ! mv "${side}" "${DEST}"; then
         mv "${previous}" "${DEST}"
     fi
     echo "无法替换已经安装的 CanopyDeck。" >&2
+    exit 1
+fi
+if ! codesign --verify --deep --strict "${DEST}"; then
+    rm -rf "${DEST}"
+    if [[ -d "${previous}" ]]; then
+        mv "${previous}" "${DEST}"
+    fi
+    echo "签名无效。" >&2
     exit 1
 fi
 rm -rf "${previous}"
