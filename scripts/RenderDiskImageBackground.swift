@@ -8,9 +8,10 @@ import Foundation
 /// 点尺寸等于访达内容区。像素按 `PIXEL_SCALE` 放大，点尺寸仍是内容区，文字在视网膜屏上才清晰。
 enum DiskImageArtwork {
     static let PIXEL_SCALE: CGFloat = 2
-    static let BACKGROUND_RED: CGFloat = 0.05
-    static let BACKGROUND_GREEN: CGFloat = 0.05
-    static let BACKGROUND_BLUE: CGFloat = 0.05
+    // 与 FluidTheme.ColorPalette.BACKGROUND（Color.black）同值；本脚本引不到 Kit。
+    static let BACKGROUND_RED: CGFloat = 0
+    static let BACKGROUND_GREEN: CGFloat = 0
+    static let BACKGROUND_BLUE: CGFloat = 0
     static let ACCENT_RED: CGFloat = 0.95
     static let ACCENT_GREEN: CGFloat = 0.65
     static let ACCENT_BLUE: CGFloat = 0.2

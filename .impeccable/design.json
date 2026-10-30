@@ -1,0 +1,154 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-10-30T05:25:53Z",
+  "title": "Design System: CanopyDeck",
+  "extensions": {
+    "colorMeta": {
+      "island-void": {
+        "role": "neutral",
+        "displayName": "吸光炭黑",
+        "canonical": "#000000",
+        "tonalRamp": ["#000000", "#0D0D0D", "#1A1A1A", "#2E2E2E", "#4A4A4A", "#6E6E6E", "#A3A3A3", "#F5F5F5"],
+        "notes": "Pure black via Color.black; must cover hardware notch dead zone. Do not regress to near-black gray."
+      },
+      "canopy-amber": {
+        "role": "primary",
+        "displayName": "树冠琥珀",
+        "canonical": "rgb(0.95, 0.65, 0.2)",
+        "tonalRamp": ["#5C3A0A", "#8A5610", "#B87A18", "#D49220", "#F2A633", "#F5B85C", "#F8C984", "#FBE0B0"]
+      },
+      "status-live": {
+        "role": "secondary",
+        "displayName": "在线绿",
+        "canonical": "rgb(0.2, 0.85, 0.4)",
+        "tonalRamp": ["#0A3D1A", "#126B2C", "#1A9940", "#26B850", "#33D966", "#5CE085", "#8AEBA8", "#C2F5D4"]
+      },
+      "canvas-page-light": {
+        "role": "neutral",
+        "displayName": "工作台纸白",
+        "canonical": "calibratedWhite(0.96)",
+        "tonalRamp": ["#0D0D0D", "#2E2E2E", "#5C5C5C", "#8A8A8A", "#B8B8B8", "#D6D6D6", "#EBEBEB", "#F5F5F5"]
+      },
+      "canvas-page-dark": {
+        "role": "neutral",
+        "displayName": "工作台深底",
+        "canonical": "#000000",
+        "tonalRamp": ["#000000", "#0D0D0D", "#1A1A1A", "#2E2E2E", "#4A4A4A", "#6E6E6E", "#A3A3A3", "#F5F5F5"]
+      }
+    },
+    "typographyMeta": {
+      "body": { "displayName": "Body", "purpose": "设置行主标签与甲板正文（12px）。" },
+      "label": { "displayName": "Label", "purpose": "分组标题与芯片标题量级（11px semibold）。" },
+      "caption": { "displayName": "Caption", "purpose": "行说明、键帽、动作按钮（10px）。" },
+      "chrome-metric": { "displayName": "Chrome metric", "purpose": "耳翼与状态项短指标（8px）。" },
+      "readout": { "displayName": "Readout", "purpose": "仪表大读数（16px）。" }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "fluid-spring",
+        "value": "spring(response: 0.32, dampingFraction: 0.82, blendDuration: 0.1)",
+        "purpose": "主面板宽高形变；内容入场同源并延迟 EXPANDED_CONTENT_REVEAL_DELAY。"
+      },
+      {
+        "name": "press-ack",
+        "value": "scale 0.96 over 0.12s",
+        "purpose": "点击承认，不做弹跳。"
+      },
+      {
+        "name": "hover-expand-delay",
+        "value": "0.12s",
+        "purpose": "碰顶悬停意图防抖默认值。"
+      },
+      {
+        "name": "collapse-delay",
+        "value": "0.35s",
+        "purpose": "离开岛体后的收起宽限默认值。"
+      }
+    ],
+    "breakpoints": []
+  },
+  "components": [
+    {
+      "name": "Primary action",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "设置行琥珀主操作；一屏最多一个。",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">重启 Canopy</button>",
+      "css": ".ds-btn-primary { background: #F2A633; color: #000000; padding: 2px 6px; border: none; border-radius: 999px; font: 500 10px/1.25 .AppleSystemUIFont, system-ui, sans-serif; cursor: pointer; transition: transform 0.12s ease; } .ds-btn-primary:hover { filter: brightness(1.05); } .ds-btn-primary:active { transform: scale(0.96); } .ds-btn-primary:focus-visible { outline: 2px solid #F2A633; outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary action",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "幽灵次要动作。",
+      "html": "<button class=\"ds-btn-secondary\" type=\"button\">恢复</button>",
+      "css": ".ds-btn-secondary { background: transparent; color: rgba(255,255,255,0.6); padding: 2px 6px; border: none; border-radius: 999px; font: 500 10px/1.25 .AppleSystemUIFont, system-ui, sans-serif; cursor: pointer; transition: transform 0.12s ease, color 0.15s ease; } .ds-btn-secondary:hover { color: rgba(255,255,255,0.9); } .ds-btn-secondary:active { transform: scale(0.96); } .ds-btn-secondary:focus-visible { outline: 2px solid rgba(255,255,255,0.4); outline-offset: 2px; }"
+    },
+    {
+      "name": "Settings row",
+      "kind": "custom",
+      "refersTo": "settings-card",
+      "description": "左标签右控件，底发丝线。",
+      "html": "<div class=\"ds-settings-row\"><div class=\"ds-settings-row__label\"><div class=\"ds-settings-row__title\">语言</div><div class=\"ds-settings-row__hint\">更改后需重新打开应用才会生效</div></div><button class=\"ds-btn-primary\" type=\"button\">重启 Canopy</button></div>",
+      "css": ".ds-settings-row { display: flex; align-items: center; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,0.1); color: rgba(255,255,255,0.9); font: 400 12px/1.3 .AppleSystemUIFont, system-ui, sans-serif; } .ds-settings-row__label { flex: 1; min-width: 0; } .ds-settings-row__title { margin-bottom: 3px; } .ds-settings-row__hint { font-size: 10px; color: rgba(255,255,255,0.5); } .ds-btn-primary { background: #F2A633; color: #000000; padding: 2px 6px; border: none; border-radius: 999px; font: 500 10px/1.25 .AppleSystemUIFont, system-ui, sans-serif; }"
+    },
+    {
+      "name": "Surface card",
+      "kind": "card",
+      "refersTo": "surface-card",
+      "description": "岛内/列表浅罩卡片。",
+      "html": "<div class=\"ds-card\"><div class=\"ds-card__caption\">状态</div><div class=\"ds-card__title\">就绪</div></div>",
+      "css": ".ds-card { background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.9); border-radius: 8px; padding: 10px; font: 400 12px/1.3 .AppleSystemUIFont, system-ui, sans-serif; } .ds-card__caption { font-size: 9px; color: rgba(255,255,255,0.45); margin-bottom: 1px; } .ds-card__title { font-size: 11px; color: rgba(255,255,255,0.9); }"
+    },
+    {
+      "name": "Tool chip",
+      "kind": "chip",
+      "refersTo": "chip-selected",
+      "description": "实况顶栏工具芯片（选中）。",
+      "html": "<button class=\"ds-chip ds-chip--selected\" type=\"button\"><span class=\"ds-chip__title\">SysPulse</span><span class=\"ds-chip__metric\">42%</span></button>",
+      "css": ".ds-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 160px; padding: 4px 8px; border: none; border-radius: 8px; background: transparent; color: rgba(255,255,255,0.9); font: 600 11px/1.2 .AppleSystemUIFont, system-ui, sans-serif; cursor: pointer; } .ds-chip--selected { background: rgba(255,255,255,0.12); } .ds-chip:focus-visible { outline: 2px solid rgba(255,255,255,0.4); outline-offset: 2px; } .ds-chip__title { max-width: 88px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ds-chip__metric { width: 64px; text-align: right; font-weight: 500; font-size: 10px; color: rgba(255,255,255,0.6); }"
+    },
+    {
+      "name": "Island base",
+      "kind": "custom",
+      "refersTo": "island-base",
+      "description": "吸光岛体剪影示意（展开底圆角）。",
+      "html": "<div class=\"ds-island\" role=\"img\" aria-label=\"Island base\"><span class=\"ds-island__wing\">CPU</span><span class=\"ds-island__core\"></span><span class=\"ds-island__wing ds-island__wing--trail\">!</span></div>",
+      "css": ".ds-island { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 220px; height: 36px; padding: 0 14px; background: #000000; color: rgba(255,255,255,0.9); border-radius: 0 0 24px 24px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.18); font: 500 8px/1 .AppleSystemUIFont, system-ui, sans-serif; } .ds-island__core { width: 120px; height: 10px; border-radius: 2px; background: rgba(255,255,255,0.06); } .ds-island__wing { opacity: 0.85; } .ds-island__wing--trail { color: #F2A633; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "吸光树冠",
+    "overview": "刘海是树冠下的吸光实体：纯黑底座、喇叭耳翼、流体弹簧开合。甲板与设置是树冠下的工作台——跟系统深浅走，用同一套 FluidTheme.Canvas / Ink / Surface，密度高、装饰少。品牌几乎只通过琥珀主操作与单色模板 Logo 出场。气质是克制、密、系统原生。岛底与深色页底为 Color.black（#000000），用于盖住物理刘海死区。",
+    "keyCharacteristics": [
+      "双表面：岛锁深色吸光；设置/甲板自适应系统外观",
+      "琥珀强调极省用：一屏一个主操作或警示",
+      "度量唯一出处 FluidTheme；禁止视图层字面量",
+      "形变用流体弹簧，透明度不用弹簧过冲",
+      "耳翼内容贴可见外沿，不居中浪费槽宽"
+    ],
+    "rules": [
+      { "name": "The One Amber Rule", "body": "任一屏最多一个琥珀主操作；其余动作用幽灵/次要样式。", "section": "colors" },
+      { "name": "The Split Surface Rule", "body": "岛面板锁深色且底座只用 ColorPalette.BACKGROUND；设置与甲板只用 Canvas/Ink/Surface，禁止改 NSApp.appearance。", "section": "colors" },
+      { "name": "The Void Must Cover Hardware Rule", "body": "岛底必须盖住物理刘海死区：只用纯黑主题常量；若仍透出先查面板不透明与几何覆盖。", "section": "colors" },
+      { "name": "The No Truncation-First Rule", "body": "可变长文案先缩放下限再考虑截断。", "section": "typography" },
+      { "name": "The Single Metric Home Rule", "body": "一切间距/圆角/字号引用 FluidTheme 具名常量。", "section": "layout" },
+      { "name": "The Flat Workbench Rule", "body": "设置/甲板默认平面；不加多层阴影卡片。", "section": "elevation" },
+      { "name": "The Ear Is Not Centered Rule", "body": "耳翼内容贴可见外沿，留白靠硬件刘海一侧。", "section": "shapes" }
+    ],
+    "dos": [
+      "Do 新 UI 颜色与间距只引 FluidTheme（及 SettingsChrome 组合）。",
+      "Do 岛上深色、工作台自适应；主操作琥珀一屏一个。",
+      "Do 岛形变用 Animation.FLUID_SPRING；内容入场同源弹簧加延迟。",
+      "Do 岛底与深色页底保持 Color.black；实机确认展开态硬件刘海被盖住。"
+    ],
+    "donts": [
+      "Don't 在视图里写 Color(red:green:blue:) 或魔法数字间距。",
+      "Don't 改 NSApp.appearance 来统一深浅。",
+      "Don't 把设置页塞进岛展开主槽当常驻产品面。",
+      "Don't 用比形变更快的曲线让内容先于胶囊出现。",
+      "Don't 把岛底改回接近黑的灰（如 0.05）——会再次透出物理刘海轮廓。"
+    ]
+  }
+}

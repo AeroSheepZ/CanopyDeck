@@ -103,8 +103,8 @@ public enum FluidTheme {
     
     /// 颜色与渐变
     public enum ColorPalette {
-        /// 纯黑实体吸光底座，杜绝刘海反光露白
-        public static let BACKGROUND = Color(red: 0.05, green: 0.05, blue: 0.05)
+        /// 纯黑实体吸光底座，与硬件刘海死区同黑，杜绝展开后透出物理轮廓
+        public static let BACKGROUND = Color.black
         /// 浅色微光外描边渐变
         public static let BORDER_GRADIENT = LinearGradient(
             colors: [
@@ -446,14 +446,7 @@ public enum FluidTheme {
     public enum Canvas {
         public static let page = FluidTheme.adaptiveColor(
             light: { NSColor(calibratedWhite: 0.96, alpha: 1) },
-            dark: {
-                NSColor(
-                    calibratedRed: 0.05,
-                    green: 0.05,
-                    blue: 0.05,
-                    alpha: 1
-                )
-            }
+            dark: { NSColor.black }
         )
     }
 

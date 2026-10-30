@@ -201,8 +201,8 @@ layout_disk_image() {
     # 图标中心。上下留给图标名称，左右留给说明和箭头，都落在内容区里。
     local app_x=448
     local app_y=140
-    # 底图没铺满时的垫色。0.05 × 65535，与底图 BACKGROUND 同一色。
-    local background_color=3277
+    # 底图没铺满时的垫色。与底图 BACKGROUND（纯黑）同一色；AppleScript 色分量 0…65535。
+    local background_color=0
     local work
     work="$(mktemp -d)"
     local mount="/Volumes/CanopyDeck"
