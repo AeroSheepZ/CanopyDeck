@@ -44,6 +44,21 @@ public final class IslandWindowCoordinator {
                 self?.reconcilePanels()
             }
             .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: .canopyDeckAppearanceDidChange)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.applyAppearancePreference()
+            }
+            .store(in: &cancellables)
+    }
+
+    /// 按仓储把各屏岛面板外观锁到 `appAppearance`。不改 `NSApp.appearance`。
+    private func applyAppearancePreference() {
+        let appearance = SettingsStore.shared.settings.appAppearance.windowAppearance
+        for panel in panelsByDisplay.values {
+            panel.appearance = appearance
+        }
     }
     
     /// 获取指定屏幕的状态机
@@ -292,6 +307,7 @@ public final class IslandWindowCoordinator {
         
         panel.contentView = hostingView
         panel.setFrame(frame, display: true)
+        panel.appearance = SettingsStore.shared.settings.appAppearance.windowAppearance
         return panel
     }
     

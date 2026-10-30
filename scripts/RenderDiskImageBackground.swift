@@ -3,12 +3,12 @@ import Foundation
 
 /// 磁盘映像窗口的底图。窗口里只有应用本身，打开后由应用自己安装。
 /// 这个文件单独编译，引不到 `FluidTheme`。
-/// 底色、琥珀、主字和辅字与 `ColorPalette.BACKGROUND`、`ColorPalette.ACCENT`、
-/// `FluidTheme.Ink.primary`、`FluidTheme.Ink.secondary` 同一套。
+/// 底色、琥珀、主字和辅字与 `ColorPalette.HARDWARE_VOID`、`ColorPalette.ACCENT`、
+/// `FluidTheme.Ink.primary`、`FluidTheme.Ink.secondary` 同一套（映像底用恒黑）。
 /// 点尺寸等于访达内容区。像素按 `PIXEL_SCALE` 放大，点尺寸仍是内容区，文字在视网膜屏上才清晰。
 enum DiskImageArtwork {
     static let PIXEL_SCALE: CGFloat = 2
-    // 与 FluidTheme.ColorPalette.BACKGROUND（Color.black）同值；本脚本引不到 Kit。
+    // 与 FluidTheme.ColorPalette.HARDWARE_VOID（Color.black）同值；本脚本引不到 Kit。
     static let BACKGROUND_RED: CGFloat = 0
     static let BACKGROUND_GREEN: CGFloat = 0
     static let BACKGROUND_BLUE: CGFloat = 0

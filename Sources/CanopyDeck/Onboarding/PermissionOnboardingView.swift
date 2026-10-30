@@ -85,7 +85,7 @@ struct PermissionOnboardingView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(maxWidth: PermissionOnboardingMetrics.COLUMN_MAX_WIDTH)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        .background(FluidTheme.Canvas.page)
+        .background(Color.clear)
         .task(id: step) {
             while !Task.isCancelled {
                 permissionManager.refreshStatus()
@@ -289,7 +289,7 @@ private struct OnboardingActionButton: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: PermissionOnboardingMetrics.BUTTON_FONT_SIZE, weight: .medium))
-                .foregroundStyle(isProminent ? FluidTheme.ColorPalette.BACKGROUND : FluidTheme.Ink.primary)
+                .foregroundStyle(isProminent ? FluidTheme.ColorPalette.ON_ACCENT : FluidTheme.Ink.primary)
                 .padding(.horizontal, PermissionOnboardingMetrics.BUTTON_HORIZONTAL_PADDING)
                 .padding(.vertical, PermissionOnboardingMetrics.BUTTON_VERTICAL_PADDING)
                 .background(isProminent ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Surface.selected)

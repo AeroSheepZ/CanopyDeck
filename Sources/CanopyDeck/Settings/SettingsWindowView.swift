@@ -46,7 +46,8 @@ struct SettingsWindowView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .background(FluidTheme.Canvas.page)
+        // 材质铺满含标题带，避免清底窗口在交通灯一带透出桌面。
+        .workbenchBackdrop(.panel)
         .background(WindowTitlebarProbe(inset: $titlebarInset))
         .frame(
             minWidth: SettingsWindowMetrics.MIN_WIDTH,
@@ -64,7 +65,6 @@ struct SettingsWindowView: View {
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .background(FluidTheme.Canvas.page)
     }
 
     private var sidebar: some View {
@@ -94,6 +94,7 @@ struct SettingsWindowView: View {
         .padding(FluidTheme.Panel.CARD_PADDING)
         .frame(width: SettingsWindowMetrics.SIDEBAR_IDEAL)
         .frame(maxHeight: .infinity, alignment: .top)
+        .background(FluidTheme.Surface.card)
     }
 
     private func sidebarButton(_ pane: SettingsWindowPane, title: String, systemImage: String) -> some View {
@@ -270,8 +271,8 @@ private struct SettingsViewsForm: View {
             }
             SettingsCard(String(localized: "外观", bundle: .module)) {
                 SettingsRow(
-                    String(localized: "设置与甲板", bundle: .module),
-                    hint: String(localized: "刘海始终深色，不受此项影响。", bundle: .module)
+                    String(localized: "界面外观", bundle: .module),
+                    hint: String(localized: "刘海、甲板与设置窗口共用此项。", bundle: .module)
                 ) {
                     Picker("", selection: appearanceBinding) {
                         ForEach(AppAppearancePreference.allCases) { option in
@@ -470,7 +471,7 @@ private struct SettingsPluginsForm: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(FluidTheme.Canvas.page)
+        .background(Color.clear)
     }
 
     /// 分段留在滚动外面，列表很长时仍能切回已安装。

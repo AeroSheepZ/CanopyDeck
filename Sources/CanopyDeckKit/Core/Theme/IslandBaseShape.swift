@@ -155,29 +155,42 @@ struct NotchBorderShape: Shape {
 struct IslandBaseShape: View {
     let cornerRadius: CGFloat
     let hasPhysicalNotch: Bool
+    /// 胶囊与物理刘海等宽（耳翼全收）时用恒黑隐匿；否则用自适应底座。
+    let matchesHardwareDeadZone: Bool
     
     init(
         cornerRadius: CGFloat = FluidTheme.CornerRadius.COMPACT_BOTTOM,
-        hasPhysicalNotch: Bool = true
+        hasPhysicalNotch: Bool = true,
+        matchesHardwareDeadZone: Bool = false
     ) {
         self.cornerRadius = cornerRadius
         self.hasPhysicalNotch = hasPhysicalNotch
+        self.matchesHardwareDeadZone = matchesHardwareDeadZone
+    }
+
+    private var fill: Color {
+        matchesHardwareDeadZone
+            ? FluidTheme.ColorPalette.HARDWARE_VOID
+            : FluidTheme.ColorPalette.BACKGROUND
     }
     
     var body: some View {
         ZStack {
             NotchShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
-                .fill(FluidTheme.ColorPalette.BACKGROUND)
-            
-            NotchBorderShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
-                .stroke(
-                    FluidTheme.ColorPalette.BORDER_GRADIENT,
-                    style: StrokeStyle(
-                        lineWidth: FluidTheme.Dimension.BORDER_LINE_WIDTH,
-                        lineCap: .round,
-                        lineJoin: .round
+                .fill(fill)
+
+            // 收拢隐匿态不描边，避免浅色外观下黑描边/白描边在硬件死区露边。
+            if !matchesHardwareDeadZone {
+                NotchBorderShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
+                    .stroke(
+                        FluidTheme.ColorPalette.BORDER_GRADIENT,
+                        style: StrokeStyle(
+                            lineWidth: FluidTheme.Dimension.BORDER_LINE_WIDTH,
+                            lineCap: .round,
+                            lineJoin: .round
+                        )
                     )
-                )
+            }
         }
     }
 }

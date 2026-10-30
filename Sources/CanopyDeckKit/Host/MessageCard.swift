@@ -268,7 +268,10 @@ public struct MessageHUDView: View {
             .foregroundStyle(FluidTheme.Ink.primary)
             .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(FluidTheme.Canvas.page)
+            .workbenchBackdrop(
+                .panel,
+                in: RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous)
+            )
             .clipShape(RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous))
         }
     }

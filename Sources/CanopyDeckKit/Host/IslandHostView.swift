@@ -116,10 +116,13 @@ struct IslandHostView: View {
         ZStack(alignment: .topLeading) {
             VStack(spacing: 0) {
                 ZStack(alignment: .top) {
-                    // 1. 硬件纯黑吸光底座 (流体弹簧平滑形变)
+                    // 1. 底座：与硬件等宽时恒黑隐匿；耳翼伸出或展开后用不透明自适应填色
                     IslandBaseShape(
                         cornerRadius: layout.bottomCornerRadius,
-                        hasPhysicalNotch: geometry.hasPhysicalNotch
+                        hasPhysicalNotch: geometry.hasPhysicalNotch,
+                        matchesHardwareDeadZone: !isExpanded
+                            && spatial.leadingWingBounds.width == 0
+                            && spatial.trailingWingBounds.width == 0
                     )
                     .frame(width: layout.capsuleWidth, height: layout.capsuleHeight)
                     .animation(shapeAnimation, value: layout.capsuleWidth)

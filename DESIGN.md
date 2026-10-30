@@ -1,8 +1,10 @@
 ---
 name: CanopyDeck
-description: macOS 工具台——吸光刘海与跟系统走的甲板/设置
+description: macOS 工具台——自适应不透明刘海与玻璃工作台
 colors:
-  island-void: "#000000"
+  island-void-dark: "#000000"
+  island-void-light: "#F5F5F5"
+  on-accent: "#000000"
   canopy-amber: "#F2A633"
   status-live: "#33D966"
   canvas-page-light: "#F5F5F5"
@@ -65,7 +67,7 @@ spacing:
 components:
   button-primary:
     backgroundColor: "{colors.canopy-amber}"
-    textColor: "{colors.island-void}"
+    textColor: "{colors.on-accent}"
     typography: "{typography.caption}"
     rounded: "{rounded.action-capsule}"
     padding: "2px 6px"
@@ -76,7 +78,7 @@ components:
     rounded: "{rounded.action-capsule}"
     padding: "2px 6px"
   settings-card:
-    backgroundColor: "transparent"
+    backgroundColor: "{colors.surface-card-dark}"
     textColor: "{colors.ink-primary-dark}"
     typography: "{typography.body}"
     rounded: "{rounded.card}"
@@ -92,7 +94,7 @@ components:
     typography: "{typography.label}"
     rounded: "{rounded.card}"
   island-base:
-    backgroundColor: "{colors.island-void}"
+    backgroundColor: "{colors.island-void-dark}"
     textColor: "{colors.ink-primary-dark}"
     rounded: "{rounded.extended-bottom}"
 ---
@@ -101,17 +103,18 @@ components:
 
 ## Overview
 
-**Creative North Star: "吸光树冠"**
+**Creative North Star: "树冠与工作台"**
 
-刘海是树冠下的吸光实体：纯黑底座、喇叭耳翼、流体弹簧开合。甲板与设置是树冠下的工作台——跟系统深浅走，用同一套 `FluidTheme.Canvas` / `Ink` / `Surface`，密度高、装饰少。品牌几乎只通过琥珀主操作与单色模板 Logo 出场。
+刘海是树冠剪影：不透明自适应底座、喇叭耳翼、流体弹簧开合，盖住物理刘海死区。甲板与设置是树冠下的工作台——跟同一份 `appAppearance`，macOS 26+ 用系统玻璃，更早系统用 Material；令牌仍是 `FluidTheme.Ink` / `Surface`。品牌几乎只通过琥珀主操作与单色模板 Logo 出场。
 
-气质是克制、密、系统原生。岛上不把设置页做成第二产品；展开实况与甲板共用一页。反参考：网页风卡片堆、紫粉渐变、为「好看」加的同进程插件原生皮肤、把刘海做成唯一入口。
+气质是克制、密、系统原生。岛上不把设置页做成第二产品；展开实况与甲板共用一页。反参考：网页风卡片堆、紫粉渐变、岛胶囊半透明穿帮硬件、把刘海做成唯一入口。
 
-岛底与深色工作台页底同源纯黑（`Color.black` / `#000000`），用于盖住物理刘海硬件死区；只改 `FluidTheme.ColorPalette.BACKGROUND` 与深色 `Canvas.page`，禁止在形状层另写灰色。
+岛底深色侧与深色页底同源纯黑；浅色侧与 `Canvas.page` light 同源近白；一律 alpha 1。只改 `FluidTheme.ColorPalette.BACKGROUND`，禁止在形状层另写灰色或半透明。
 
 **Key Characteristics:**
 
-- 双表面：岛锁深色吸光；设置/甲板自适应系统外观
+- 统一外观偏好：刘海 / 甲板 / 设置共用 `appAppearance`
+- 分层材质：岛不透明；工作台玻璃或 Material
 - 琥珀强调极省用：一屏一个主操作或警示
 - 度量唯一出处 `FluidTheme`；禁止视图层字面量
 - 形变用流体弹簧，透明度不用弹簧过冲
@@ -119,7 +122,7 @@ components:
 
 ## Colors
 
-双表面调色：岛体固定深色；工作台随系统。
+统一外观偏好；岛与工作台材质分层。
 
 ### Primary
 
@@ -131,8 +134,10 @@ components:
 
 ### Neutral
 
-- **吸光炭黑** (`{colors.island-void}` / `FluidTheme.ColorPalette.BACKGROUND`): 岛体底座与深色页底，真黑 `#000000`，对齐硬件刘海死区。
-- **工作台纸白** (`{colors.canvas-page-light}`): 浅色外观下设置/甲板页底（`Canvas.page` light ≈ calibratedWhite 0.96）。
+- **硬件隐匿黑** (`ColorPalette.HARDWARE_VOID`): 恒 `#000000`。胶囊与物理刘海等宽时用它，浅色外观也一样。
+- **伸出/展开底座** (`FluidTheme.ColorPalette.BACKGROUND`): 深色 `#000000`，浅色 ≈ calibratedWhite 0.96；恒不透明。
+- **琥珀上字色** (`{colors.on-accent}` / `ColorPalette.ON_ACCENT`): 恒黑，不跟外观切换。
+- **工作台页底回退** (`{colors.canvas-page-light}` / `Canvas.page`): 实心回退；浮层优先 `workbenchBackdrop`。
 - **墨色三档**（深色底示例）: primary 0.9 / secondary 0.6 / caption 0.5 / disabled 0.35 白（浅色底同透明度黑）——`FluidTheme.Ink`。
 - **表面**（深色底示例）: selected 0.12 / hairline 0.1 / card 0.06 白——`FluidTheme.Surface`。
 
@@ -140,9 +145,9 @@ components:
 
 **The One Amber Rule.** 任一屏最多一个琥珀主操作；其余动作用幽灵/次要样式。琥珀不是装饰条。
 
-**The Split Surface Rule.** 岛面板 `appearance = darkAqua` 且底座只用 `ColorPalette.BACKGROUND`；设置与甲板只用 `Canvas` / `Ink` / `Surface`，禁止改 `NSApp.appearance`。
+**The Shared Appearance Rule.** 刘海、设置与甲板窗口 `appearance` 均取自 `appAppearance`；底座与墨色令牌自适应；禁止改 `NSApp.appearance`。
 
-**The Void Must Cover Hardware Rule.** 岛底必须盖住物理刘海死区：只用纯黑主题常量，不在渲染层打补丁灰；若仍透出硬件轮廓，先查面板不透明与几何覆盖，再动令牌。
+**The Void Must Cover Hardware Rule.** 收拢隐匿只用 `HARDWARE_VOID`；伸出/展开用 `BACKGROUND`。禁止半透明玻璃或形状层另写灰；若仍透出硬件轮廓，先查面板与几何覆盖，再动令牌。
 
 ## Typography
 
@@ -178,15 +183,15 @@ components:
 
 ## Elevation & Depth
 
-以色调分层为主，不用大投影堆层级。岛体深度来自吸光填充 + 顶部开口描边微光渐变（`ColorPalette.BORDER_GRADIENT`，白 0.18→0.02），不是 Material elevation。设置卡无圆角底铺色时靠发丝线分隔（`Surface.hairline`）；选中态靠 `Surface.selected` 浅罩。
+岛体深度来自不透明填充 + 顶部开口描边微光渐变（`ColorPalette.BORDER_GRADIENT`，随深浅自适应）。工作台深度来自系统玻璃或 Material，不是手绘多层阴影。设置卡用 `Surface.card` 做 inset 分组；选中态靠 `Surface.selected` 浅罩。
 
 ### Shadow Vocabulary
 
-- **无产品级 drop-shadow 令牌。** 深度用透明度表面与描边表达。
+- **无产品级 drop-shadow 令牌。** 甲板面板可保留系统级窗口阴影以勾轮廓；内容层级用材质与表面透明度表达。
 
 ### Named Rules
 
-**The Flat Workbench Rule.** 设置/甲板默认平面；不要为「高级感」加多层阴影卡片。
+**The Workbench Material Rule.** 设置/甲板/HUD 走 `workbenchBackdrop`；不要为「高级感」再叠手绘玻璃拟态。
 
 ## Shapes
 
@@ -201,7 +206,7 @@ components:
 ### Buttons
 
 - **Shape:** 胶囊（主/次动作）
-- **Primary:** 琥珀底 + 岛黑字；内边距垂直 2 / 水平 6（`Panel.ACTION_*`）
+- **Primary:** 琥珀底 + `ON_ACCENT` 字；内边距垂直 2 / 水平 6（`Panel.ACTION_*`）
 - **Secondary / Ghost:** 透明底 + `Ink.secondary` 字
 - **Press:** `PressButtonStyle`，缩放到 `Scale.PRESS_ACK` (0.96)，时长 `Timing.PRESS_ACK_DURATION`
 
@@ -212,9 +217,10 @@ components:
 
 ### Cards / Containers
 
-- **设置分组:** 标题在上、行间发丝线，不再铺大圆角色块底（`SettingsCard`）
+- **设置分组:** inset 卡片（`SettingsCard` + `Surface.card`），标题在上、行间发丝线
 - **岛内/列表面板卡:** `Surface.card` 或 `faceCard`，圆角 8，内边距 8–10
-- **岛底座:** `IslandBaseShape` + `ColorPalette.BACKGROUND`
+- **岛底座:** `IslandBaseShape` + `ColorPalette.BACKGROUND`（不透明自适应）
+- **工作台浮层:** `workbenchBackdrop`（玻璃或 Material）
 
 ### Inputs / Fields
 
@@ -223,7 +229,7 @@ components:
 
 ### Navigation
 
-- **设置侧栏:** 选中行 `Surface.selected`；跟窗口 `appAppearance`，不跟岛锁深色
+- **设置侧栏:** 选中行 `Surface.selected`；侧栏与详情共用 `appAppearance`，侧栏用 sidebar 材质
 - **实况芯片条:** 唯一工具切换导航；底栏仅设置/退出（及更新）
 
 ### Island capsule (signature)
@@ -231,15 +237,16 @@ components:
 - 紧凑/展开由布局引擎定宽高；Hit-Test 与悬停共用胶囊矩形
 - 右耳翼可承载一行提示撑开；悬停唤出区仍按未撑开胶囊
 - 切换 chrome 与插件面孔度量只引 `FluidTheme.Chrome`
+- 面板 `appearance` 跟 `appAppearance`；胶囊不做半透明玻璃
 
 ## Do's and Don'ts
 
 ### Do:
 
 - **Do** 新 UI 颜色与间距只引 `FluidTheme`（及设置侧已有的 `SettingsChrome` 组合）。
-- **Do** 岛上深色、工作台自适应；主操作琥珀一屏一个。
+- **Do** 刘海与工作台共用 `appAppearance`；浮层用 `workbenchBackdrop`；主操作琥珀一屏一个。
 - **Do** 岛形变用 `Animation.FLUID_SPRING`；内容入场用同源弹簧 + `EXPANDED_CONTENT_REVEAL_DELAY`。
-- **Do** 岛底与深色页底保持 `Color.black`；实机确认展开态硬件刘海被盖住。
+- **Do** 岛底保持不透明并跟外观自适应；实机确认展开态硬件刘海被盖住。
 
 ### Don't:
 
@@ -247,4 +254,4 @@ components:
 - **Don't** 改 `NSApp.appearance` 来「统一」深浅。
 - **Don't** 把设置页塞进岛展开主槽当常驻产品面。
 - **Don't** 用比形变更快的曲线让内容先于胶囊出现。
-- **Don't** 把岛底改回接近黑的灰（如 0.05）——会再次透出物理刘海轮廓。
+- **Don't** 把岛底改成半透明或接近透的灰——会穿帮物理刘海轮廓。

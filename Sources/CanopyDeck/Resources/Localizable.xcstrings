@@ -2625,34 +2625,34 @@
         }
       }
     },
-    "设置与甲板": {
+    "界面外观": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "设置与甲板"
+            "value": "界面外观"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Settings and deck"
+            "value": "Interface appearance"
           }
         }
       }
     },
-    "刘海始终深色，不受此项影响。": {
+    "刘海、甲板与设置窗口共用此项。": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "刘海始终深色，不受此项影响。"
+            "value": "刘海、甲板与设置窗口共用此项。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The notch stays dark and ignores this setting."
+            "value": "Applies to the notch, deck, and settings window."
           }
         }
       }

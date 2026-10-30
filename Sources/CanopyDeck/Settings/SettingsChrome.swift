@@ -17,11 +17,12 @@ struct SettingsPage<Content: View>: View {
             .padding(FluidTheme.Panel.CARD_PADDING)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .background(FluidTheme.Canvas.page)
+        .scrollContentBackground(.hidden)
+        .background(Color.clear)
     }
 }
 
-/// 一组设置。标题在上，行与行之间用发丝线，不再铺圆角底。
+/// 一组设置。标题在上，行间发丝线，外层 inset 圆角卡底。
 struct SettingsCard<Content: View>: View {
     let title: String
     let content: Content
@@ -40,6 +41,12 @@ struct SettingsCard<Content: View>: View {
                 content
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(FluidTheme.Panel.CARD_PADDING)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: FluidTheme.Panel.CARD_CORNER_RADIUS, style: .continuous)
+                .fill(FluidTheme.Surface.card)
         }
     }
 }
@@ -122,7 +129,7 @@ struct SettingsActionButton: View {
                 Text(title)
             }
             .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
-            .foregroundStyle(isProminent ? FluidTheme.ColorPalette.BACKGROUND : FluidTheme.Ink.secondary)
+            .foregroundStyle(isProminent ? FluidTheme.ColorPalette.ON_ACCENT : FluidTheme.Ink.secondary)
             .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
             .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
             .background(isProminent ? FluidTheme.ColorPalette.ACCENT : Color.clear)

@@ -3,7 +3,7 @@ import SwiftUI
 
 /// CanopyDeck 核心视觉度量与动画曲线常量
 public enum FluidTheme {
-    /// 按视图有效外观在深浅两套 NSColor 之间切换。岛面板锁深色时一律落到深色侧。
+    /// 按视图有效外观在深浅两套 NSColor 之间切换。岛面板跟 `appAppearance` 后与工作台同源解析。
     private static func adaptiveColor(light: @escaping () -> NSColor, dark: @escaping () -> NSColor) -> Color {
         Color(nsColor: NSColor(name: nil, dynamicProvider: { appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -103,14 +103,30 @@ public enum FluidTheme {
     
     /// 颜色与渐变
     public enum ColorPalette {
-        /// 纯黑实体吸光底座，与硬件刘海死区同黑，杜绝展开后透出物理轮廓
-        public static let BACKGROUND = Color.black
-        /// 浅色微光外描边渐变
+        /// 硬件死区与收拢隐匿用的恒黑。胶囊与物理刘海等宽时必须用它，浅色外观也一样。
+        public static let HARDWARE_VOID = Color.black
+        /// 耳翼伸出或展开后的不透明底座。深黑 / 浅近白，禁止半透明。
+        public static let BACKGROUND = FluidTheme.adaptiveColor(
+            light: { NSColor(calibratedWhite: 0.96, alpha: 1) },
+            dark: { NSColor.black }
+        )
+        /// 琥珀主操作上的字色。琥珀底恒亮，字色恒深，不跟外观切换。
+        public static let ON_ACCENT = Color.black
+        /// 胶囊外描边微光。深色底用白描边，浅色底用黑描边。
         public static let BORDER_GRADIENT = LinearGradient(
             colors: [
-                Color.white.opacity(0.18),
-                Color.white.opacity(0.06),
-                Color.white.opacity(0.02)
+                FluidTheme.adaptiveColor(
+                    light: { NSColor.black.withAlphaComponent(0.14) },
+                    dark: { NSColor.white.withAlphaComponent(0.18) }
+                ),
+                FluidTheme.adaptiveColor(
+                    light: { NSColor.black.withAlphaComponent(0.05) },
+                    dark: { NSColor.white.withAlphaComponent(0.06) }
+                ),
+                FluidTheme.adaptiveColor(
+                    light: { NSColor.black.withAlphaComponent(0.02) },
+                    dark: { NSColor.white.withAlphaComponent(0.02) }
+                )
             ],
             startPoint: .top,
             endPoint: .bottom
@@ -442,7 +458,7 @@ public enum FluidTheme {
         public static let ACCENT_COLOR = ColorPalette.ACCENT
     }
 
-    /// 设置页、甲板、底部提示行的页面底。跟系统外观。岛体底座仍只用 `ColorPalette.BACKGROUND`。
+    /// 实心页底回退色。浮层工作台优先 `workbenchBackdrop`；岛体底座只用 `ColorPalette.BACKGROUND`。
     public enum Canvas {
         public static let page = FluidTheme.adaptiveColor(
             light: { NSColor(calibratedWhite: 0.96, alpha: 1) },

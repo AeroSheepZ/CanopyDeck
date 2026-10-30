@@ -481,6 +481,8 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.toolbarStyle = .unified
+        window.isOpaque = false
+        window.backgroundColor = .clear
         AppPresentation.applyAppearance(to: window)
         window.isReleasedWhenClosed = false
         window.delegate = self
@@ -546,11 +548,14 @@ private final class DeckPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// 贴在状态项下面的甲板。页面和岛的展开主槽是同一块；窗口圆角底用自适应 Canvas，禁止写死黑底（浅色墨会隐形）。
+/// 贴在状态项下面的甲板。页面和岛的展开主槽是同一块；浮层用工作台材质，禁止写死黑底。
 private struct DeckPanelView: View {
     var body: some View {
         DeckPageView()
-            .background(FluidTheme.Canvas.page)
+            .workbenchBackdrop(
+                .panel,
+                in: RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous)
+            )
             .clipShape(RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous))
     }
 }

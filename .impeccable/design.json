@@ -4,12 +4,26 @@
   "title": "Design System: CanopyDeck",
   "extensions": {
     "colorMeta": {
-      "island-void": {
+      "island-void-dark": {
         "role": "neutral",
-        "displayName": "吸光炭黑",
+        "displayName": "岛体深色底座",
         "canonical": "#000000",
         "tonalRamp": ["#000000", "#0D0D0D", "#1A1A1A", "#2E2E2E", "#4A4A4A", "#6E6E6E", "#A3A3A3", "#F5F5F5"],
-        "notes": "Pure black via Color.black; must cover hardware notch dead zone. Do not regress to near-black gray."
+        "notes": "Opaque dark capsule fill; must cover hardware notch. Do not make translucent."
+      },
+      "island-void-light": {
+        "role": "neutral",
+        "displayName": "岛体浅色底座",
+        "canonical": "calibratedWhite(0.96)",
+        "tonalRamp": ["#0D0D0D", "#2E2E2E", "#5C5C5C", "#8A8A8A", "#B8B8B8", "#D6D6D6", "#EBEBEB", "#F5F5F5"],
+        "notes": "Opaque light capsule fill; same alpha-1 rule as dark."
+      },
+      "on-accent": {
+        "role": "neutral",
+        "displayName": "琥珀上字色",
+        "canonical": "#000000",
+        "tonalRamp": ["#000000", "#1A1A1A", "#2E2E2E", "#4A4A4A", "#6E6E6E", "#A3A3A3", "#D6D6D6", "#F5F5F5"],
+        "notes": "Always dark ink on amber; does not follow appearance."
       },
       "canopy-amber": {
         "role": "primary",
@@ -119,10 +133,11 @@
     }
   ],
   "narrative": {
-    "northStar": "吸光树冠",
-    "overview": "刘海是树冠下的吸光实体：纯黑底座、喇叭耳翼、流体弹簧开合。甲板与设置是树冠下的工作台——跟系统深浅走，用同一套 FluidTheme.Canvas / Ink / Surface，密度高、装饰少。品牌几乎只通过琥珀主操作与单色模板 Logo 出场。气质是克制、密、系统原生。岛底与深色页底为 Color.black（#000000），用于盖住物理刘海死区。",
+    "northStar": "树冠与工作台",
+    "overview": "刘海是不透明自适应树冠剪影：喇叭耳翼、流体弹簧开合，盖住物理刘海死区。甲板与设置是工作台——共用 appAppearance，macOS 26+ 玻璃、更早 Material。品牌几乎只通过琥珀主操作与单色模板 Logo 出场。",
     "keyCharacteristics": [
-      "双表面：岛锁深色吸光；设置/甲板自适应系统外观",
+      "统一外观偏好：刘海 / 甲板 / 设置共用 appAppearance",
+      "分层材质：岛不透明；工作台玻璃或 Material",
       "琥珀强调极省用：一屏一个主操作或警示",
       "度量唯一出处 FluidTheme；禁止视图层字面量",
       "形变用流体弹簧，透明度不用弹簧过冲",
@@ -130,25 +145,25 @@
     ],
     "rules": [
       { "name": "The One Amber Rule", "body": "任一屏最多一个琥珀主操作；其余动作用幽灵/次要样式。", "section": "colors" },
-      { "name": "The Split Surface Rule", "body": "岛面板锁深色且底座只用 ColorPalette.BACKGROUND；设置与甲板只用 Canvas/Ink/Surface，禁止改 NSApp.appearance。", "section": "colors" },
-      { "name": "The Void Must Cover Hardware Rule", "body": "岛底必须盖住物理刘海死区：只用纯黑主题常量；若仍透出先查面板不透明与几何覆盖。", "section": "colors" },
+      { "name": "The Shared Appearance Rule", "body": "刘海、设置与甲板窗口 appearance 均取自 appAppearance；禁止改 NSApp.appearance。", "section": "colors" },
+      { "name": "The Void Must Cover Hardware Rule", "body": "岛底必须不透明盖住物理刘海死区；禁止半透明玻璃。", "section": "colors" },
       { "name": "The No Truncation-First Rule", "body": "可变长文案先缩放下限再考虑截断。", "section": "typography" },
       { "name": "The Single Metric Home Rule", "body": "一切间距/圆角/字号引用 FluidTheme 具名常量。", "section": "layout" },
-      { "name": "The Flat Workbench Rule", "body": "设置/甲板默认平面；不加多层阴影卡片。", "section": "elevation" },
+      { "name": "The Workbench Material Rule", "body": "设置/甲板/HUD 走 workbenchBackdrop；不加手绘多层玻璃拟态。", "section": "elevation" },
       { "name": "The Ear Is Not Centered Rule", "body": "耳翼内容贴可见外沿，留白靠硬件刘海一侧。", "section": "shapes" }
     ],
     "dos": [
       "Do 新 UI 颜色与间距只引 FluidTheme（及 SettingsChrome 组合）。",
-      "Do 岛上深色、工作台自适应；主操作琥珀一屏一个。",
+      "Do 刘海与工作台共用 appAppearance；浮层用 workbenchBackdrop；主操作琥珀一屏一个。",
       "Do 岛形变用 Animation.FLUID_SPRING；内容入场同源弹簧加延迟。",
-      "Do 岛底与深色页底保持 Color.black；实机确认展开态硬件刘海被盖住。"
+      "Do 岛底保持不透明并跟外观自适应；实机确认展开态硬件刘海被盖住。"
     ],
     "donts": [
       "Don't 在视图里写 Color(red:green:blue:) 或魔法数字间距。",
       "Don't 改 NSApp.appearance 来统一深浅。",
       "Don't 把设置页塞进岛展开主槽当常驻产品面。",
       "Don't 用比形变更快的曲线让内容先于胶囊出现。",
-      "Don't 把岛底改回接近黑的灰（如 0.05）——会再次透出物理刘海轮廓。"
+      "Don't 把岛底改成半透明或接近透的灰。"
     ]
   }
 }

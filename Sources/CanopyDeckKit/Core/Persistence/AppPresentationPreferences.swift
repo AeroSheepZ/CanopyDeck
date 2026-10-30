@@ -3,7 +3,7 @@ import Foundation
 import CanopyToolWire
 
 public extension Notification.Name {
-    /// 设置窗与甲板外观偏好已变更。刘海不消费。
+    /// 设置窗、甲板、HUD 与刘海面板外观偏好已变更。
     static let canopyDeckAppearanceDidChange = Notification.Name("canopyDeckAppearanceDidChange")
 }
 
@@ -49,7 +49,7 @@ public enum AppLanguagePreference: String, Codable, Sendable, CaseIterable, Iden
     }
 }
 
-/// 设置窗与甲板的外观。刘海面板始终锁深色，不受此项影响。
+/// 设置窗、甲板、HUD 与刘海面板的外观。只锁各窗口 `appearance`，不改 `NSApp.appearance`。
 public enum AppAppearancePreference: String, Codable, Sendable, CaseIterable, Identifiable {
     case system
     case light
