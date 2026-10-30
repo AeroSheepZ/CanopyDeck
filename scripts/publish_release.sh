@@ -27,6 +27,35 @@ if [[ ! -f "${KEY_PATH}" ]]; then
     exit 1
 fi
 
+# 安装脚本里的公钥和更新地址必须与应用内更新同一处。校验器内嵌字节必须与 scripts/verify-release 一致。
+SWIFT_KEY="$(sed -n 's/.*PUBLIC_KEY_BASE64 = "\([^"]*\)".*/\1/p' Sources/CanopyDeck/Update/AppUpdater.swift)"
+SWIFT_URL="$(sed -n 's/.*LATEST_URL = URL(string: "\([^"]*\)").*/\1/p' Sources/CanopyDeck/Update/AppUpdater.swift)"
+SCRIPT_KEY="$(sed -n 's/^PUBLIC_KEY="\([^"]*\)"/\1/p' scripts/install_release.sh)"
+SCRIPT_URL="$(sed -n 's/^APPCAST_URL="\([^"]*\)"/\1/p' scripts/install_release.sh)"
+SCRIPT_PIN="$(sed -n 's/^VERIFIER_SHA256="\([^"]*\)"/\1/p' scripts/install_release.sh)"
+if [[ -z "${SWIFT_KEY}" || "${SWIFT_KEY}" != "${SCRIPT_KEY}" ]]; then
+    echo "错误：安装脚本公钥与 AppUpdateSignature.PUBLIC_KEY_BASE64 不一致" >&2
+    exit 1
+fi
+if [[ -z "${SWIFT_URL}" || "${SWIFT_URL}" != "${SCRIPT_URL}" ]]; then
+    echo "错误：安装脚本的更新地址与 AppUpdateFeed.LATEST_URL 不一致" >&2
+    exit 1
+fi
+VERIFIER_FILE_HASH="$(shasum -a 256 scripts/verify-release | awk '{print $1}')"
+EXTRACTED="$(mktemp)"
+sed -n '/^# verifier-begin$/,/^# verifier-end$/p' scripts/install_release.sh | sed '1d;$d' | base64 -D -o "${EXTRACTED}"
+EMBEDDED_HASH="$(shasum -a 256 "${EXTRACTED}" | awk '{print $1}')"
+rm -f "${EXTRACTED}"
+if [[ "${VERIFIER_FILE_HASH}" != "${SCRIPT_PIN}" || "${VERIFIER_FILE_HASH}" != "${EMBEDDED_HASH}" ]]; then
+    echo "错误：安装脚本内嵌的校验器与 scripts/verify-release 不一致" >&2
+    exit 1
+fi
+SCRIPT_HASH="$(shasum -a 256 scripts/install_release.sh | awk '{print $1}')"
+if ! grep -q "${SCRIPT_HASH}" README.md; then
+    echo "错误：README 里的安装脚本校验和与 scripts/install_release.sh 不一致" >&2
+    exit 1
+fi
+
 bash scripts/build_app.sh
 
 ZIP_PATH="${PROJECT_DIR}/build/CanopyDeck-macos.zip"

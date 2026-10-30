@@ -56,7 +56,17 @@ Dock 默认按 `UserSettings.DEFAULT_HIDE_DOCK_ICON` 隐藏。设置窗口打开
 
 外部工具进程跟随应用的语言偏好：宿主写入 `CANOPY_APPLE_LANGUAGES`，工具按该键取文案后再登记。外部单文件工具不要附带 `Bundle.module` 资源包。写法见 `docs/PluginSystemDesign.md` 第 7 节；示例仓库是 [CanopyText](https://github.com/AeroSheepZ/CanopyText)。
 
-从 [安装包仓库](https://github.com/AeroSheepZ/CanopyDeckReleases/releases) 下载 DMG，打开后再打开里面的应用。确认安装后，它会进入「应用程序」文件夹并收走安装包；取消则安装包留在原地。已经装好的正式版发现更新后，刘海、甲板底部和设置侧栏会出现更新按钮，点一下下载并重新打开。右键菜单里也有同一项。
+新机器用浏览器下载 DMG 时，系统会提示无法验证开发者，需要到「系统设置 → 隐私与安全性」里选择仍要打开。要避开这次提示，把下面三条整段贴进终端。第一条把安装脚本存成文件，第二条核对校验和，第三条才执行。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/AeroSheepZ/CanopyDeck/main/scripts/install_release.sh -o /tmp/canopydeck-install.sh
+echo "63e17ea38bf615809f1a6d252c1e64e0c0bf2068a5469a7cbe1c4201b91dffc8  /tmp/canopydeck-install.sh" | shasum -a 256 -c -
+bash /tmp/canopydeck-install.sh
+```
+
+它会下载最新正式版、核对校验和与签名，再放进「应用程序」。辅助功能和访达自动化仍按应用里的说明询问，需要你自己授权。
+
+从 [安装包仓库](https://github.com/AeroSheepZ/CanopyDeckReleases/releases) 下载 DMG 再打开里面的应用，确认后也会进入「应用程序」并收走安装包；取消则安装包留在原地。这条路径仍会遇到上面的系统提示。已经装好的正式版发现更新后，刘海、甲板底部和设置侧栏会出现更新按钮，点一下下载并重新打开。右键菜单里也有同一项。
 
 ---
 
