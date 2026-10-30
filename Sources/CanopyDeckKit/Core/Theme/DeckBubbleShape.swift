@@ -220,6 +220,8 @@ public final class DeckBubbleHitContainer: NSView {
         ) else {
             return nil
         }
-        return super.hitTest(point)
+        // 玻璃与留白经常不命中。非不透明面板在 hitTest 为 nil 时会把点击交给下层窗口。
+        // 外形内必须留下一个视图，控件仍优先走子树。
+        return super.hitTest(point) ?? subviews.first ?? self
     }
 }

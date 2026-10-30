@@ -540,3 +540,36 @@ struct IslandLayoutEngineTests {
         #expect(abs(stops.leading - (0.5 - half)) > 0.01)
     }
 }
+
+@Suite("甲板气泡命中")
+struct DeckBubbleShapeTests {
+    @Test("气泡主体中心认领点击，圆角外的矩形角穿透")
+    func testInteriorClaimsAndCornerPassesThrough() {
+        let size = CGSize(
+            width: FluidTheme.Dimension.LAUNCHER_EXPANDED_WIDTH,
+            height: FluidTheme.Dimension.DECK_PAGE_HEIGHT + FluidTheme.Dimension.DECK_BUBBLE_TIP_HEIGHT
+        )
+        let bounds = CGRect(origin: .zero, size: size)
+        let tipX = size.width / 2
+        // AppKit 底左原点：垂直中点落在圆角主体内。
+        let center = CGPoint(x: tipX, y: size.height / 2)
+        #expect(
+            DeckBubbleShape.containsAppKitPoint(
+                center,
+                in: bounds,
+                tipCenterX: tipX,
+                tipPointsUp: true
+            )
+        )
+        // 左下角在圆角之外，应穿透。
+        let corner = CGPoint(x: 0, y: 0)
+        #expect(
+            DeckBubbleShape.containsAppKitPoint(
+                corner,
+                in: bounds,
+                tipCenterX: tipX,
+                tipPointsUp: true
+            ) == false
+        )
+    }
+}

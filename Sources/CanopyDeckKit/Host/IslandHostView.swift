@@ -121,15 +121,17 @@ struct IslandHostView: View {
         ZStack(alignment: .topLeading) {
             VStack(spacing: 0) {
                 ZStack(alignment: .top) {
-                    // 1. 底座：与硬件等宽时恒黑隐匿；伸出/展开时黑带对齐 spatial.hardwareNotchBounds（紧凑可非居中）
+                    // 1. 底座：收拢隐匿纯黑；紧凑伸出用水平黑带渐变；展开用实心外观色（黑带不得贯穿主槽）
                     IslandBaseShape(
                         cornerRadius: layout.bottomCornerRadius,
                         hasPhysicalNotch: geometry.hasPhysicalNotch,
                         matchesHardwareDeadZone: !isExpanded
                             && spatial.leadingWingBounds.width == 0
                             && spatial.trailingWingBounds.width == 0,
+                        isExpanded: isExpanded,
                         voidLeadingStop: voidStops.leading,
-                        voidTrailingStop: voidStops.trailing
+                        voidTrailingStop: voidStops.trailing,
+                        hardwareNotchBounds: spatial.hardwareNotchBounds
                     )
                     .frame(width: layout.capsuleWidth, height: layout.capsuleHeight)
                     .animation(shapeAnimation, value: layout.capsuleWidth)

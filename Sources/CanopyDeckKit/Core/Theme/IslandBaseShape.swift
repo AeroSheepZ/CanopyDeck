@@ -155,34 +155,57 @@ struct NotchBorderShape: Shape {
 struct IslandBaseShape: View {
     let cornerRadius: CGFloat
     let hasPhysicalNotch: Bool
-    /// 胶囊与物理刘海等宽（耳翼全收）时纯黑隐匿；否则黑带对齐硬件死区再向外渐变到 `BACKGROUND`。
+    /// 胶囊与物理刘海等宽（耳翼全收）时纯黑隐匿。
     let matchesHardwareDeadZone: Bool
-    /// 硬件死区左缘 / 胶囊宽（0…1），与 `hardwareNotchBounds.minX` 同源。
+    /// 展开态：主槽用实心 `BACKGROUND`，禁止把紧凑耳翼水平黑带拉通整颗胶囊。
+    let isExpanded: Bool
+    /// 紧凑耳翼渐变：硬件死区左缘 / 胶囊宽（0…1）。
     let voidLeadingStop: CGFloat
-    /// 硬件死区右缘 / 胶囊宽（0…1），与 `hardwareNotchBounds.maxX` 同源。
+    /// 紧凑耳翼渐变：硬件死区右缘 / 胶囊宽（0…1）。
     let voidTrailingStop: CGFloat
+    /// 展开态顶上盖住物理刘海的矩形（局部坐标）；无刘海时为零。
+    let hardwareNotchBounds: CGRect
     
     init(
         cornerRadius: CGFloat = FluidTheme.CornerRadius.COMPACT_BOTTOM,
         hasPhysicalNotch: Bool = true,
         matchesHardwareDeadZone: Bool = false,
+        isExpanded: Bool = false,
         voidLeadingStop: CGFloat = 0,
-        voidTrailingStop: CGFloat = 1
+        voidTrailingStop: CGFloat = 1,
+        hardwareNotchBounds: CGRect = .zero
     ) {
         self.cornerRadius = cornerRadius
         self.hasPhysicalNotch = hasPhysicalNotch
         self.matchesHardwareDeadZone = matchesHardwareDeadZone
+        self.isExpanded = isExpanded
         self.voidLeadingStop = voidLeadingStop
         self.voidTrailingStop = voidTrailingStop
+        self.hardwareNotchBounds = hardwareNotchBounds
     }
     
     var body: some View {
         ZStack {
-            NotchShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
-                .fill(FluidTheme.ColorPalette.HARDWARE_VOID)
-
-            // 伸出/展开：黑带对齐物理刘海，两侧跟 appAppearance。
-            if !matchesHardwareDeadZone {
+            if matchesHardwareDeadZone {
+                NotchShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
+                    .fill(FluidTheme.ColorPalette.HARDWARE_VOID)
+            } else if isExpanded {
+                // 展开：整颗胶囊跟外观色；只在顶上硬件死区盖黑，避免黑带竖直贯穿实况页。
+                NotchShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
+                    .fill(FluidTheme.ColorPalette.BACKGROUND)
+                if hardwareNotchBounds.width > 0, hardwareNotchBounds.height > 0 {
+                    Rectangle()
+                        .fill(FluidTheme.ColorPalette.HARDWARE_VOID)
+                        .frame(width: hardwareNotchBounds.width, height: hardwareNotchBounds.height)
+                        .position(
+                            x: hardwareNotchBounds.midX,
+                            y: hardwareNotchBounds.midY
+                        )
+                }
+            } else {
+                // 紧凑伸出：底层黑 + 水平渐变（中心对齐物理刘海，外沿跟外观）。
+                NotchShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
+                    .fill(FluidTheme.ColorPalette.HARDWARE_VOID)
                 NotchShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
                     .fill(
                         FluidTheme.ColorPalette.capsuleFillGradient(

@@ -660,6 +660,7 @@ private struct DeckPanelView: View {
         }
         .workbenchBackdrop(.panel, in: shape)
         .clipShape(shape)
+        .contentShape(shape)
     }
 }
 
