@@ -34,7 +34,7 @@ public enum AppLanguagePreference: String, Codable, Sendable, CaseIterable, Iden
         }
     }
 
-    /// 语言偏好从 from 变到 to 时，是否需要重开进程才能整页换上 Bundle 文案。
+    /// 语言偏好从 from 变到 to 时，是否需要重开进程才能整页换上 Bundle 文案（与系统按应用语言相同）。
     public static func shouldRelaunch(from: AppLanguagePreference, to: AppLanguagePreference) -> Bool {
         from != to
     }

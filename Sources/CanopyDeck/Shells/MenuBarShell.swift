@@ -17,6 +17,8 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
     private var statusIconKey = ""
     private var refreshTimer: Timer?
     private var settingsWindow: NSWindow?
+    /// 本次打开设置窗时的语言草稿；关窗未重启则丢弃。
+    private var languageDraft: SettingsLanguageDraft?
     private var deckPanel: NSPanel?
     private var hudPanel: NSPanel?
     private var deckMonitors: [Any] = []
@@ -438,8 +440,20 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
 
     func presentSettings() {
         closeDeck()
-        if settingsWindow == nil {
-            settingsWindow = makeSettingsWindow()
+        // 窗未关则保持本次语言草稿；重建会把恢复默认已写入的语言当成新 baseline，关窗无法再回滚。
+        if languageDraft != nil, let window = settingsWindow {
+            AppActivation.setSettingsWindowVisible(true)
+            Self.settingsVisible = true
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate()
+            return
+        }
+        let draft = SettingsLanguageDraft(baseline: SettingsStore.shared.settings.appLanguage)
+        languageDraft = draft
+        if let window = settingsWindow {
+            installSettingsContent(draft: draft, into: window)
+        } else {
+            settingsWindow = makeSettingsWindow(languageDraft: draft)
         }
         AppActivation.setSettingsWindowVisible(true)
         Self.settingsVisible = true
@@ -449,18 +463,14 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
 
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, window === settingsWindow else { return }
+        languageDraft?.discardIfNeeded()
+        languageDraft = nil
         AppActivation.setSettingsWindowVisible(false)
         Self.settingsVisible = false
     }
 
-    private func makeSettingsWindow() -> NSWindow {
-        let host = NSHostingView(rootView: SettingsWindowView())
-        host.frame = NSRect(
-            x: 0,
-            y: 0,
-            width: SettingsWindowMetrics.WIDTH,
-            height: SettingsWindowMetrics.HEIGHT
-        )
+    private func makeSettingsWindow(languageDraft: SettingsLanguageDraft) -> NSWindow {
+        let host = makeSettingsHostingView(languageDraft: languageDraft)
         let window = NSWindow(
             contentRect: host.frame,
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -482,6 +492,23 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         window.setContentSize(host.frame.size)
         window.center()
         return window
+    }
+
+    private func installSettingsContent(draft: SettingsLanguageDraft, into window: NSWindow) {
+        let host = makeSettingsHostingView(languageDraft: draft)
+        window.contentView = host
+        AppPresentation.applyAppearance(to: window)
+    }
+
+    private func makeSettingsHostingView(languageDraft: SettingsLanguageDraft) -> NSHostingView<SettingsWindowView> {
+        let host = NSHostingView(rootView: SettingsWindowView(languageDraft: languageDraft))
+        host.frame = NSRect(
+            x: 0,
+            y: 0,
+            width: SettingsWindowMetrics.WIDTH,
+            height: SettingsWindowMetrics.HEIGHT
+        )
+        return host
     }
 }
 

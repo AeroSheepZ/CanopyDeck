@@ -2577,18 +2577,34 @@
         }
       }
     },
-    "更改后会重新打开应用。": {
+    "更改后需重新打开应用才会生效；关闭设置且未重启则恢复原语言。": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "更改后会重新打开应用。"
+            "value": "更改后需重新打开应用才会生效；关闭设置且未重启则恢复原语言。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The app reopens after you change this."
+            "value": "Takes effect after relaunch. Closing Settings without restart restores the previous language."
+          }
+        }
+      }
+    },
+    "重启 Canopy": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重启 Canopy"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restart Canopy"
           }
         }
       }

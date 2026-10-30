@@ -17,14 +17,9 @@ enum AppPresentation {
         NotificationCenter.default.post(name: .canopyDeckAppearanceDidChange, object: nil)
     }
 
-    /// 恢复默认后：同步进程语言与窗口外观；语言相对恢复前有变则重开应用。
-    static func applyAfterRestoreDefaults(previousLanguage: AppLanguagePreference) {
-        applyLanguageFromStore()
+    /// 恢复默认后同步窗口外观。语言是否要重开由设置窗语言草稿与旁侧「重启」处理，禁止静默退出。
+    static func applyAfterRestoreDefaults() {
         notifyAppearanceDidChange()
-        let current = SettingsStore.shared.settings.appLanguage
-        if AppLanguagePreference.shouldRelaunch(from: previousLanguage, to: current) {
-            relaunchForLanguageChange()
-        }
     }
 
     /// 语言变更后需要重开进程，工具登记与 Bundle 偏好才会整页换上。
@@ -36,6 +31,46 @@ enum AppPresentation {
             NSApp.terminate(nil)
         } catch {
             // 拉起守护失败则留在当前进程，偏好已写入，下次冷启动仍会生效。
+        }
+    }
+}
+
+/// 设置窗口打开期间的语言草稿（Mole 式）：可先改选择，点「重启」才写入并重开；关窗未重启则恢复打开时的语言。
+@MainActor
+@Observable
+final class SettingsLanguageDraft {
+    /// 打开设置窗时的已生效语言。
+    private(set) var baseline: AppLanguagePreference
+    /// 窗内当前选择；未点重启前不写进进程 AppleLanguages。
+    var selection: AppLanguagePreference
+    private var didRequestRelaunch = false
+
+    var needsRelaunch: Bool { selection != baseline }
+
+    init(baseline: AppLanguagePreference) {
+        self.baseline = baseline
+        self.selection = baseline
+    }
+
+    /// 与仓储对齐（例如恢复默认已改写 `appLanguage` 之后）。
+    func syncSelectionFromStore() {
+        selection = SettingsStore.shared.settings.appLanguage
+    }
+
+    /// 把草稿写入仓储并重开。关窗回调里见 `didRequestRelaunch` 则不再回滚。
+    func commitAndRelaunch() {
+        guard needsRelaunch else { return }
+        didRequestRelaunch = true
+        SettingsStore.shared.set(\.appLanguage, to: selection)
+        AppPresentation.applyLanguageFromStore()
+        AppPresentation.relaunchForLanguageChange()
+    }
+
+    /// 关设置窗且未重启：若恢复默认等已把语言写进仓储，滚回打开时的语言；纯草稿选择直接丢弃。
+    func discardIfNeeded() {
+        guard !didRequestRelaunch else { return }
+        if SettingsStore.shared.settings.appLanguage != baseline {
+            SettingsStore.shared.set(\.appLanguage, to: baseline)
         }
     }
 }

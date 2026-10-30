@@ -26,6 +26,7 @@ private let RESET_CONFIRMATION_WINDOW_SECONDS: TimeInterval = 5.0
 /// 菜单栏外壳的设置窗口。侧栏是偏好、视图、插件、助手和系统。
 @MainActor
 struct SettingsWindowView: View {
+    var languageDraft: SettingsLanguageDraft
     var updateCenter = ShellUpdateCenter.shared
     var onboarding = PermissionOnboardingSession.shared
     @State private var selection: SettingsWindowPane = .preferences
@@ -128,7 +129,7 @@ struct SettingsWindowView: View {
     private var detail: some View {
         switch selection {
         case .preferences:
-            SettingsPreferencesForm()
+            SettingsPreferencesForm(languageDraft: languageDraft)
         case .views:
             SettingsViewsForm()
         case .plugins:
@@ -136,7 +137,7 @@ struct SettingsWindowView: View {
         case .assistant:
             SettingsAssistantForm()
         case .system:
-            SettingsSystemForm()
+            SettingsSystemForm(languageDraft: languageDraft)
         }
     }
 }
@@ -144,6 +145,7 @@ struct SettingsWindowView: View {
 /// 跟视图和插件无关的平台偏好。召唤、悬停和耳翼在视图页。
 @MainActor
 private struct SettingsPreferencesForm: View {
+    var languageDraft: SettingsLanguageDraft
     var settingsStore = SettingsStore.shared
 
     var body: some View {
@@ -153,31 +155,36 @@ private struct SettingsPreferencesForm: View {
                 settingsToggle(String(localized: "隐藏 Dock 图标", bundle: .module), isOn: hideDockIconBinding)
                 SettingsRow(
                     String(localized: "语言", bundle: .module),
-                    hint: String(localized: "更改后会重新打开应用。", bundle: .module)
+                    hint: String(localized: "更改后需重新打开应用才会生效；关闭设置且未重启则恢复原语言。", bundle: .module)
                 ) {
-                    Picker("", selection: languageBinding) {
-                        ForEach(AppLanguagePreference.allCases) { option in
-                            Text(option.menuTitle).tag(option)
+                    HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                        Picker("", selection: languageDraftBinding) {
+                            ForEach(AppLanguagePreference.allCases) { option in
+                                Text(option.menuTitle).tag(option)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .fixedSize()
+                        if languageDraft.needsRelaunch {
+                            SettingsActionButton(
+                                String(localized: "重启 Canopy", bundle: .module),
+                                isProminent: true
+                            ) {
+                                languageDraft.commitAndRelaunch()
+                            }
                         }
                     }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .fixedSize()
                 }
             }
             SettingsFootnote(text: String(localized: "打开后，平时不在 Dock 显示。设置窗口打开时会暂时出现，方便使用顶部菜单。", bundle: .module))
         }
     }
 
-    private var languageBinding: Binding<AppLanguagePreference> {
+    private var languageDraftBinding: Binding<AppLanguagePreference> {
         Binding(
-            get: { settingsStore.settings.appLanguage },
-            set: { newValue in
-                guard newValue != settingsStore.settings.appLanguage else { return }
-                settingsStore.set(\.appLanguage, to: newValue)
-                AppPresentation.applyLanguageFromStore()
-                AppPresentation.relaunchForLanguageChange()
-            }
+            get: { languageDraft.selection },
+            set: { languageDraft.selection = $0 }
         )
     }
 
@@ -610,6 +617,7 @@ private struct SettingsAssistantForm: View {
 
 @MainActor
 private struct SettingsSystemForm: View {
+    var languageDraft: SettingsLanguageDraft
     var kernel = Kernel.shared
     var settingsStore = SettingsStore.shared
     var permissionManager = PermissionManager.shared
@@ -670,8 +678,18 @@ private struct SettingsSystemForm: View {
                     }
                 }
                 SettingsRow(String(localized: "恢复默认设置", bundle: .module)) {
-                    SettingsActionButton(isResetArmed ? String(localized: "确认恢复", bundle: .module) : String(localized: "恢复", bundle: .module), isProminent: isResetArmed) {
-                        performResetToggle()
+                    HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                        SettingsActionButton(isResetArmed ? String(localized: "确认恢复", bundle: .module) : String(localized: "恢复", bundle: .module), isProminent: isResetArmed) {
+                            performResetToggle()
+                        }
+                        if languageDraft.needsRelaunch {
+                            SettingsActionButton(
+                                String(localized: "重启 Canopy", bundle: .module),
+                                isProminent: true
+                            ) {
+                                languageDraft.commitAndRelaunch()
+                            }
+                        }
                     }
                 }
             }
@@ -726,11 +744,12 @@ private struct SettingsSystemForm: View {
             return
         }
         isResetArmed = false
-        let previousLanguage = settingsStore.settings.appLanguage
         settingsStore.resetToDefaults()
         LoginItemManager.applyCurrentSetting()
         AppActivation.apply()
-        AppPresentation.applyAfterRestoreDefaults(previousLanguage: previousLanguage)
+        AppPresentation.applyAfterRestoreDefaults()
+        // 语言草稿与仓储对齐；若相对打开窗口时的语言有变，旁侧「重启」出现，关窗未重启会滚回 baseline。
+        languageDraft.syncSelectionFromStore()
     }
 
     private func serviceEnabled(_ id: String) -> Binding<Bool> {
