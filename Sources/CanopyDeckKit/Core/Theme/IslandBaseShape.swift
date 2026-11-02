@@ -153,6 +153,9 @@ struct NotchBorderShape: Shape {
 
 /// 统一灵动岛流体底座视图
 struct IslandBaseShape: View {
+    /// 内弧到外弧的填色层数。每一层边界都是同一条曲线，纯黑停在内弧上。
+    private static let joinFadeSteps = 32
+
     let cornerRadius: CGFloat
     let hasPhysicalNotch: Bool
     /// 胶囊与物理刘海等宽（耳翼全收）时纯黑隐匿。
@@ -165,7 +168,9 @@ struct IslandBaseShape: View {
     let voidTrailingStop: CGFloat
     /// 展开态顶上硬件死区（局部坐标）。渐变带与它同高；无刘海时为零。
     let hardwareNotchBounds: CGRect
-    
+
+    @Environment(\.self) private var environment
+
     init(
         cornerRadius: CGFloat = FluidTheme.CornerRadius.COMPACT_BOTTOM,
         hasPhysicalNotch: Bool = true,
@@ -190,7 +195,7 @@ struct IslandBaseShape: View {
                 NotchShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
                     .fill(FluidTheme.ColorPalette.HARDWARE_VOID)
             } else if isExpanded {
-                // 展开：主槽与顶带耳翼都是外观色。黑只盖物理刘海，下角用圆弧接进岛体。
+                // 展开：主槽与顶带耳翼都是外观色。黑只盖物理刘海，下沿用圆弧接进岛体。
                 NotchShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
                     .fill(FluidTheme.ColorPalette.BACKGROUND)
                 if hardwareNotchBounds.height > 0 {
@@ -245,7 +250,7 @@ struct IslandBaseShape: View {
     }
 
     /// 硬件矩形盖住刘海。下沿从左右两端以竖直切线连成一条三次曲线，不向肩部鼓出。
-    /// 曲线内侧按 `EXPANDED_NOTCH_JOIN_SOLID_STOP` 保持纯黑，外侧过渡到 `BACKGROUND`。
+    /// 纯黑停在内弧上。向外每一层都是同一条曲线，颜色才过渡到 `BACKGROUND`。
     private func drawExpandedNotchJoin(in context: inout GraphicsContext, size: CGSize) {
         let notchWidth = hardwareNotchBounds.width
         let notchHeight = hardwareNotchBounds.height
@@ -255,43 +260,37 @@ struct IslandBaseShape: View {
         let originX = (size.width - notchWidth) / 2
         let outerDrop = radius
         let innerDrop = radius * solidStop
-        let outerSag = notchHeight + outerDrop * 3 / 4
-        let innerSag = notchHeight + innerDrop * 3 / 4
-        let midX = originX + notchWidth / 2
-        let outer = expandedNotchJoinPath(
-            originX: originX,
-            notchWidth: notchWidth,
-            notchHeight: notchHeight,
-            drop: outerDrop
-        )
-        let span = outerSag
-        func location(_ y: CGFloat) -> CGFloat {
-            guard span > 0 else { return 0 }
-            return min(max(y / span, 0), 1)
-        }
-        let join = Gradient(stops: [
-            .init(color: FluidTheme.ColorPalette.HARDWARE_VOID, location: 0),
-            .init(color: FluidTheme.ColorPalette.HARDWARE_VOID, location: location(notchHeight)),
-            .init(color: FluidTheme.ColorPalette.HARDWARE_VOID, location: location(innerSag)),
-            .init(color: FluidTheme.ColorPalette.BACKGROUND, location: 1)
-        ])
-        context.fill(
-            outer,
-            with: .linearGradient(
-                join,
-                startPoint: CGPoint(x: midX, y: 0),
-                endPoint: CGPoint(x: midX, y: outerSag)
+        let black = FluidTheme.ColorPalette.HARDWARE_VOID.resolve(in: environment)
+        let background = FluidTheme.ColorPalette.BACKGROUND.resolve(in: environment)
+        let steps = Self.joinFadeSteps
+        for step in stride(from: steps, through: 0, by: -1) {
+            let amount = CGFloat(step) / CGFloat(steps)
+            let drop = innerDrop + (outerDrop - innerDrop) * amount
+            context.fill(
+                expandedNotchJoinPath(
+                    originX: originX,
+                    notchWidth: notchWidth,
+                    notchHeight: notchHeight,
+                    drop: drop
+                ),
+                with: .color(Self.joinFadeColor(from: black, to: background, amount: amount))
             )
-        )
-        context.fill(
-            expandedNotchJoinPath(
-                originX: originX,
-                notchWidth: notchWidth,
-                notchHeight: notchHeight,
-                drop: innerDrop
-            ),
-            with: .color(FluidTheme.ColorPalette.HARDWARE_VOID)
-        )
+        }
+    }
+
+    /// `amount` 为 0 时是纯黑，为 1 时是外观色。在线性光下混合。
+    private static func joinFadeColor(
+        from black: Color.Resolved,
+        to background: Color.Resolved,
+        amount: CGFloat
+    ) -> Color {
+        let t = Float(amount)
+        var mixed = black
+        mixed.linearRed = black.linearRed + (background.linearRed - black.linearRed) * t
+        mixed.linearGreen = black.linearGreen + (background.linearGreen - black.linearGreen) * t
+        mixed.linearBlue = black.linearBlue + (background.linearBlue - black.linearBlue) * t
+        mixed.opacity = black.opacity + (background.opacity - black.opacity) * t
+        return Color(mixed)
     }
 
     /// 上沿贴屏幕，两侧到刘海下沿，底边是一条两端切线竖直的三次曲线。

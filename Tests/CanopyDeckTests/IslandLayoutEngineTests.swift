@@ -623,6 +623,25 @@ struct DeckBubbleShapeTests {
     }
 }
 
+/// 两端切线竖直的三次曲线。t = 0 在右下角，t = 1 在左下角。
+/// x = left + width * (1-t)^2 * (1+2t)，y = top + 3 * drop * t * (1-t)。
+private func joinCurveY(x: CGFloat, drop: CGFloat, in notch: CGRect) -> CGFloat {
+    let fraction = min(max((x - notch.minX) / notch.width, 0), 1)
+    var low: CGFloat = 0
+    var high: CGFloat = 1
+    for _ in 0..<48 {
+        let mid = (low + high) / 2
+        let xFraction = (1 - mid) * (1 - mid) * (1 + 2 * mid)
+        if xFraction > fraction {
+            low = mid
+        } else {
+            high = mid
+        }
+    }
+    let t = (low + high) / 2
+    return notch.height + 3 * drop * t * (1 - t)
+}
+
 @Suite("展开岛顶带渐变")
 struct ExpandedIslandBandTests {
     /// 展开态黑只盖住物理刘海，下沿是一条向下的弧。菜单栏高度上刘海左右保持浅色。
@@ -681,6 +700,13 @@ struct ExpandedIslandBandTests {
         let inFade = luminance(x: notch.midX, y: (innerSag + outerSag) / 2)
         let body = luminance(x: width / 2, y: height / 2)
         let belowFade = luminance(x: notch.midX, y: outerSag + 10)
+        // 水平色标会把内弧中点以上的整段涂黑。侧点落在内弧之下、外弧之上，必须已经离开纯黑。
+        let sideX = notch.minX + 24
+        let sideInnerY = joinCurveY(x: sideX, drop: radius * solidStop, in: notch)
+        let sideOuterY = joinCurveY(x: sideX, drop: radius, in: notch)
+        let aboveSideArc = luminance(x: sideX, y: (notch.height + sideInnerY) / 2)
+        let besideArc = luminance(x: sideX, y: sideInnerY + 2)
+        let belowSideArc = luminance(x: sideX, y: sideOuterY + 4)
         #expect(notchCenter < 0.15)
         #expect(farWing > 0.85)
         #expect(menuShoulder > 0.85)
@@ -690,6 +716,10 @@ struct ExpandedIslandBandTests {
         #expect(inFade < 0.85)
         #expect(body > 0.85)
         #expect(belowFade > 0.85)
+        #expect(aboveSideArc < 0.15)
+        #expect(besideArc > 0.2)
+        #expect(besideArc < 0.85)
+        #expect(belowSideArc > 0.85)
     }
 
     /// 弹簧中途帧宽小于布局宽，刘海矩形仍是终态坐标。黑必须按当前帧重新居中，并保持硬件宽度。
