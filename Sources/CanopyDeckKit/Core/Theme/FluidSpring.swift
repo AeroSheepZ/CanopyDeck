@@ -23,10 +23,10 @@ public enum FluidTheme {
         public static let DEFAULT_EXTENDED_WIDTH: CGFloat = 380.0
         /// 物理刘海硬件下方的呼吸间距（内容安全避让）
         public static let NOTCH_CONTENT_SPACING: CGFloat = 8.0
-        /// 展开态刘海下角接进岛体的圆弧半径。黑只盖住物理刘海，再沿这段过渡到外观色。
-        /// 从胶囊外缘水平涂到刘海会把菜单栏涂灰。
+        /// 展开态刘海下沿那条圆弧的控制点下沉。两端切线竖直，中点下沉是它的 3/4。
+        /// 黑只盖住物理刘海，不向菜单栏两侧鼓出。
         public static let EXPANDED_NOTCH_JOIN_RADIUS: CGFloat = 28.0
-        /// 上一段圆弧里保持纯黑的比例，其余才过渡到外观色。纯黑顺着下角弯出去，硬件直角不会露在接缝上。
+        /// 下沿圆弧里保持纯黑的比例，其余才过渡到外观色。纯黑的下沿就是这条弧，不是垫在直角下面的阴影。
         public static let EXPANDED_NOTCH_JOIN_SOLID_STOP: CGFloat = 0.55
         /// 外接平直屏吸顶展开卡片顶部安全边距
         public static let FLAT_CONTENT_TOP_PADDING: CGFloat = 10.0

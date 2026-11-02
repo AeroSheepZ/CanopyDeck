@@ -224,7 +224,7 @@ struct IslandBaseShape: View {
         }
     }
 
-    /// 黑只盖住物理刘海。两个下角用圆弧接进岛体，沿圆弧从黑过渡到外观色。
+    /// 黑只盖住物理刘海。下沿是一条圆弧，接进岛体。
     /// 菜单栏高度上，刘海左右仍是外观色。
     ///
     /// 展开态刘海在胶囊内居中，见 `IslandLayoutEngine` 的 `notchX`。
@@ -244,70 +244,76 @@ struct IslandBaseShape: View {
             .allowsHitTesting(false)
     }
 
-    /// 硬件矩形盖住刘海。正下方和两个下角沿 `EXPANDED_NOTCH_JOIN_RADIUS` 接进岛体。
-    /// 圆弧内侧按 `EXPANDED_NOTCH_JOIN_SOLID_STOP` 保持纯黑，外侧过渡到 `BACKGROUND`。圆外不涂。
+    /// 硬件矩形盖住刘海。下沿从左右两端以竖直切线连成一条三次曲线，不向肩部鼓出。
+    /// 曲线内侧按 `EXPANDED_NOTCH_JOIN_SOLID_STOP` 保持纯黑，外侧过渡到 `BACKGROUND`。
     private func drawExpandedNotchJoin(in context: inout GraphicsContext, size: CGSize) {
         let notchWidth = hardwareNotchBounds.width
         let notchHeight = hardwareNotchBounds.height
         guard notchWidth > 0, notchHeight > 0, size.width > 0 else { return }
         let radius = FluidTheme.Dimension.EXPANDED_NOTCH_JOIN_RADIUS
-        let originX = (size.width - notchWidth) / 2
-        let left = CGPoint(x: originX, y: notchHeight)
-        let right = CGPoint(x: originX + notchWidth, y: notchHeight)
-        let fade = CGRect(x: originX, y: notchHeight, width: notchWidth, height: radius)
         let solidStop = FluidTheme.Dimension.EXPANDED_NOTCH_JOIN_SOLID_STOP
+        let originX = (size.width - notchWidth) / 2
+        let outerDrop = radius
+        let innerDrop = radius * solidStop
+        let outerSag = notchHeight + outerDrop * 3 / 4
+        let innerSag = notchHeight + innerDrop * 3 / 4
+        let midX = originX + notchWidth / 2
+        let outer = expandedNotchJoinPath(
+            originX: originX,
+            notchWidth: notchWidth,
+            notchHeight: notchHeight,
+            drop: outerDrop
+        )
+        let span = outerSag
+        func location(_ y: CGFloat) -> CGFloat {
+            guard span > 0 else { return 0 }
+            return min(max(y / span, 0), 1)
+        }
         let join = Gradient(stops: [
             .init(color: FluidTheme.ColorPalette.HARDWARE_VOID, location: 0),
-            .init(color: FluidTheme.ColorPalette.HARDWARE_VOID, location: solidStop),
+            .init(color: FluidTheme.ColorPalette.HARDWARE_VOID, location: location(notchHeight)),
+            .init(color: FluidTheme.ColorPalette.HARDWARE_VOID, location: location(innerSag)),
             .init(color: FluidTheme.ColorPalette.BACKGROUND, location: 1)
         ])
         context.fill(
-            Path(fade),
+            outer,
             with: .linearGradient(
                 join,
-                startPoint: CGPoint(x: fade.midX, y: fade.minY),
-                endPoint: CGPoint(x: fade.midX, y: fade.maxY)
+                startPoint: CGPoint(x: midX, y: 0),
+                endPoint: CGPoint(x: midX, y: outerSag)
             )
         )
-        drawJoinArc(in: &context, corner: left, radius: radius, outward: -1, gradient: join)
-        drawJoinArc(in: &context, corner: right, radius: radius, outward: 1, gradient: join)
         context.fill(
-            Path(CGRect(x: originX, y: 0, width: notchWidth, height: notchHeight)),
+            expandedNotchJoinPath(
+                originX: originX,
+                notchWidth: notchWidth,
+                notchHeight: notchHeight,
+                drop: innerDrop
+            ),
             with: .color(FluidTheme.ColorPalette.HARDWARE_VOID)
         )
     }
 
-    /// `outward` 为 -1 时圆弧向左，为 1 时向右。只画下角外侧的四分之一圆。
-    private func drawJoinArc(
-        in context: inout GraphicsContext,
-        corner: CGPoint,
-        radius: CGFloat,
-        outward: CGFloat,
-        gradient: Gradient
-    ) {
-        let quadrant = CGRect(
-            x: outward < 0 ? corner.x - radius : corner.x,
-            y: corner.y,
-            width: radius,
-            height: radius
+    /// 上沿贴屏幕，两侧到刘海下沿，底边是一条两端切线竖直的三次曲线。
+    /// 控制点在两端正下方 `drop` 处，中点下沉为 `drop` 的 3/4。
+    private func expandedNotchJoinPath(
+        originX: CGFloat,
+        notchWidth: CGFloat,
+        notchHeight: CGFloat,
+        drop: CGFloat
+    ) -> Path {
+        let left = originX
+        let right = originX + notchWidth
+        var path = Path()
+        path.move(to: CGPoint(x: left, y: 0))
+        path.addLine(to: CGPoint(x: right, y: 0))
+        path.addLine(to: CGPoint(x: right, y: notchHeight))
+        path.addCurve(
+            to: CGPoint(x: left, y: notchHeight),
+            control1: CGPoint(x: right, y: notchHeight + drop),
+            control2: CGPoint(x: left, y: notchHeight + drop)
         )
-        let circle = CGRect(
-            x: corner.x - radius,
-            y: corner.y - radius,
-            width: radius * 2,
-            height: radius * 2
-        )
-        context.drawLayer { layer in
-            layer.clip(to: Path(quadrant))
-            layer.fill(
-                Path(ellipseIn: circle),
-                with: .radialGradient(
-                    gradient,
-                    center: corner,
-                    startRadius: 0,
-                    endRadius: radius
-                )
-            )
-        }
+        path.closeSubpath()
+        return path
     }
 }
