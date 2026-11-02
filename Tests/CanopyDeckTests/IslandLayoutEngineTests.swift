@@ -625,8 +625,8 @@ struct DeckBubbleShapeTests {
 
 @Suite("展开岛顶带渐变")
 struct ExpandedIslandBandTests {
-    /// 展开顶带的黑只盖住物理刘海。从胶囊外缘一直淡过去会把菜单栏涂灰。
-    @Test("肩部短过渡，远处耳翼和主槽保持浅色")
+    /// 展开态黑只盖住物理刘海，下角用圆弧接进岛体。菜单栏高度上刘海左右保持浅色。
+    @Test("下角圆弧过渡，菜单栏肩部和主槽保持浅色")
     @MainActor
     func testExpandedTopBandFadesAndBodyStaysLight() {
         let width: CGFloat = 440
@@ -666,23 +666,29 @@ struct ExpandedIslandBandTests {
         }
 
         // colorAt 的 y 从图像上沿起算。缓冲可能是 2x，采样按点乘像素比。
-        let shoulder = FluidTheme.Dimension.EXPANDED_NOTCH_SHOULDER
+        let radius = FluidTheme.Dimension.EXPANDED_NOTCH_JOIN_RADIUS
         let notchCenter = luminance(x: notch.midX, y: notch.height / 2)
         let farWing = luminance(x: 24, y: notch.height / 2)
-        let shoulderMid = luminance(x: notch.minX - shoulder / 2, y: notch.height / 2)
+        // 菜单栏高度上，刘海旁边必须是浅色。水平涂肩会把这里涂灰。
+        let menuShoulder = luminance(x: notch.minX - radius / 2, y: notch.height / 2)
+        let solidReach = radius * FluidTheme.Dimension.EXPANDED_NOTCH_JOIN_SOLID_STOP * 0.6
+        let solidDiagonal = solidReach * 0.7071
+        let solidArc = luminance(x: notch.minX - solidDiagonal, y: notch.height + solidDiagonal)
+        let fadeReach = radius * 0.82
+        let fadeDiagonal = fadeReach * 0.7071
+        let arcMid = luminance(x: notch.minX - fadeDiagonal, y: notch.height + fadeDiagonal)
+        // 圆弧外接正方形的外上角。方块淡出在这里仍接近黑，圆弧在这里已经回到浅色。
+        let outsideArc = luminance(x: notch.minX - radius + 2, y: notch.height + 2)
         let body = luminance(x: width / 2, y: height / 2)
-        let underNotch = luminance(
-            x: notch.midX,
-            y: notch.height + FluidTheme.Dimension.NOTCH_CONTENT_SPACING / 2
-        )
-        let belowFade = luminance(
-            x: notch.midX,
-            y: notch.height + FluidTheme.Dimension.NOTCH_CONTENT_SPACING + 10
-        )
+        let underNotch = luminance(x: notch.midX, y: notch.height + fadeReach)
+        let belowFade = luminance(x: notch.midX, y: notch.height + radius + 10)
         #expect(notchCenter < 0.15)
         #expect(farWing > 0.85)
-        #expect(shoulderMid > 0.2)
-        #expect(shoulderMid < 0.85)
+        #expect(menuShoulder > 0.85)
+        #expect(solidArc < 0.2)
+        #expect(arcMid > 0.2)
+        #expect(arcMid < 0.8)
+        #expect(outsideArc > 0.75)
         #expect(body > 0.85)
         #expect(underNotch > 0.2)
         #expect(underNotch < 0.85)

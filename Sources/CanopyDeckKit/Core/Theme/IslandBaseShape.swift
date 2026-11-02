@@ -190,7 +190,7 @@ struct IslandBaseShape: View {
                 NotchShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
                     .fill(FluidTheme.ColorPalette.HARDWARE_VOID)
             } else if isExpanded {
-                // 展开：主槽与顶带耳翼都是外观色。黑只盖物理刘海，左右肩部短过渡，不把菜单栏涂灰。
+                // 展开：主槽与顶带耳翼都是外观色。黑只盖物理刘海，下角用圆弧接进岛体。
                 NotchShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
                     .fill(FluidTheme.ColorPalette.BACKGROUND)
                 if hardwareNotchBounds.height > 0 {
@@ -224,42 +224,90 @@ struct IslandBaseShape: View {
         }
     }
 
-    /// 顶带与硬件死区同高。黑覆盖刘海，肩部过渡，其余与主槽同色。
+    /// 黑只盖住物理刘海。两个下角用圆弧接进岛体，沿圆弧从黑过渡到外观色。
+    /// 菜单栏高度上，刘海左右仍是外观色。
     ///
     /// 展开态刘海在胶囊内居中，见 `IslandLayoutEngine` 的 `notchX`。
     /// 胶囊宽由流体弹簧插值，`hardwareNotchBounds.minX` 却是终态坐标。
-    /// 用终态 x 去除以实时帧宽，黑带会在展开过程中偏到一侧。
+    /// 用终态 x 去除以实时帧宽，黑区会在展开过程中偏到一侧。
     /// 因此按当前帧宽重新居中，宽度仍用硬件宽度，紧凑态不走这里。
     private var expandedNotchBand: some View {
         let shape = NotchShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
         return shape
             .fill(Color.clear)
-            .overlay(alignment: .top) {
-                GeometryReader { geo in
-                    let notchX = (geo.size.width - hardwareNotchBounds.width) / 2
-                    let gradient = FluidTheme.ColorPalette.expandedNotchShoulderGradient(
-                        hardwareNotchMinX: notchX,
-                        hardwareNotchWidth: hardwareNotchBounds.width,
-                        capsuleWidth: geo.size.width,
-                        shoulder: FluidTheme.Dimension.EXPANDED_NOTCH_SHOULDER
-                    )
-                    VStack(spacing: 0) {
-                        gradient
-                            .frame(width: geo.size.width, height: hardwareNotchBounds.height)
-                        gradient
-                            .frame(width: geo.size.width, height: FluidTheme.Dimension.NOTCH_CONTENT_SPACING)
-                            .mask(
-                                LinearGradient(
-                                    colors: [.black, .clear],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-                        Spacer(minLength: 0)
-                    }
+            .overlay {
+                Canvas { context, size in
+                    drawExpandedNotchJoin(in: &context, size: size)
                 }
             }
             .clipShape(shape)
             .allowsHitTesting(false)
+    }
+
+    /// 硬件矩形盖住刘海。正下方和两个下角沿 `EXPANDED_NOTCH_JOIN_RADIUS` 接进岛体。
+    /// 圆弧内侧按 `EXPANDED_NOTCH_JOIN_SOLID_STOP` 保持纯黑，外侧过渡到 `BACKGROUND`。圆外不涂。
+    private func drawExpandedNotchJoin(in context: inout GraphicsContext, size: CGSize) {
+        let notchWidth = hardwareNotchBounds.width
+        let notchHeight = hardwareNotchBounds.height
+        guard notchWidth > 0, notchHeight > 0, size.width > 0 else { return }
+        let radius = FluidTheme.Dimension.EXPANDED_NOTCH_JOIN_RADIUS
+        let originX = (size.width - notchWidth) / 2
+        let left = CGPoint(x: originX, y: notchHeight)
+        let right = CGPoint(x: originX + notchWidth, y: notchHeight)
+        let fade = CGRect(x: originX, y: notchHeight, width: notchWidth, height: radius)
+        let solidStop = FluidTheme.Dimension.EXPANDED_NOTCH_JOIN_SOLID_STOP
+        let join = Gradient(stops: [
+            .init(color: FluidTheme.ColorPalette.HARDWARE_VOID, location: 0),
+            .init(color: FluidTheme.ColorPalette.HARDWARE_VOID, location: solidStop),
+            .init(color: FluidTheme.ColorPalette.BACKGROUND, location: 1)
+        ])
+        context.fill(
+            Path(fade),
+            with: .linearGradient(
+                join,
+                startPoint: CGPoint(x: fade.midX, y: fade.minY),
+                endPoint: CGPoint(x: fade.midX, y: fade.maxY)
+            )
+        )
+        drawJoinArc(in: &context, corner: left, radius: radius, outward: -1, gradient: join)
+        drawJoinArc(in: &context, corner: right, radius: radius, outward: 1, gradient: join)
+        context.fill(
+            Path(CGRect(x: originX, y: 0, width: notchWidth, height: notchHeight)),
+            with: .color(FluidTheme.ColorPalette.HARDWARE_VOID)
+        )
+    }
+
+    /// `outward` 为 -1 时圆弧向左，为 1 时向右。只画下角外侧的四分之一圆。
+    private func drawJoinArc(
+        in context: inout GraphicsContext,
+        corner: CGPoint,
+        radius: CGFloat,
+        outward: CGFloat,
+        gradient: Gradient
+    ) {
+        let quadrant = CGRect(
+            x: outward < 0 ? corner.x - radius : corner.x,
+            y: corner.y,
+            width: radius,
+            height: radius
+        )
+        let circle = CGRect(
+            x: corner.x - radius,
+            y: corner.y - radius,
+            width: radius * 2,
+            height: radius * 2
+        )
+        context.drawLayer { layer in
+            layer.clip(to: Path(quadrant))
+            layer.fill(
+                Path(ellipseIn: circle),
+                with: .radialGradient(
+                    gradient,
+                    center: corner,
+                    startRadius: 0,
+                    endRadius: radius
+                )
+            )
+        }
     }
 }

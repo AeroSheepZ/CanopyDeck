@@ -23,9 +23,11 @@ public enum FluidTheme {
         public static let DEFAULT_EXTENDED_WIDTH: CGFloat = 380.0
         /// 物理刘海硬件下方的呼吸间距（内容安全避让）
         public static let NOTCH_CONTENT_SPACING: CGFloat = 8.0
-        /// 展开态黑只盖住物理刘海，左右各这一小段过渡到外观色。
-        /// 从胶囊外缘一直淡到刘海会把整条菜单栏涂灰。
-        public static let EXPANDED_NOTCH_SHOULDER: CGFloat = 28.0
+        /// 展开态刘海下角接进岛体的圆弧半径。黑只盖住物理刘海，再沿这段过渡到外观色。
+        /// 从胶囊外缘水平涂到刘海会把菜单栏涂灰。
+        public static let EXPANDED_NOTCH_JOIN_RADIUS: CGFloat = 28.0
+        /// 上一段圆弧里保持纯黑的比例，其余才过渡到外观色。纯黑顺着下角弯出去，硬件直角不会露在接缝上。
+        public static let EXPANDED_NOTCH_JOIN_SOLID_STOP: CGFloat = 0.55
         /// 外接平直屏吸顶展开卡片顶部安全边距
         public static let FLAT_CONTENT_TOP_PADDING: CGFloat = 10.0
         /// 紧凑态在物理刘海两翼延伸的单侧耳翼跨度
@@ -152,53 +154,6 @@ public enum FluidTheme {
             let leading = min(max(hardwareNotchMinX / capsuleWidth, 0), 1)
             let trailing = min(max((hardwareNotchMinX + hardwareNotchWidth) / capsuleWidth, 0), 1)
             return (min(leading, trailing), max(leading, trailing))
-        }
-
-        /// 展开顶带：黑覆盖物理刘海，左右各 `shoulder` 点淡到外观色，其余与主槽同色。
-        public static func expandedNotchShoulderStops(
-            hardwareNotchMinX: CGFloat,
-            hardwareNotchWidth: CGFloat,
-            capsuleWidth: CGFloat,
-            shoulder: CGFloat
-        ) -> (fadeLeading: CGFloat, voidLeading: CGFloat, voidTrailing: CGFloat, fadeTrailing: CGFloat) {
-            guard capsuleWidth > 0 else { return (0, 0, 1, 1) }
-            let voidLeading = min(max(hardwareNotchMinX / capsuleWidth, 0), 1)
-            let voidTrailing = min(max((hardwareNotchMinX + hardwareNotchWidth) / capsuleWidth, 0), 1)
-            let lo = min(voidLeading, voidTrailing)
-            let hi = max(voidLeading, voidTrailing)
-            let shoulderStop = max(0, shoulder) / capsuleWidth
-            return (
-                min(max(lo - shoulderStop, 0), lo),
-                lo,
-                hi,
-                min(max(hi + shoulderStop, hi), 1)
-            )
-        }
-
-        public static func expandedNotchShoulderGradient(
-            hardwareNotchMinX: CGFloat,
-            hardwareNotchWidth: CGFloat,
-            capsuleWidth: CGFloat,
-            shoulder: CGFloat
-        ) -> LinearGradient {
-            let stops = expandedNotchShoulderStops(
-                hardwareNotchMinX: hardwareNotchMinX,
-                hardwareNotchWidth: hardwareNotchWidth,
-                capsuleWidth: capsuleWidth,
-                shoulder: shoulder
-            )
-            return LinearGradient(
-                stops: [
-                    .init(color: BACKGROUND, location: 0),
-                    .init(color: BACKGROUND, location: stops.fadeLeading),
-                    .init(color: HARDWARE_VOID, location: stops.voidLeading),
-                    .init(color: HARDWARE_VOID, location: stops.voidTrailing),
-                    .init(color: BACKGROUND, location: stops.fadeTrailing),
-                    .init(color: BACKGROUND, location: 1)
-                ],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
         }
 
         /// 紧凑伸出：黑带对齐物理刘海在胶囊内的真实位置，两侧渐变到 `BACKGROUND`。颜色均不透明。

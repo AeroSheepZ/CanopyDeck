@@ -190,7 +190,7 @@ CanopyDeck/
 
 - **流体弹簧阻尼曲线**：主面板尺寸拉伸与形变恒定采用 Apple 级物理弹簧（常量见 `FluidTheme.Animation.FLUID_SPRING`），过渡自然丝滑；
 
-- **中心黑盖硬件、外沿跟外观**：采用 `IslandBaseShape` 贝塞尔弧度绘制喇叭口耳翼（半径常量见 `FluidTheme.CornerRadius.TOP_EAR`）。收拢与物理刘海等宽时纯 `HARDWARE_VOID` 隐匿；**紧凑伸出**在黑底上叠 `capsuleFillGradient`（黑带起止取自 `hardwareNotchBounds`，可非居中）；**展开**主槽与顶带耳翼填 `BACKGROUND`，黑只覆盖硬件宽度，左右各 `EXPANDED_NOTCH_SHOULDER` 过渡到外观色，并在 `NOTCH_CONTENT_SPACING` 内向下淡出。胶囊宽由流体弹簧插值，终态 `hardwareNotchBounds.minX` 不能拿去去除以实时帧宽；展开顶带按当前帧宽重新居中，宽度仍是硬件宽度。禁止从胶囊外缘一直涂到刘海，禁止这条黑带向下贯穿主槽，也禁止无过渡的硬边。禁止半透明玻璃。紧凑态禁止假定黑带居中。描边形状采用平直顶边开口（`NotchBorderShape`），收拢隐匿态不描边。
+- **中心黑盖硬件、外沿跟外观**：采用 `IslandBaseShape` 贝塞尔弧度绘制喇叭口耳翼（半径常量见 `FluidTheme.CornerRadius.TOP_EAR`）。收拢与物理刘海等宽时纯 `HARDWARE_VOID` 隐匿；**紧凑伸出**在黑底上叠 `capsuleFillGradient`（黑带起止取自 `hardwareNotchBounds`，可非居中）；**展开**主槽与顶带耳翼填 `BACKGROUND`，黑只覆盖硬件宽度。刘海两个下角用圆弧接进岛体，半径 `EXPANDED_NOTCH_JOIN_RADIUS`。圆弧内侧按 `EXPANDED_NOTCH_JOIN_SOLID_STOP` 保持纯黑，外侧过渡到外观色。菜单栏高度上、刘海左右仍是外观色。胶囊宽由流体弹簧插值，终态 `hardwareNotchBounds.minX` 不能拿去去除以实时帧宽；展开黑区按当前帧宽重新居中，宽度仍是硬件宽度。禁止从胶囊外缘一直涂到刘海，禁止黑带向下贯穿主槽，也禁止方角硬切。禁止半透明玻璃。紧凑态禁止假定黑带居中。描边形状采用平直顶边开口（`NotchBorderShape`），收拢隐匿态不描边。
 
 ### 2.4 Fail-Fast 快速失败原则
 
@@ -258,7 +258,7 @@ CanopyDeck/
 
 - **窗口属于外壳插件**：内核与工具插件不创建 `NSWindow` / `NSPanel` / SwiftUI `Settings` / `WindowGroup`。刘海外壳拥有岛面板，且只建在物理刘海屏上。菜单栏外壳拥有状态项、甲板和自己的设置窗口。除此以外不另开插件窗口；
 
-- **两套设置读写同一份仓储**：菜单栏外壳的「设置…」打开自己的窗口。偏好页是登录启动、隐藏 Dock 和语言。视图页是刘海、设置与甲板外观、菜单栏、召唤、悬停、收起和耳翼。耳翼总开关不单独成行，任一侧打开时写入 `UserSettings.showWingContent`。插件页分「已安装」和「发现」。已安装列出工具，启用开关、字段、打开快捷键和命令快捷键都在该工具下面，更新和卸载在该工具自己的行上。发现列出带标签的公开仓库，安装在每一行上，按地址安装在这一段最后。助手页是 MCP 里每条命令能否被本机助手调用。系统页是权限、热键和访达、版本和恢复默认。刘海偏好的行只有一份定义（`NotchPreferenceCatalog`）。刘海、设置窗口与甲板外观由 `UserSettings.appAppearance` 决定（默认跟随系统）；岛中心黑带与外沿渐变规则见 2.12。菜单栏甲板是带尖角的气泡，尖角对准状态项。工作台浮层用系统材质 / `workbenchBackdrop`，令牌用 `FluidTheme.Ink` / `FluidTheme.Surface`，只锁各窗口 `appearance`、不改 `NSApp.appearance`。岛上不放设置页。岛展开主槽和菜单栏甲板是同一块实况（`DeckPageView`）。底栏和状态项右键菜单的操作只有一份定义（`ShellChromeCatalog`）：设置和退出；有更新时这两处再加一项更新，设置侧栏底部用同一项。指标和甲板关掉时，右键菜单多一项「启用指标和甲板」。关掉刘海只在设置窗口的视图页。隐藏 Dock 图标由 `UserSettings.DEFAULT_HIDE_DOCK_ICON` 派生默认值；设置窗口打开期间暂时显示 Dock 和顶部左侧菜单，窗口关掉后按该偏好恢复；
+- **两套设置读写同一份仓储**：菜单栏外壳的「设置…」打开自己的窗口。偏好页是登录启动、隐藏 Dock 和语言。视图页是刘海、设置与甲板外观、菜单栏、召唤、悬停、收起和耳翼。耳翼总开关不单独成行，任一侧打开时写入 `UserSettings.showWingContent`。插件页分「已安装」和「发现」。已安装列出工具，启用开关、字段、打开快捷键和命令快捷键都在该工具下面，更新和卸载在该工具自己的行上。发现列出带标签的公开仓库，安装在每一行上，按地址安装在这一段最后。助手页是 MCP 里每条命令能否被本机助手调用。系统页是权限、热键和访达、版本和恢复默认。刘海偏好的行只有一份定义（`NotchPreferenceCatalog`）。刘海、设置窗口与甲板外观由 `UserSettings.appAppearance` 决定（默认跟随系统）；岛底座黑与外观的衔接见 2.12。菜单栏甲板是带尖角的气泡，尖角对准状态项。工作台浮层用系统材质 / `workbenchBackdrop`，令牌用 `FluidTheme.Ink` / `FluidTheme.Surface`，只锁各窗口 `appearance`、不改 `NSApp.appearance`。岛上不放设置页。岛展开主槽和菜单栏甲板是同一块实况（`DeckPageView`）。底栏和状态项右键菜单的操作只有一份定义（`ShellChromeCatalog`）：设置和退出；有更新时这两处再加一项更新，设置侧栏底部用同一项。指标和甲板关掉时，右键菜单多一项「启用指标和甲板」。关掉刘海只在设置窗口的视图页。隐藏 Dock 图标由 `UserSettings.DEFAULT_HIDE_DOCK_ICON` 派生默认值；设置窗口打开期间暂时显示 Dock 和顶部左侧菜单，窗口关掉后按该偏好恢复；
 
 - **岛内插槽规则只约束刘海外壳**：见 2.13 与第 3 章。它们不是内核规则，也不是菜单栏外壳的规则。
 
@@ -278,7 +278,7 @@ CanopyDeck/
 
 - **只锁面板，不锁 App**：严禁改写 `NSApp.appearance`——菜单栏状态项菜单等系统级 UI 仍须随系统外观走；
 
-- **底座必须不透明且中心盖硬件**：收拢隐匿用 `HARDWARE_VOID`；紧凑伸出叠 `capsuleFillGradient`（起止由 `capsuleVoidBandStops` 从 `hardwareNotchBounds` 推导）；展开主槽与顶带耳翼用 `BACKGROUND`，黑覆盖硬件宽度，肩部宽度是 `EXPANDED_NOTCH_SHOULDER`，向下只淡 `NOTCH_CONTENT_SPACING`；弹簧插值帧宽时按当前帧重新居中。禁止半透明玻璃；禁止把紧凑水平黑带拉通展开主槽；紧凑态禁止把黑带对称夹在胶囊中心。
+- **底座必须不透明且中心盖硬件**：收拢隐匿用 `HARDWARE_VOID`；紧凑伸出叠 `capsuleFillGradient`（起止由 `capsuleVoidBandStops` 从 `hardwareNotchBounds` 推导）；展开主槽与顶带耳翼用 `BACKGROUND`，黑覆盖硬件宽度，下角圆弧半径是 `EXPANDED_NOTCH_JOIN_RADIUS`，内侧按 `EXPANDED_NOTCH_JOIN_SOLID_STOP` 保持纯黑，外侧过渡到外观色；弹簧插值帧宽时按当前帧重新居中。禁止半透明玻璃；禁止把紧凑水平黑带拉通展开主槽；紧凑态禁止把黑带对称夹在胶囊中心。
 
 - **错配一律在窗口层根治**：若出现前景色与底座同色的显示异常，修正点恒为该面板的 `appearance` 与底座令牌是否同源，严禁退化成逐个控件手工刷前景色的补丁（同 2.4 精神）。
 

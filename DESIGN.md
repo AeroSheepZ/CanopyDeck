@@ -105,15 +105,15 @@ components:
 
 **Creative North Star: "树冠与工作台"**
 
-刘海是树冠剪影：中心黑盖物理刘海、耳翼渐变到 `appAppearance` 色、喇叭耳翼、流体弹簧开合。甲板与设置是树冠下的工作台——与刘海共用 `appAppearance`；菜单栏甲板是指向状态项的气泡；macOS 26+ 用系统玻璃，更早系统用 Material；令牌仍是 `FluidTheme.Ink` / `Surface`。品牌几乎只通过琥珀主操作与单色模板 Logo 出场。
+刘海是树冠剪影：中心黑盖物理刘海，紧凑耳翼经 `capsuleFillGradient` 接到外观色，展开下角圆弧 `EXPANDED_NOTCH_JOIN_RADIUS`，喇叭耳翼、流体弹簧开合。甲板与设置是树冠下的工作台——与刘海共用 `appAppearance`；菜单栏甲板是指向状态项的气泡；macOS 26+ 用系统玻璃，更早系统用 Material；令牌仍是 `FluidTheme.Ink` / `Surface`。品牌几乎只通过琥珀主操作与单色模板 Logo 出场。
 
 气质是克制、密、系统原生。岛上不把设置页做成第二产品；展开实况与甲板共用一页。反参考：网页风卡片堆、紫粉渐变、岛胶囊半透明穿帮硬件、整岛突兀纸白无黑心过渡、把刘海做成唯一入口。
 
-收拢等宽用 `HARDWARE_VOID`；紧凑伸出叠 `capsuleFillGradient`（黑带对齐 `hardwareNotchBounds`）；展开主槽与顶带耳翼实心 `BACKGROUND`，黑只盖硬件宽度，肩部 `EXPANDED_NOTCH_SHOULDER`，向下只淡 `NOTCH_CONTENT_SPACING`。弹簧插值帧宽时按当前帧重新居中，不用终态 `hardwareNotchBounds.minX`（禁止从外缘涂到刘海，禁止黑带贯穿主槽）。紧凑态不假定居中。
+收拢等宽用 `HARDWARE_VOID`；紧凑伸出叠 `capsuleFillGradient`（黑带对齐 `hardwareNotchBounds`）；展开主槽与顶带耳翼实心 `BACKGROUND`，黑只盖硬件宽度，下角圆弧 `EXPANDED_NOTCH_JOIN_RADIUS`，内侧 `EXPANDED_NOTCH_JOIN_SOLID_STOP` 保持纯黑。弹簧插值帧宽时按当前帧重新居中，不用终态 `hardwareNotchBounds.minX`（禁止从外缘涂到刘海，禁止黑带贯穿主槽）。紧凑态不假定居中。
 
 **Key Characteristics:**
 
-- 统一外观偏好：刘海 / 甲板 / 设置共用 `appAppearance`；岛中心恒黑过渡到外沿
+- 统一外观偏好：刘海 / 甲板 / 设置共用 `appAppearance`；展开黑只盖硬件，下角圆弧 `EXPANDED_NOTCH_JOIN_RADIUS`
 - 分层材质：岛不透明；工作台玻璃 / Material；设置窗 NSVisualEffectView 托底；甲板气泡尖角对准状态项
 - 琥珀强调极省用：一屏一个主操作或警示
 - 度量唯一出处 `FluidTheme`；禁止视图层字面量
@@ -135,7 +135,7 @@ components:
 ### Neutral
 
 - **硬件隐匿黑** (`ColorPalette.HARDWARE_VOID`): 恒 `#000000`。收拢等宽与渐变中心黑带。
-- **耳翼/外沿底座** (`ColorPalette.BACKGROUND`): 深色 `#000000`，浅色 ≈ calibratedWhite 0.96。紧凑伸出经 `capsuleFillGradient` 过渡；展开只在 `EXPANDED_NOTCH_SHOULDER` 内过渡。
+- **耳翼/外沿底座** (`ColorPalette.BACKGROUND`): 深色 `#000000`，浅色 ≈ calibratedWhite 0.96。紧凑伸出经 `capsuleFillGradient` 过渡；展开沿 `EXPANDED_NOTCH_JOIN_RADIUS` 的下角圆弧过渡。
 - **琥珀上字色** (`{colors.on-accent}` / `ColorPalette.ON_ACCENT`): 恒黑，不跟外观切换。
 - **工作台页底回退** (`{colors.canvas-page-light}` / `Canvas.page`): 实心回退；浮层优先 `workbenchBackdrop`。
 - **墨色三档**（深色底示例）: primary 0.9 / secondary 0.6 / caption 0.5 / disabled 0.35 白（浅色底同透明度黑）——`FluidTheme.Ink`。
@@ -147,7 +147,7 @@ components:
 
 **The Shared Appearance Rule.** 刘海、设置与甲板窗口 `appearance` 均取自 `appAppearance`；外沿与墨色令牌自适应；禁止改 `NSApp.appearance`。
 
-**The Void Must Cover Hardware Rule.** 收拢隐匿只用 `HARDWARE_VOID`。紧凑伸出黑带对齐 `hardwareNotchBounds`（可非居中），两侧经 `capsuleFillGradient` 过渡。展开黑只盖硬件宽度，弹簧插值帧宽时按当前帧重新居中，不用终态 `hardwareNotchBounds.minX`，肩部 `EXPANDED_NOTCH_SHOULDER`。禁止半透明；禁止整岛纸白无黑心过渡；紧凑态禁止假定黑带居中；若仍透出硬件轮廓，先查面板与几何覆盖，再动令牌。
+**The Void Must Cover Hardware Rule.** 收拢隐匿只用 `HARDWARE_VOID`。紧凑伸出黑带对齐 `hardwareNotchBounds`（可非居中），两侧经 `capsuleFillGradient` 过渡。展开黑只盖硬件宽度，弹簧插值帧宽时按当前帧重新居中，不用终态 `hardwareNotchBounds.minX`，下角圆弧 `EXPANDED_NOTCH_JOIN_RADIUS`，内侧 `EXPANDED_NOTCH_JOIN_SOLID_STOP` 保持纯黑。禁止半透明；禁止整岛纸白无黑心过渡；紧凑态禁止假定黑带居中；若仍透出硬件轮廓，先查面板与几何覆盖，再动令牌。
 
 ## Typography
 
@@ -219,7 +219,7 @@ components:
 
 - **设置分组:** inset 卡片（`SettingsCard` + `Surface.card`），标题在上、行间发丝线
 - **岛内/列表面板卡:** `Surface.card` 或 `faceCard`，圆角 8，内边距 8–10
-- **岛底座:** `IslandBaseShape`。紧凑用 `capsuleFillGradient`；展开按当前帧居中，肩部 `EXPANDED_NOTCH_SHOULDER`。
+- **岛底座:** `IslandBaseShape`。紧凑用 `capsuleFillGradient`；展开按当前帧居中，下角圆弧 `EXPANDED_NOTCH_JOIN_RADIUS`。
 - **菜单栏甲板:** `DeckBubbleShape` + `workbenchBackdrop`；尖角对准状态项
 - **工作台浮层:** `workbenchBackdrop`（玻璃或 Material）；设置窗另加 AppKit 材质托底
 
@@ -238,7 +238,7 @@ components:
 - 紧凑/展开由布局引擎定宽高；Hit-Test 与悬停共用胶囊矩形
 - 右耳翼可承载一行提示撑开；悬停唤出区仍按未撑开胶囊
 - 切换 chrome 与插件面孔度量只引 `FluidTheme.Chrome`
-- 面板 `appearance` 跟 `appAppearance`；耳翼指标用 `Ink`；胶囊不做半透明玻璃；浅色必须有黑心→外沿渐变
+- 面板 `appearance` 跟 `appAppearance`；耳翼指标用 `Ink`；胶囊不做半透明玻璃；浅色展开黑只盖硬件，下角经 `EXPANDED_NOTCH_JOIN_RADIUS` 过渡，紧凑伸出仍用 `capsuleFillGradient`
 
 ## Do's and Don'ts
 
