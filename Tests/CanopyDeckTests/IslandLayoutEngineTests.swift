@@ -1,5 +1,7 @@
+import AppKit
 import Foundation
 import CoreGraphics
+import SwiftUI
 import Testing
 @testable import CanopyDeckKit
 
@@ -571,5 +573,103 @@ struct DeckBubbleShapeTests {
                 tipPointsUp: true
             ) == false
         )
+    }
+
+    /// 非不透明窗口按缓冲里的 alpha 决定点击落点。玻璃不写 alpha，上一版只改 hitTest，点击仍穿到下层。
+    @Test("气泡内窗口缓冲不透明，圆角外仍全透明")
+    @MainActor
+    func testBubbleBackingOpaqueInsideClearOutside() {
+        let size = NSSize(
+            width: FluidTheme.Dimension.LAUNCHER_EXPANDED_WIDTH,
+            height: FluidTheme.Dimension.DECK_PAGE_HEIGHT + FluidTheme.Dimension.DECK_BUBBLE_TIP_HEIGHT
+        )
+        let root = DeckBubbleHitContainer(frame: NSRect(origin: .zero, size: size))
+        root.tipCenterX = size.width / 2
+        root.tipPointsUp = true
+        // 与甲板相同：整窗铺一块透明 layer 子视图。它不能把气泡内的不透明底抠掉。
+        let host = NSView(frame: root.bounds)
+        host.wantsLayer = true
+        host.layer?.backgroundColor = NSColor.clear.cgColor
+        root.addSubview(host)
+        let window = NSWindow(
+            contentRect: root.frame,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.contentView = root
+
+        guard let rep = root.bitmapImageRepForCachingDisplay(in: root.bounds) else {
+            Issue.record("无法取得气泡缓冲")
+            return
+        }
+        if let context = NSGraphicsContext(bitmapImageRep: rep) {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            NSColor.clear.setFill()
+            root.bounds.fill(using: .copy)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        root.cacheDisplay(in: root.bounds, to: rep)
+
+        let midX = Int(size.width / 2)
+        let midY = Int(size.height / 2)
+        let center = rep.colorAt(x: midX, y: midY)
+        let corner = rep.colorAt(x: 0, y: 0)
+        #expect(center?.alphaComponent == 1)
+        #expect(corner?.alphaComponent == 0)
+    }
+}
+
+@Suite("展开岛顶带渐变")
+struct ExpandedIslandBandTests {
+    /// 上一版展开态是实心浅底加一块硬黑矩形：耳翼顶带没有过渡，主槽也不能被黑带盖住。
+    @Test("顶带从刘海向耳翼变浅，主槽保持浅色")
+    @MainActor
+    func testExpandedTopBandFadesAndBodyStaysLight() {
+        let width: CGFloat = 440
+        let height: CGFloat = 280
+        let notch = CGRect(x: 120, y: 0, width: 200, height: 32)
+        let root = IslandBaseShape(
+            isExpanded: true,
+            voidLeadingStop: notch.minX / width,
+            voidTrailingStop: notch.maxX / width,
+            hardwareNotchBounds: notch
+        )
+        .frame(width: width, height: height)
+        let host = NSHostingView(rootView: root)
+        host.appearance = NSAppearance(named: .aqua)
+        host.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        let window = NSWindow(
+            contentRect: host.frame,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+            Issue.record("无法取得岛体缓冲")
+            return
+        }
+        host.cacheDisplay(in: host.bounds, to: rep)
+
+        func luminance(x: Int, y: Int) -> CGFloat {
+            guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return -1 }
+            return (color.redComponent + color.greenComponent + color.blueComponent) / 3
+        }
+
+        // NSBitmapImageRep.colorAt 的 y 从图像上沿起算，顶带在 y 较小的一侧。
+        let bandY = 16
+        let notchCenter = luminance(x: Int(notch.midX), y: bandY)
+        let wing = luminance(x: 60, y: bandY)
+        let body = luminance(x: Int(width / 2), y: Int(height / 2))
+        #expect(notchCenter < 0.15)
+        #expect(wing > 0.25)
+        #expect(wing < 0.85)
+        #expect(body > 0.85)
     }
 }

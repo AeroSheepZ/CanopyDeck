@@ -177,6 +177,44 @@ public struct DeckBubbleShape: Shape {
         path.closeSubpath()
         return path
     }
+
+    /// AppKit 底左原点的气泡路径，供窗口缓冲填不透明底。与 `path(in:)` 同一条轮廓。
+    public func backingBezierPath(in rect: CGRect) -> NSBezierPath {
+        let source = path(in: rect)
+        let bezier = NSBezierPath()
+        let height = rect.height
+        func flip(_ point: CGPoint) -> CGPoint {
+            CGPoint(x: point.x, y: height - point.y)
+        }
+        source.forEach { element in
+            switch element {
+            case .move(to: let point):
+                bezier.move(to: flip(point))
+            case .line(to: let point):
+                bezier.line(to: flip(point))
+            case .quadCurve(to: let point, control: let control):
+                let current = bezier.currentPoint
+                let end = flip(point)
+                let control = flip(control)
+                bezier.curve(
+                    to: end,
+                    controlPoint1: CGPoint(
+                        x: current.x + (2.0 / 3.0) * (control.x - current.x),
+                        y: current.y + (2.0 / 3.0) * (control.y - current.y)
+                    ),
+                    controlPoint2: CGPoint(
+                        x: end.x + (2.0 / 3.0) * (control.x - end.x),
+                        y: end.y + (2.0 / 3.0) * (control.y - end.y)
+                    )
+                )
+            case .curve(to: let point, control1: let control1, control2: let control2):
+                bezier.curve(to: flip(point), controlPoint1: flip(control1), controlPoint2: flip(control2))
+            case .closeSubpath:
+                bezier.close()
+            }
+        }
+        return bezier
+    }
 }
 
 /// 甲板气泡尖角相对面板的水平锚点与朝向。由菜单栏外壳在定位时写入。
@@ -197,9 +235,14 @@ public final class DeckBubbleGeometry {
 }
 
 /// 只在气泡外形内认领鼠标；外形外穿透到底层窗口。
+/// 非不透明窗口按缓冲 alpha 送点击。玻璃不写 alpha，所以外形内必须自己涂不透明底，hitTest 才有机会被调用。
 public final class DeckBubbleHitContainer: NSView {
-    public var tipCenterX: CGFloat = FluidTheme.Dimension.LAUNCHER_EXPANDED_WIDTH / 2
-    public var tipPointsUp: Bool = true
+    public var tipCenterX: CGFloat = FluidTheme.Dimension.LAUNCHER_EXPANDED_WIDTH / 2 {
+        didSet { if tipCenterX != oldValue { needsDisplay = true } }
+    }
+    public var tipPointsUp: Bool = true {
+        didSet { if tipPointsUp != oldValue { needsDisplay = true } }
+    }
 
     public override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -208,6 +251,26 @@ public final class DeckBubbleHitContainer: NSView {
     @available(*, unavailable)
     public required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    public override var isOpaque: Bool { false }
+
+    public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    public override func layout() {
+        super.layout()
+        // 子视图若自称不透明，窗口会跳过下面这层已经涂好的气泡底，点击又从 alpha 0 的玻璃穿出去。
+        for subview in subviews {
+            subview.layer?.isOpaque = false
+        }
+    }
+
+    public override func draw(_ dirtyRect: NSRect) {
+        NSColor.clear.setFill()
+        bounds.fill(using: .copy)
+        let shape = DeckBubbleShape(tipCenterX: tipCenterX, tipPointsUp: tipPointsUp)
+        FluidTheme.ColorPalette.backgroundNSColor.setFill()
+        shape.backingBezierPath(in: bounds).fill()
     }
 
     public override func hitTest(_ point: NSPoint) -> NSView? {
@@ -220,8 +283,7 @@ public final class DeckBubbleHitContainer: NSView {
         ) else {
             return nil
         }
-        // 玻璃与留白经常不命中。非不透明面板在 hitTest 为 nil 时会把点击交给下层窗口。
-        // 外形内必须留下一个视图，控件仍优先走子树。
+        // 玻璃与留白经常不命中。外形内必须留下一个视图，控件仍优先走子树。
         return super.hitTest(point) ?? subviews.first ?? self
     }
 }

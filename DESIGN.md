@@ -109,7 +109,7 @@ components:
 
 气质是克制、密、系统原生。岛上不把设置页做成第二产品；展开实况与甲板共用一页。反参考：网页风卡片堆、紫粉渐变、岛胶囊半透明穿帮硬件、整岛突兀纸白无黑心过渡、把刘海做成唯一入口。
 
-收拢等宽用 `HARDWARE_VOID`；紧凑伸出叠 `capsuleFillGradient`（黑带对齐 `hardwareNotchBounds`）；展开用实心 `BACKGROUND`，仅顶上硬件死区盖黑（禁止黑带贯穿主槽）。
+收拢等宽用 `HARDWARE_VOID`；紧凑伸出叠 `capsuleFillGradient`（黑带对齐 `hardwareNotchBounds`）；展开主槽实心 `BACKGROUND`，顶带同高 `capsuleFillGradient` 并向耳翼淡出（禁止黑带贯穿主槽，禁止无渐变硬矩形）。
 
 **Key Characteristics:**
 

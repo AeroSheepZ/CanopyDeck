@@ -192,6 +192,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         let host = NSHostingView(rootView: DeckPanelView())
         host.frame = NSRect(x: 0, y: 0, width: width, height: height)
         host.wantsLayer = true
+        host.layer?.isOpaque = false
         host.layer?.backgroundColor = NSColor.clear.cgColor
         host.autoresizingMask = [.width, .height]
         host.registerForDraggedTypes([.fileURL, .URL, .string])
@@ -659,6 +660,10 @@ private struct DeckPanelView: View {
             }
         }
         .workbenchBackdrop(.panel, in: shape)
+        // 玻璃不写窗口 alpha。不透明底留在玻璃后面，气泡内点击才进得了这个面板。
+        .background {
+            shape.fill(FluidTheme.ColorPalette.BACKGROUND)
+        }
         .clipShape(shape)
         .contentShape(shape)
     }

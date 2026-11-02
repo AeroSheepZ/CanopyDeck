@@ -112,10 +112,12 @@ public enum FluidTheme {
         /// 硬件死区恒黑，盖住物理刘海。收拢等宽时整颗胶囊只用它。
         public static let HARDWARE_VOID = Color.black
         /// 耳翼外沿与工作台同源：浅近白 / 深纯黑，恒不透明。伸出后与中心黑带做水平渐变。
-        public static let BACKGROUND = FluidTheme.adaptiveColor(
-            light: { NSColor(calibratedWhite: 0.96, alpha: 1) },
-            dark: { NSColor.black }
-        )
+        /// 甲板气泡用同一份 `NSColor` 涂进窗口缓冲：非不透明窗口只把 alpha 为 0 的像素交给下层。
+        public static let backgroundNSColor: NSColor = NSColor(name: nil, dynamicProvider: { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return isDark ? NSColor.black : NSColor(calibratedWhite: 0.96, alpha: 1)
+        })
+        public static let BACKGROUND = Color(nsColor: backgroundNSColor)
         /// 琥珀主操作上的字色。琥珀底恒亮，字色恒深，不跟外观切换。
         public static let ON_ACCENT = Color.black
         /// 胶囊外描边微光。深色底用白描边，浅色底用黑描边。

@@ -272,6 +272,11 @@ public struct MessageHUDView: View {
                 .panel,
                 in: RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous)
             )
+            // 与甲板相同：玻璃不写 alpha，不透明底留在后面，点击才不会穿到下层窗口。
+            .background {
+                RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous)
+                    .fill(FluidTheme.ColorPalette.BACKGROUND)
+            }
             .clipShape(RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous))
         }
     }

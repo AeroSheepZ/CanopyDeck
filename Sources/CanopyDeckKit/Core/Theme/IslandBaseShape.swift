@@ -157,13 +157,13 @@ struct IslandBaseShape: View {
     let hasPhysicalNotch: Bool
     /// 胶囊与物理刘海等宽（耳翼全收）时纯黑隐匿。
     let matchesHardwareDeadZone: Bool
-    /// 展开态：主槽用实心 `BACKGROUND`，禁止把紧凑耳翼水平黑带拉通整颗胶囊。
+    /// 展开态：主槽用实心 `BACKGROUND`，黑带只留在顶上硬件那一条，不拉通主槽。
     let isExpanded: Bool
     /// 紧凑耳翼渐变：硬件死区左缘 / 胶囊宽（0…1）。
     let voidLeadingStop: CGFloat
     /// 紧凑耳翼渐变：硬件死区右缘 / 胶囊宽（0…1）。
     let voidTrailingStop: CGFloat
-    /// 展开态顶上盖住物理刘海的矩形（局部坐标）；无刘海时为零。
+    /// 展开态顶上硬件死区（局部坐标）。渐变带与它同高；无刘海时为零。
     let hardwareNotchBounds: CGRect
     
     init(
@@ -190,17 +190,12 @@ struct IslandBaseShape: View {
                 NotchShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
                     .fill(FluidTheme.ColorPalette.HARDWARE_VOID)
             } else if isExpanded {
-                // 展开：整颗胶囊跟外观色；只在顶上硬件死区盖黑，避免黑带竖直贯穿实况页。
+                // 展开：主槽实心外观色。顶上一条与硬件死区同高，水平渐变盖住物理刘海并向耳翼淡出；
+                // 再在内容间距内向下淡出。不要把这条黑带拉通整颗胶囊。
                 NotchShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
                     .fill(FluidTheme.ColorPalette.BACKGROUND)
-                if hardwareNotchBounds.width > 0, hardwareNotchBounds.height > 0 {
-                    Rectangle()
-                        .fill(FluidTheme.ColorPalette.HARDWARE_VOID)
-                        .frame(width: hardwareNotchBounds.width, height: hardwareNotchBounds.height)
-                        .position(
-                            x: hardwareNotchBounds.midX,
-                            y: hardwareNotchBounds.midY
-                        )
+                if hardwareNotchBounds.height > 0 {
+                    expandedNotchBand
                 }
             } else {
                 // 紧凑伸出：底层黑 + 水平渐变（中心对齐物理刘海，外沿跟外观）。
@@ -228,5 +223,32 @@ struct IslandBaseShape: View {
                     )
             }
         }
+    }
+
+    /// 顶带：黑带对齐物理刘海，两侧渐变到外观色，底缘在内容间距内淡出。
+    private var expandedNotchBand: some View {
+        let gradient = FluidTheme.ColorPalette.capsuleFillGradient(
+            voidLeadingStop: voidLeadingStop,
+            voidTrailingStop: voidTrailingStop
+        )
+        let shape = NotchShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
+        return VStack(spacing: 0) {
+            gradient
+                .frame(maxWidth: .infinity)
+                .frame(height: hardwareNotchBounds.height)
+            gradient
+                .frame(maxWidth: .infinity)
+                .frame(height: FluidTheme.Dimension.NOTCH_CONTENT_SPACING)
+                .mask(
+                    LinearGradient(
+                        colors: [.black, .clear],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+            Spacer(minLength: 0)
+        }
+        .clipShape(shape)
+        .allowsHitTesting(false)
     }
 }
