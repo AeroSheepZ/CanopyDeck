@@ -190,8 +190,7 @@ struct IslandBaseShape: View {
                 NotchShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
                     .fill(FluidTheme.ColorPalette.HARDWARE_VOID)
             } else if isExpanded {
-                // 展开：主槽实心外观色。顶上一条与硬件死区同高，水平渐变盖住物理刘海并向耳翼淡出；
-                // 再在内容间距内向下淡出。不要把这条黑带拉通整颗胶囊。
+                // 展开：主槽与顶带耳翼都是外观色。黑只盖物理刘海，左右肩部短过渡，不把菜单栏涂灰。
                 NotchShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
                     .fill(FluidTheme.ColorPalette.BACKGROUND)
                 if hardwareNotchBounds.height > 0 {
@@ -225,30 +224,42 @@ struct IslandBaseShape: View {
         }
     }
 
-    /// 顶带：黑带对齐物理刘海，两侧渐变到外观色，底缘在内容间距内淡出。
+    /// 顶带与硬件死区同高。黑覆盖刘海，肩部过渡，其余与主槽同色。
+    ///
+    /// 展开态刘海在胶囊内居中，见 `IslandLayoutEngine` 的 `notchX`。
+    /// 胶囊宽由流体弹簧插值，`hardwareNotchBounds.minX` 却是终态坐标。
+    /// 用终态 x 去除以实时帧宽，黑带会在展开过程中偏到一侧。
+    /// 因此按当前帧宽重新居中，宽度仍用硬件宽度，紧凑态不走这里。
     private var expandedNotchBand: some View {
-        let gradient = FluidTheme.ColorPalette.capsuleFillGradient(
-            voidLeadingStop: voidLeadingStop,
-            voidTrailingStop: voidTrailingStop
-        )
         let shape = NotchShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
-        return VStack(spacing: 0) {
-            gradient
-                .frame(maxWidth: .infinity)
-                .frame(height: hardwareNotchBounds.height)
-            gradient
-                .frame(maxWidth: .infinity)
-                .frame(height: FluidTheme.Dimension.NOTCH_CONTENT_SPACING)
-                .mask(
-                    LinearGradient(
-                        colors: [.black, .clear],
-                        startPoint: .top,
-                        endPoint: .bottom
+        return shape
+            .fill(Color.clear)
+            .overlay(alignment: .top) {
+                GeometryReader { geo in
+                    let notchX = (geo.size.width - hardwareNotchBounds.width) / 2
+                    let gradient = FluidTheme.ColorPalette.expandedNotchShoulderGradient(
+                        hardwareNotchMinX: notchX,
+                        hardwareNotchWidth: hardwareNotchBounds.width,
+                        capsuleWidth: geo.size.width,
+                        shoulder: FluidTheme.Dimension.EXPANDED_NOTCH_SHOULDER
                     )
-                )
-            Spacer(minLength: 0)
-        }
-        .clipShape(shape)
-        .allowsHitTesting(false)
+                    VStack(spacing: 0) {
+                        gradient
+                            .frame(width: geo.size.width, height: hardwareNotchBounds.height)
+                        gradient
+                            .frame(width: geo.size.width, height: FluidTheme.Dimension.NOTCH_CONTENT_SPACING)
+                            .mask(
+                                LinearGradient(
+                                    colors: [.black, .clear],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                        Spacer(minLength: 0)
+                    }
+                }
+            }
+            .clipShape(shape)
+            .allowsHitTesting(false)
     }
 }

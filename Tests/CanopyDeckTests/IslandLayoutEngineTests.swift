@@ -625,8 +625,8 @@ struct DeckBubbleShapeTests {
 
 @Suite("展开岛顶带渐变")
 struct ExpandedIslandBandTests {
-    /// 上一版展开态是实心浅底加一块硬黑矩形：耳翼顶带没有过渡，主槽也不能被黑带盖住。
-    @Test("顶带从刘海向耳翼变浅，主槽保持浅色")
+    /// 展开顶带的黑只盖住物理刘海。从胶囊外缘一直淡过去会把菜单栏涂灰。
+    @Test("肩部短过渡，远处耳翼和主槽保持浅色")
     @MainActor
     func testExpandedTopBandFadesAndBodyStaysLight() {
         let width: CGFloat = 440
@@ -657,19 +657,84 @@ struct ExpandedIslandBandTests {
         }
         host.cacheDisplay(in: host.bounds, to: rep)
 
-        func luminance(x: Int, y: Int) -> CGFloat {
-            guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return -1 }
+        let scale = CGFloat(rep.pixelsWide) / width
+        func luminance(x: CGFloat, y: CGFloat) -> CGFloat {
+            let px = min(max(Int(x * scale), 0), rep.pixelsWide - 1)
+            let py = min(max(Int(y * scale), 0), rep.pixelsHigh - 1)
+            guard let color = rep.colorAt(x: px, y: py)?.usingColorSpace(.sRGB) else { return -1 }
             return (color.redComponent + color.greenComponent + color.blueComponent) / 3
         }
 
-        // NSBitmapImageRep.colorAt 的 y 从图像上沿起算，顶带在 y 较小的一侧。
-        let bandY = 16
-        let notchCenter = luminance(x: Int(notch.midX), y: bandY)
-        let wing = luminance(x: 60, y: bandY)
-        let body = luminance(x: Int(width / 2), y: Int(height / 2))
+        // colorAt 的 y 从图像上沿起算。缓冲可能是 2x，采样按点乘像素比。
+        let shoulder = FluidTheme.Dimension.EXPANDED_NOTCH_SHOULDER
+        let notchCenter = luminance(x: notch.midX, y: notch.height / 2)
+        let farWing = luminance(x: 24, y: notch.height / 2)
+        let shoulderMid = luminance(x: notch.minX - shoulder / 2, y: notch.height / 2)
+        let body = luminance(x: width / 2, y: height / 2)
+        let underNotch = luminance(
+            x: notch.midX,
+            y: notch.height + FluidTheme.Dimension.NOTCH_CONTENT_SPACING / 2
+        )
+        let belowFade = luminance(
+            x: notch.midX,
+            y: notch.height + FluidTheme.Dimension.NOTCH_CONTENT_SPACING + 10
+        )
         #expect(notchCenter < 0.15)
-        #expect(wing > 0.25)
-        #expect(wing < 0.85)
+        #expect(farWing > 0.85)
+        #expect(shoulderMid > 0.2)
+        #expect(shoulderMid < 0.85)
         #expect(body > 0.85)
+        #expect(underNotch > 0.2)
+        #expect(underNotch < 0.85)
+        #expect(belowFade > 0.85)
+    }
+
+    /// 弹簧中途帧宽小于布局宽，刘海矩形仍是终态坐标。黑必须按当前帧重新居中，并保持硬件宽度。
+    @Test("弹簧中途帧宽变窄时黑带仍以硬件宽度居中")
+    @MainActor
+    func testExpandedBandStaysCenteredWhenFrameIsNarrowerThanLayout() {
+        let layoutWidth: CGFloat = 440
+        let frameWidth: CGFloat = 300
+        let notchWidth: CGFloat = 200
+        let notch = CGRect(x: (layoutWidth - notchWidth) / 2, y: 0, width: notchWidth, height: 32)
+        let height: CGFloat = 80
+        let root = IslandBaseShape(
+            isExpanded: true,
+            voidLeadingStop: notch.minX / layoutWidth,
+            voidTrailingStop: notch.maxX / layoutWidth,
+            hardwareNotchBounds: notch
+        )
+        .frame(width: frameWidth, height: height)
+        let host = NSHostingView(rootView: root)
+        host.appearance = NSAppearance(named: .aqua)
+        host.frame = NSRect(x: 0, y: 0, width: frameWidth, height: height)
+        let window = NSWindow(
+            contentRect: host.frame,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+            Issue.record("无法取得岛体缓冲")
+            return
+        }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let scale = CGFloat(rep.pixelsWide) / frameWidth
+        func luminance(x: CGFloat, y: CGFloat) -> CGFloat {
+            let px = min(max(Int(x * scale), 0), rep.pixelsWide - 1)
+            let py = min(max(Int(y * scale), 0), rep.pixelsHigh - 1)
+            guard let color = rep.colorAt(x: px, y: py)?.usingColorSpace(.sRGB) else { return -1 }
+            return (color.redComponent + color.greenComponent + color.blueComponent) / 3
+        }
+        let bandY = notch.height / 2
+        let liveNotchMinX = (frameWidth - notchWidth) / 2
+        #expect(luminance(x: frameWidth / 2, y: bandY) < 0.15)
+        #expect(luminance(x: liveNotchMinX + 8, y: bandY) < 0.15)
+        #expect(luminance(x: liveNotchMinX + notchWidth - 8, y: bandY) < 0.15)
+        #expect(luminance(x: 16, y: bandY) > 0.85)
+        #expect(luminance(x: frameWidth - 16, y: bandY) > 0.85)
     }
 }

@@ -190,7 +190,7 @@ CanopyDeck/
 
 - **流体弹簧阻尼曲线**：主面板尺寸拉伸与形变恒定采用 Apple 级物理弹簧（常量见 `FluidTheme.Animation.FLUID_SPRING`），过渡自然丝滑；
 
-- **中心黑盖硬件、外沿跟外观**：采用 `IslandBaseShape` 贝塞尔弧度绘制喇叭口耳翼（半径常量见 `FluidTheme.CornerRadius.TOP_EAR`）。收拢与物理刘海等宽时纯 `HARDWARE_VOID` 隐匿；**紧凑伸出**在黑底上叠 `capsuleFillGradient`（黑带起止取自 `hardwareNotchBounds`，可非居中）；**展开**主槽填 `BACKGROUND`，顶上一条与 `hardwareNotchBounds` 同高的 `capsuleFillGradient` 盖住物理刘海并向两侧耳翼渐变，再在 `NOTCH_CONTENT_SPACING` 内向下淡出——禁止把这条水平黑带竖直贯穿主槽实况页，也禁止只盖一块无渐变的硬矩形。禁止半透明玻璃，禁止假定黑带居中。描边形状采用平直顶边开口（`NotchBorderShape`），收拢隐匿态不描边。
+- **中心黑盖硬件、外沿跟外观**：采用 `IslandBaseShape` 贝塞尔弧度绘制喇叭口耳翼（半径常量见 `FluidTheme.CornerRadius.TOP_EAR`）。收拢与物理刘海等宽时纯 `HARDWARE_VOID` 隐匿；**紧凑伸出**在黑底上叠 `capsuleFillGradient`（黑带起止取自 `hardwareNotchBounds`，可非居中）；**展开**主槽与顶带耳翼填 `BACKGROUND`，黑只覆盖硬件宽度，左右各 `EXPANDED_NOTCH_SHOULDER` 过渡到外观色，并在 `NOTCH_CONTENT_SPACING` 内向下淡出。胶囊宽由流体弹簧插值，终态 `hardwareNotchBounds.minX` 不能拿去去除以实时帧宽；展开顶带按当前帧宽重新居中，宽度仍是硬件宽度。禁止从胶囊外缘一直涂到刘海，禁止这条黑带向下贯穿主槽，也禁止无过渡的硬边。禁止半透明玻璃。紧凑态禁止假定黑带居中。描边形状采用平直顶边开口（`NotchBorderShape`），收拢隐匿态不描边。
 
 ### 2.4 Fail-Fast 快速失败原则
 
@@ -278,7 +278,7 @@ CanopyDeck/
 
 - **只锁面板，不锁 App**：严禁改写 `NSApp.appearance`——菜单栏状态项菜单等系统级 UI 仍须随系统外观走；
 
-- **底座必须不透明且中心盖硬件**：收拢隐匿用 `HARDWARE_VOID`；紧凑伸出叠 `capsuleFillGradient`（起止由 `capsuleVoidBandStops` 从 `hardwareNotchBounds` 推导）；展开主槽用 `BACKGROUND`，顶带用同一条 `capsuleFillGradient`（与硬件死区同高，底缘在 `NOTCH_CONTENT_SPACING` 内淡出）。禁止半透明玻璃；禁止把紧凑水平黑带拉通展开主槽；禁止把黑带对称夹在胶囊中心；
+- **底座必须不透明且中心盖硬件**：收拢隐匿用 `HARDWARE_VOID`；紧凑伸出叠 `capsuleFillGradient`（起止由 `capsuleVoidBandStops` 从 `hardwareNotchBounds` 推导）；展开主槽与顶带耳翼用 `BACKGROUND`，黑覆盖硬件宽度，肩部宽度是 `EXPANDED_NOTCH_SHOULDER`，向下只淡 `NOTCH_CONTENT_SPACING`；弹簧插值帧宽时按当前帧重新居中。禁止半透明玻璃；禁止把紧凑水平黑带拉通展开主槽；紧凑态禁止把黑带对称夹在胶囊中心。
 
 - **错配一律在窗口层根治**：若出现前景色与底座同色的显示异常，修正点恒为该面板的 `appearance` 与底座令牌是否同源，严禁退化成逐个控件手工刷前景色的补丁（同 2.4 精神）。
 

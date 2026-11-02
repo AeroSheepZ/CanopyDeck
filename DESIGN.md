@@ -109,7 +109,7 @@ components:
 
 气质是克制、密、系统原生。岛上不把设置页做成第二产品；展开实况与甲板共用一页。反参考：网页风卡片堆、紫粉渐变、岛胶囊半透明穿帮硬件、整岛突兀纸白无黑心过渡、把刘海做成唯一入口。
 
-收拢等宽用 `HARDWARE_VOID`；紧凑伸出叠 `capsuleFillGradient`（黑带对齐 `hardwareNotchBounds`）；展开主槽实心 `BACKGROUND`，顶带同高 `capsuleFillGradient` 并向耳翼淡出（禁止黑带贯穿主槽，禁止无渐变硬矩形）。
+收拢等宽用 `HARDWARE_VOID`；紧凑伸出叠 `capsuleFillGradient`（黑带对齐 `hardwareNotchBounds`）；展开主槽与顶带耳翼实心 `BACKGROUND`，黑只盖硬件宽度，肩部 `EXPANDED_NOTCH_SHOULDER`，向下只淡 `NOTCH_CONTENT_SPACING`。弹簧插值帧宽时按当前帧重新居中，不用终态 `hardwareNotchBounds.minX`（禁止从外缘涂到刘海，禁止黑带贯穿主槽）。紧凑态不假定居中。
 
 **Key Characteristics:**
 
@@ -135,7 +135,7 @@ components:
 ### Neutral
 
 - **硬件隐匿黑** (`ColorPalette.HARDWARE_VOID`): 恒 `#000000`。收拢等宽与渐变中心黑带。
-- **耳翼/外沿底座** (`ColorPalette.BACKGROUND`): 深色 `#000000`，浅色 ≈ calibratedWhite 0.96；经 `capsuleFillGradient` 从黑心过渡过来。
+- **耳翼/外沿底座** (`ColorPalette.BACKGROUND`): 深色 `#000000`，浅色 ≈ calibratedWhite 0.96。紧凑伸出经 `capsuleFillGradient` 过渡；展开只在 `EXPANDED_NOTCH_SHOULDER` 内过渡。
 - **琥珀上字色** (`{colors.on-accent}` / `ColorPalette.ON_ACCENT`): 恒黑，不跟外观切换。
 - **工作台页底回退** (`{colors.canvas-page-light}` / `Canvas.page`): 实心回退；浮层优先 `workbenchBackdrop`。
 - **墨色三档**（深色底示例）: primary 0.9 / secondary 0.6 / caption 0.5 / disabled 0.35 白（浅色底同透明度黑）——`FluidTheme.Ink`。
@@ -147,7 +147,7 @@ components:
 
 **The Shared Appearance Rule.** 刘海、设置与甲板窗口 `appearance` 均取自 `appAppearance`；外沿与墨色令牌自适应；禁止改 `NSApp.appearance`。
 
-**The Void Must Cover Hardware Rule.** 收拢隐匿只用 `HARDWARE_VOID`；伸出/展开黑带对齐 `hardwareNotchBounds`（可非居中），两侧渐变到 `BACKGROUND`。禁止半透明；禁止整岛纸白无黑心过渡；禁止假定黑带居中；若仍透出硬件轮廓，先查面板与几何覆盖，再动令牌。
+**The Void Must Cover Hardware Rule.** 收拢隐匿只用 `HARDWARE_VOID`。紧凑伸出黑带对齐 `hardwareNotchBounds`（可非居中），两侧经 `capsuleFillGradient` 过渡。展开黑只盖硬件宽度，弹簧插值帧宽时按当前帧重新居中，不用终态 `hardwareNotchBounds.minX`，肩部 `EXPANDED_NOTCH_SHOULDER`。禁止半透明；禁止整岛纸白无黑心过渡；紧凑态禁止假定黑带居中；若仍透出硬件轮廓，先查面板与几何覆盖，再动令牌。
 
 ## Typography
 
@@ -219,7 +219,7 @@ components:
 
 - **设置分组:** inset 卡片（`SettingsCard` + `Surface.card`），标题在上、行间发丝线
 - **岛内/列表面板卡:** `Surface.card` 或 `faceCard`，圆角 8，内边距 8–10
-- **岛底座:** `IslandBaseShape` + 中心黑 / `capsuleFillGradient`（外沿跟外观）
+- **岛底座:** `IslandBaseShape`。紧凑用 `capsuleFillGradient`；展开按当前帧居中，肩部 `EXPANDED_NOTCH_SHOULDER`。
 - **菜单栏甲板:** `DeckBubbleShape` + `workbenchBackdrop`；尖角对准状态项
 - **工作台浮层:** `workbenchBackdrop`（玻璃或 Material）；设置窗另加 AppKit 材质托底
 
