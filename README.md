@@ -2,11 +2,13 @@
 
 > macOS 工具台。
 
+授权协议是 [GPL-3.0](LICENSE)。
+
 [![Platform](https://img.shields.io/badge/Platform-macOS%2014.0%2B-orange.svg)](https://www.apple.com/macos/)
 [![Language](https://img.shields.io/badge/Language-Swift%206.4%2B-brightgreen.svg)](https://swift.org)
 [![Dependencies](https://img.shields.io/badge/Dependencies-0%20(Pure%20Native)-blue.svg)](Package.swift)
 [![Tests](https://img.shields.io/badge/Tests-passed-success.svg)](Tests/CanopyDeckTests)
-[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 
 ---
 
@@ -59,14 +61,16 @@ Dock 默认按 `UserSettings.DEFAULT_HIDE_DOCK_ICON` 隐藏。设置窗口打开
 新机器用浏览器下载 DMG 时，系统会提示无法验证开发者，需要到「系统设置 → 隐私与安全性」里选择仍要打开。要避开这次提示，把下面三条整段贴进终端。第一条把安装脚本存成文件，第二条核对校验和，第三条才执行。
 
 ```bash
-curl -fsSL https://github.com/AeroSheepZ/CanopyDeckReleases/releases/latest/download/install_release.sh -o /tmp/canopydeck-install.sh
-echo "9d19c757ff238762693d6251d817a6adc8e5a89231d6dc3ad2b354b6ca765bb9  /tmp/canopydeck-install.sh" | shasum -a 256 -c -
+curl -fsSL https://github.com/AeroSheepZ/CanopyDeck/releases/latest/download/install_release.sh -o /tmp/canopydeck-install.sh
+echo "09c60198c1803134487ca58d0fb1ee199a6b6d0f6fdac288033abf42d5ed2569  /tmp/canopydeck-install.sh" | shasum -a 256 -c -
 bash /tmp/canopydeck-install.sh
 ```
 
-它会下载最新正式版、核对校验和与签名，再放进「应用程序」。辅助功能和访达自动化仍按应用里的说明询问，需要你自己授权。
+源码仓库打不开时，用备用地址：https://github.com/AeroSheepZ/CanopyDeckReleases/releases/latest/download/install_release.sh 。脚本相同，校验和不变。
 
-从 [安装包仓库](https://github.com/AeroSheepZ/CanopyDeckReleases/releases) 下载 DMG 再打开里面的应用，确认后也会进入「应用程序」并收走安装包；取消则安装包留在原地。这条路径仍会遇到上面的系统提示。已经装好的正式版发现更新后，刘海、甲板底部和设置侧栏会出现更新按钮，点一下下载并重新打开。右键菜单里也有同一项。
+它会在源码仓库和安装包仓库里取较新的一版，核对校验和与签名，再放进「应用程序」。辅助功能和访达自动化仍按应用里的说明询问，需要你自己授权。
+
+从 [源码仓库](https://github.com/AeroSheepZ/CanopyDeck/releases) 或 [安装包仓库](https://github.com/AeroSheepZ/CanopyDeckReleases/releases) 下载 DMG 再打开里面的应用，确认后也会进入「应用程序」并收走安装包；取消则安装包留在原地。这条路径仍会遇到上面的系统提示。已经装好的正式版发现更新后，刘海、甲板底部和设置侧栏会出现更新按钮，点一下下载并重新打开。右键菜单里也有同一项。
 
 ---
 

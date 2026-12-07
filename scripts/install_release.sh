@@ -4,7 +4,8 @@
 # 辅助功能和访达自动化仍走应用里的原有引导，这里不代为授权。
 #
 # 公钥必须与 AppUpdateSignature.PUBLIC_KEY_BASE64 一致。
-# 更新地址必须与 AppUpdateFeed.LATEST_URL 一致。发版脚本会核对这两处，以及校验器的校验和。
+# 更新地址必须与 AppUpdateFeed.LATEST_URLS 顺序一致。发版脚本会核对这两处，以及校验器的校验和。
+# 安装时没有本机版本可比。两处都读到时取较新的一份，避免源码仓库上残留的旧版 latest 盖住安装包仓库。
 #
 # 校验器源码是 scripts/VerifyRelease.swift。改完后执行：
 #   swiftc -O -target arm64-apple-macos14.0 -o scripts/verify-release scripts/VerifyRelease.swift
@@ -16,9 +17,15 @@
 set -euo pipefail
 
 PUBLIC_KEY="vJPcfIQuZ0bBnajTLE7uRgJWi4IkyGFTIVktMZXpFOM="
-APPCAST_URL="https://github.com/AeroSheepZ/CanopyDeckReleases/releases/latest/download/appcast.json"
+APPCAST_URLS=(
+    "https://github.com/AeroSheepZ/CanopyDeck/releases/latest/download/appcast.json"
+    "https://github.com/AeroSheepZ/CanopyDeckReleases/releases/latest/download/appcast.json"
+)
 VERIFIER_SHA256="1ee89af9db28a4bfa0476bda074c173b4e24c3366f1c871656b219409909ebf3"
-ZIP_URL_PREFIX="https://github.com/AeroSheepZ/CanopyDeckReleases/releases/download/"
+ZIP_URL_PREFIXES=(
+    "https://github.com/AeroSheepZ/CanopyDeck/releases/download/"
+    "https://github.com/AeroSheepZ/CanopyDeckReleases/releases/download/"
+)
 DEST="/Applications/CanopyDeck.app"
 
 if [[ -z "${BASH_SOURCE[0]:-}" || ! -f "${BASH_SOURCE[0]}" ]]; then
@@ -45,7 +52,59 @@ cleanup() {
 trap cleanup EXIT
 
 echo "正在下载更新说明..."
-curl -fsSL "${APPCAST_URL}" -o "${work}/appcast.json"
+index=0
+for url in "${APPCAST_URLS[@]}"; do
+    index=$((index + 1))
+    if ! curl -fsSL "${url}" -o "${work}/appcast-${index}.json"; then
+        rm -f "${work}/appcast-${index}.json"
+    fi
+done
+
+/usr/bin/python3 - "${work}" <<'PY'
+import glob
+import json
+import sys
+
+root = sys.argv[1]
+required = ("version", "zipURL", "zipSHA256", "zipSignature", "zipSize")
+
+def parse(text):
+    text = str(text).strip()
+    if text.startswith("v"):
+        text = text[1:]
+    if "-" in text:
+        text = text.split("-", 1)[0]
+    parts = text.split(".")
+    if len(parts) != 3:
+        return None
+    try:
+        return tuple(int(part) for part in parts)
+    except ValueError:
+        return None
+
+best = None
+best_cast = None
+for path in sorted(glob.glob(root + "/appcast-[0-9].json")):
+    try:
+        cast = json.load(open(path, encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        continue
+    if any(key not in cast for key in required):
+        continue
+    version = parse(cast["version"])
+    if version is None:
+        continue
+    if best is None or version > best:
+        best = version
+        best_cast = cast
+
+if best_cast is None:
+    sys.stderr.write("暂时无法下载更新说明。\n")
+    sys.exit(1)
+
+with open(root + "/appcast.json", "w", encoding="utf-8") as handle:
+    json.dump(best_cast, handle)
+PY
 
 /usr/bin/python3 - "${work}/appcast.json" "${work}" <<'PY'
 import json
@@ -71,13 +130,16 @@ write("zipSize", cast["zipSize"])
 PY
 
 zip_url="$(cat "${work}/zipURL")"
-case "${zip_url}" in
-    "${ZIP_URL_PREFIX}"*) ;;
-    *)
-        echo "更新地址不在发布仓库里。" >&2
-        exit 1
-        ;;
-esac
+allowed=0
+for prefix in "${ZIP_URL_PREFIXES[@]}"; do
+    case "${zip_url}" in
+        "${prefix}"*) allowed=1 ;;
+    esac
+done
+if [[ "${allowed}" -ne 1 ]]; then
+    echo "更新地址不在发布仓库里。" >&2
+    exit 1
+fi
 
 echo "正在下载 $(cat "${work}/version") ..."
 curl -fL --retry 3 -o "${work}/CanopyDeck-macos.zip" "${zip_url}"

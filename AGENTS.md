@@ -92,50 +92,7 @@ CanopyDeck 是 macOS 工具台。工具登记进内核；刘海、菜单栏是�
 
 ### 1.2 现行目录
 
-内核目录不得新增刘海、耳翼、唤出区、岛面板类型。几何与视口留在刘海外壳使用的 `Core` 里。
-
-```
-CanopyDeck/
-├── Sources/CanopyDeck/               # 主应用入口
-│   ├── CanopyDeckApp.swift           # 应用生命周期代理、托盘常驻与权限启动引导
-│   ├── AppMainMenu.swift             # 顶部左侧菜单，以及设置窗口打开时的激活策略
-│   ├── AppVersion.swift              # 版本号读取（营销版本、构建号与非发布修订均来自打包脚本注入的 Info.plist）
-│   ├── LoginItemManager.swift        # 基于 SMAppService 的登录自启动管理
-│   ├── Shells/                       # 菜单栏外壳
-│   ├── Settings/                     # 菜单栏外壳的设置窗口
-│   │   ├── SettingsWindowView.swift  # 左侧栏。刘海与工具分开，页面用 FluidTheme 卡片
-│   │   ├── SettingsChrome.swift      # 设置页的卡片、行、键帽
-│   │   ├── NotchPreferenceCatalog.swift # 刘海偏好行，只由设置窗口画
-│   │   ├── SettingsBindings.swift    # 偏好字段的泛型双向绑定工厂
-│   │   ├── ShortcutCaptureControl.swift # 快捷键录制
-│   │   └── ExternalToolInstallSection.swift # 插件页「发现」。按行安装公开仓库，地址安装在这一段最后
-│   ├── Update/                       # 版本检查、换包与映像安装
-│   └── Onboarding/                   # 首次权限引导
-├── Sources/CanopyDeckKit/            # 核心领域框架
-│   ├── Core/
-│   │   ├── Viewport/                 # 常驻吸顶视口、穿透 Hit-Test 与多屏调度 (IslandPanel, IslandWindowCoordinator, IslandHostingView)
-│   │   ├── Theme/                    # 纯黑实体底座形变、流体弹簧曲线、平台 Logo 与视觉度量 (IslandBaseShape, FluidSpring, CanopyLogoView)
-│   │   ├── Geometry/                 # 屏幕拓扑、刘海硬件几何测量与热区感知 (ScreenManager, NotchGeometry)
-│   │   ├── Interaction/              # 悬停意图唯一感知源、全局快捷键、插槽填充者标识与有限状态机 (InteractionMonitor, GlobalHotKeyManager, IslandStateMachine, IslandSurfaceID)
-│   │   ├── Layout/                   # 灵动岛布局、视口 Frame 与屏幕坐标系交互矩形的唯一事实源，渲染 / Hit-Test / 悬停感知共同消费 (IslandLayoutEngine, IslandSpatialLayout)
-│   │   ├── Permissions/              # 系统权限检测与授权引导 (PermissionManager, PermissionType)
-│   │   └── Persistence/              # 用户偏好单一真实来源、持久化与取值边界 (SettingsStore, UserSettings, SettingsLimits)
-│   ├── Host/                         # 刘海外壳的槽位视图，以及与甲板共用的实况页 (DeckContentView, ChipStrip, DeckPageView, IslandHostView, PluginLiveSurface, PluginToastSurface, ShellUpdateCenter)
-│   ├── Kernel/                       # 装卸、登记、外部工具进程、本地套接字
-│   ├── Services/                     # 访达路径与热键服务插件
-│   └── Shells/                       # 刘海外壳
-├── Sources/CanopyToolWire/           # 工具进程与宿主之间的长度前缀帧
-├── Sources/Tools/                    # SysPulse、OpenInTerminal、剪贴板、暂存架、CanopyMCP，各自独立进程
-└── Tests/CanopyDeckTests/            # Swift Testing 自动化单元测试套件
-    ├── NotchGeometryTests.swift      # 物理刘海居中计算、外接屏 0 宽隐退、热区跨度参数化与几何相等性测试
-    ├── IslandStateMachineTests.swift # 紧凑态初始值、手动切换、插槽填充者流转复位与防抖撤销测试
-    ├── IslandLayoutEngineTests.swift # 空间拓扑、冷启动隐匿态、紧凑/展开布局、平直屏隐藏归零、视口 Frame 与屏幕坐标系交互矩形合成测试
-    ├── IslandSurfaceResolverTests.swift # 插槽填充者登记解析、未登记 Fail-Fast 与动态注销测试
-    ├── GlobalHotKeyManagerTests.swift# 全局热键注册、按键事件匹配与冲突检测测试
-    ├── SettingsStoreTests.swift      # 偏好默认值、持久化更新重载、schema 演进兼容解码与 Keychain 敏感凭据存取测试
-    ├── PermissionManagerTests.swift  # 权限类型枚举、深层路由 URL 与状态判定测试
-    └── ToolWireTests.swift           # 工具帧往返
-```
+内核目录不得新增刘海、耳翼、唤出区、岛面板类型。几何与视口留在刘海外壳使用的 `Core` 里。目录本身以仓库为准，这里不复述。
 
 ### 1.3 刘海外壳内部的数据流
 
@@ -501,7 +458,7 @@ open build/CanopyDeck.dmg
 
   - 示例：`fix: 消除 ScreenManager 初始化同步通知递归死锁`。
 
-- **用户完成提交并推送之后打版本标签**。看上次版本标签以来推上去的改动，按 4.3 的位数规则决定：只有缺陷修复或行为修正时升补丁位；有新的可安装能力时升次版本，同一次里两者都有取次版本；主版本仍留到对外稳定之后。纯文档、注释、测试或格式，且没有用户可感知的行为变化时，不打标签。标签名是 `v` 加新的营销版本，附注沿用现有标签：营销版本、中文冒号、一句改动摘要。打标签的那个提交上，`APP_VERSION` 必须已经是这个版本；还不是的话，只改 `scripts/build_app.sh` 里的 `APP_VERSION`，并把 `APP_BUILD_VERSION` 加一，提交并推送，再打附注标签并推送标签。然后在该干净标签上运行 `scripts/publish_release.sh`，上传 DMG、zip 和 `appcast.json`。不补发已经打过、但没有 Release 的旧标签。打包或上传失败时不升下一个版本，只重试这一版。这是已经授权的固定动作，不必再问一次。用户还没推送时不打标签，也不发版。
+- **用户完成提交并推送之后打版本标签**。看上次版本标签以来推上去的改动，按 4.3 的位数规则决定：只有缺陷修复或行为修正时升补丁位；有新的可安装能力时升次版本，同一次里两者都有取次版本；主版本仍留到对外稳定之后。纯文档、注释、测试或格式，且没有用户可感知的行为变化时，不打标签。标签名是 `v` 加新的营销版本，附注沿用现有标签：营销版本、中文冒号、一句改动摘要。打标签的那个提交上，`APP_VERSION` 必须已经是这个版本；还不是的话，只改 `scripts/build_app.sh` 里的 `APP_VERSION`，并把 `APP_BUILD_VERSION` 加一，提交并推送，再打附注标签并推送标签。然后在该干净标签上运行 `scripts/publish_release.sh`，把 DMG、zip、`appcast.json` 和安装脚本上传到源码仓库与安装包仓库。脚本先核对远端标签剥到的提交就是当前 HEAD，再上传；两份清单的本地文件名都必须是 `appcast.json`。两份内容的校验和与签名相同，`zipURL` 各自指向自己所在的仓库，地址以 `AppUpdateFeed.LATEST_URLS` 为准。安装包仓库的 Release 说明写明源码在源码仓库的同名标签。不补发已经打过、但没有 Release 的旧标签。打包或上传失败时不升下一个版本，只重试这一版。这是已经授权的固定动作，不必再问一次。用户还没推送时不打标签，也不发版。
 
 ### 5.3 安全协作红线
 

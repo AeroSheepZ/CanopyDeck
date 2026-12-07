@@ -14,9 +14,13 @@ enum AppUpdateDownload {
     static let MAX_ATTEMPTS = 3
 }
 
-/// 最新一版的描述。安装包在公开仓库，源码仓库不提供下载。
+/// 按顺序询问最新一版。先源码仓库，再安装包仓库。
+/// 第一份比本机新的清单即采用。更旧的清单不代表已经最新，继续问下一处。
 enum AppUpdateFeed {
-    static let LATEST_URL = URL(string: "https://github.com/AeroSheepZ/CanopyDeckReleases/releases/latest/download/appcast.json")!
+    static let LATEST_URLS: [URL] = [
+        URL(string: "https://github.com/AeroSheepZ/CanopyDeck/releases/latest/download/appcast.json")!,
+        URL(string: "https://github.com/AeroSheepZ/CanopyDeckReleases/releases/latest/download/appcast.json")!,
+    ]
 }
 
 /// 发布脚本用来签名 zip 的公钥。私钥不在仓库里。
@@ -72,32 +76,50 @@ final class AppUpdater {
         if manual {
             ShellUpdateCenter.shared.beginManualCheck()
         }
-        do {
-            let cast = try await Appcast.load()
-            guard let remote = AppVersionTriple.parse(cast.version),
-                  let local = AppVersionTriple.parse(AppVersion.short),
-                  remote.isNewer(than: local) else {
-                guard installTask == nil else {
-                    if case .checking = ShellUpdateCenter.shared.phase {
-                        ShellUpdateCenter.shared.finishManualCheck(.none)
-                    }
-                    return
+        var selected: Appcast?
+        var sawEqual = false
+        for url in AppUpdateFeed.LATEST_URLS {
+            do {
+                let cast = try await Appcast.load(from: url)
+                guard let remote = AppVersionTriple.parse(cast.version),
+                      let local = AppVersionTriple.parse(AppVersion.short) else {
+                    continue
                 }
-                if case .downloading = ShellUpdateCenter.shared.phase { return }
-                if manual {
-                    ShellUpdateCenter.shared.finishManualCheck(.current)
-                } else {
-                    ShellUpdateCenter.shared.noteIdle()
+                if remote.isNewer(than: local) {
+                    selected = cast
+                    break
                 }
-                pending = nil
-                return
+                if remote.parts == local.parts {
+                    sawEqual = true
+                }
+            } catch {
+                continue
             }
-            pending = cast
-            ShellUpdateCenter.shared.noteAvailable(cast.version)
-        } catch {
+        }
+        if let selected {
+            pending = selected
+            ShellUpdateCenter.shared.noteAvailable(selected.version)
+            return
+        }
+        guard installTask == nil else {
+            if case .checking = ShellUpdateCenter.shared.phase {
+                ShellUpdateCenter.shared.finishManualCheck(.none)
+            }
+            return
+        }
+        if case .downloading = ShellUpdateCenter.shared.phase { return }
+        // 至少有一处清单与本机版本相同，才算没有更新。只看到更旧的清单不算。
+        if sawEqual {
             if manual {
-                ShellUpdateCenter.shared.finishManualCheck(.unavailable)
+                ShellUpdateCenter.shared.finishManualCheck(.current)
+            } else {
+                ShellUpdateCenter.shared.noteIdle()
             }
+            pending = nil
+            return
+        }
+        if manual {
+            ShellUpdateCenter.shared.finishManualCheck(.unavailable)
         }
     }
 
@@ -220,8 +242,8 @@ struct Appcast: Decodable {
     var zipSHA256: String
     var zipSignature: String
 
-    static func load() async throws -> Appcast {
-        let (data, response) = try await URLSession.shared.data(from: AppUpdateFeed.LATEST_URL)
+    static func load(from url: URL) async throws -> Appcast {
+        let (data, response) = try await URLSession.shared.data(from: url)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             throw AppUpdateFailure(String(localized: "暂时无法检查更新", bundle: .module))
         }
