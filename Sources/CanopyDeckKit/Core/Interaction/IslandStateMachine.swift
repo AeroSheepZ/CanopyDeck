@@ -43,13 +43,13 @@ public final class IslandStateMachine {
     ///
     /// **只服务程序化唤出**（`showSurface` / `showSurfaceFromPlugin` / `toggle` 的展开分支 / `presentTransient`）：
     /// 点击与悬停唤出**一律不设驻留**，否则「点击展开后光标已移开」将没有任何采样点能清除它，
-    /// 面板会永久钉死在展开态（见 AGENTS.md 3.2 I4）。
+    /// 面板会永久钉死在展开态。
     public private(set) var isPinned: Bool = false
     /// 显式收起后的悬停展开抑制标记（不是独立状态，而是 `compact` 上的一个标记）
     ///
     /// 用户显式收起（点击、点岛外、Esc、托盘切换）时光标必然仍在交互区内，若无此抑制，
     /// 悬停规则会在数十毫秒后把面板重新展开，观感就是「点了没反应 / 点不动」。
-    /// 抑制只生效一个「在场周期」：光标离开交互区域一次即解除（见 AGENTS.md 3.2 I3）。
+    /// 抑制只生效一个「在场周期」：光标离开交互区域一次即解除。
     public private(set) var isHoverSuppressed: Bool = false
     /// 本次收起是显式收起。悬停收起不置位。视图层消费后清空返回栈。
     public private(set) var explicitCollapsePending = false
@@ -125,7 +125,7 @@ public final class IslandStateMachine {
     /// 光标离开本屏交互区：启动离开宽限定时器
     ///
     /// 收起时把插槽填充者复位到插件实况通道：下次唤出永远从用户的常驻面孔开始，
-    /// 不会残留上一次浏览的面板。本方法亦是「跨屏离开补发」（AGENTS.md 3.2 I5）的落点，
+    /// 不会残留上一次浏览的面板。本方法亦是跨屏离开补发的落点，
     /// 故抑制态的解除统一在此收口。
     public func handleMouseLeave() {
         // 点击刚把岛展开、光标尚未被确认在岛内：这一拍多半是激活后补发的离开，先不收起。

@@ -38,7 +38,7 @@ public final class PermissionManager {
     ///
     /// 语义与设置面板同源（`PermissionType.presentedInSettings`）：仅统计 `isConsumedByCurrentBuild`
     /// 为真的权限，无消费点的权限（如当前版本的屏幕录制）不计入「必需」门槛——
-    /// 既不因一个用不到的能力卡住就绪判定，更不为它弹系统授权框（AGENTS.md 2.7）。
+    /// 既不因一个用不到的能力卡住就绪判定，更不为它弹系统授权框。
     public var hasAllRequiredPermissions: Bool {
         return PermissionType.presentedInSettings.allSatisfy { isGranted($0) }
     }

@@ -18,7 +18,6 @@ public enum SettingsLimits {
     /// 语义：该屏顶部中央这条水平带宽内、高度小于热区深度的区域即唤出区。
     /// 下限派生自 `NotchGeometry.EXTERNAL_CENTER_HOT_ZONE_SPAN`（等效紧凑胶囊宽，单一来源不断链）：
     /// 热区永不窄于紧凑态，保证外接屏悬停命中带与内建屏一致。
-    /// 屏上不留任何可见物（见 AGENTS.md 3.2 I1），故本跨度只决定「多大范围能唤出」，不涉及可见目标尺寸。
     public static let EXTERNAL_HOT_ZONE_SPAN: ClosedRange<Int> =
         Int(NotchGeometry.EXTERNAL_CENTER_HOT_ZONE_SPAN)...560
     /// 平直外接屏顶部唤出区跨度步进（点）

@@ -144,8 +144,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
     
     /// 已废弃字段登记：仅供历史持久化载荷识别，解码时显式读取并丢弃，不参与任何运行时语义
     ///
-    /// - `enableHoverToExpand`（碰顶自动展开）于唤出/收起交互模型改造中移除——它既不是必要通路，
-    ///   关闭后还会让「悬停唤出」这条唯一常规通路失效（见 AGENTS.md 3.2 I1）。
+    /// - `enableHoverToExpand`（碰顶自动展开）于唤出/收起交互模型改造中移除。
     /// - `isMotionReduced`（降低动效）于动画治理中移除——宿主动画曲线本就收敛于具名常量且足够轻，
     ///   单一开关造成「开则全瞬切、关则全弹簧」的粗暴二分，删去后动画语义更简单确定。
     /// - `enableExternalHotZone`、`externalHotZoneSpan`、`externalHotZoneDepth` 于岛只保留物理刘海屏时移除。

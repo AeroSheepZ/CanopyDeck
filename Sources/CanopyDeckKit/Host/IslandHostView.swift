@@ -201,7 +201,7 @@ struct IslandHostView: View {
                 .opacity(layout.opacity)
                 .animation(opacityAnimation(isExpanded: isExpanded), value: layout.opacity)
                 .contentShape(Rectangle())
-                // 点击是与悬停对称的完整通路（AGENTS.md 3.2 I2）：紧凑态点击=立即展开，展开态点击岛体=
+                // 点击是与悬停对称的完整通路：紧凑态点击=立即展开，展开态点击岛体=
                 // 显式收起（面板内控件自身的点击先于本手势被其消费，故只有空白区会走到这里）。
                 // 点击**不设驻留**、**不干预悬停定时器**——两个判定源互相撤销对方的未决定时器是 3.2 明文禁止的坑。
                 .onTapGesture {
@@ -294,7 +294,7 @@ struct IslandHostView: View {
                 }
             }
             // 贴外沿排布收敛到组合容器这一处：插件内容为 nil 时切换按钮组也恒贴右缘，
-            // 不会因缺少吸收视图而退化为槽内居中（留白始终集中在靠刘海一侧，见 AGENTS.md 3.1）。
+            // 不会因缺少吸收视图而退化为槽内居中（留白始终集中在靠刘海一侧）。
             // 此 frame 是展开态右耳翼「贴可见右边缘」的唯一出处，禁止在各面板内自行内联同义排布。
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
         } else if let content = surface.compactTrailingView() {

@@ -38,7 +38,7 @@ public enum PermissionType: String, Sendable, CaseIterable, Identifiable {
     /// 当前版本是否存在消费本权限的功能点
     ///
     /// 本标记是「设置面板是否呈现该权限」的唯一依据：无消费点的权限一律不得向用户索取授权，
-    /// 否则等于为一个用不到的能力弹系统授权框（AGENTS.md 2.7）。
+    /// 否则等于为一个用不到的能力弹系统授权框。
     /// 维护纪律：新增屏幕捕获类能力时须同步置 true，并让设置面板自动露出该行。
     public var isConsumedByCurrentBuild: Bool {
         switch self {

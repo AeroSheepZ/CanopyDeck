@@ -9,7 +9,7 @@ import CoreGraphics
 /// 会让悬停展开被下一条鼠标事件立刻作废，表现为「只有点击能唤出」。
 ///
 /// 点击与键盘收起**不属于悬停语义**：它们只向状态机投递离散事件（`expandByTap` / `collapseExplicitly`），
-/// 绝不调用 `cancelPendingExpand` / `cancelPendingCollapse` 干预悬停定时器（见 AGENTS.md 3.2 I6）。
+/// 绝不调用 `cancelPendingExpand` / `cancelPendingCollapse` 干预悬停定时器。
 @MainActor
 public final class InteractionMonitor {
     public static let shared = InteractionMonitor()
@@ -104,7 +104,7 @@ public final class InteractionMonitor {
         samplePointerMovement(throttled: false)
     }
     
-    /// 光标当前所在屏（落在任何屏幕之外时返回 nil，不猜测、不回退，见 AGENTS.md 2.4）
+    /// 光标当前所在屏（落在任何屏幕之外时返回 nil，不猜测、不回退）
     private var pointerDisplayID: CGDirectDisplayID? {
         let mouseLocation = NSEvent.mouseLocation
         return NSScreen.screens.first(where: { NSPointInRect(mouseLocation, $0.frame) })?.displayID
