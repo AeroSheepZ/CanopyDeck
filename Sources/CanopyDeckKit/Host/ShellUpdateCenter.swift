@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// 更新按钮的唯一状态。刘海底栏、甲板底栏、设置侧栏和状态项菜单都读这里。
+/// 更新按钮的唯一状态。设置侧栏和状态项菜单都读这里。
 @MainActor
 @Observable
 public final class ShellUpdateCenter {

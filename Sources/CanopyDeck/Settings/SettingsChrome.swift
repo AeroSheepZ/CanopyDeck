@@ -1,7 +1,7 @@
 import SwiftUI
 import CanopyDeckKit
 
-/// 设置窗口的页面底。度量与甲板卡片同源，取自 `FluidTheme.Panel`。
+/// 设置窗口的页面底。度量取自 `FluidTheme.Panel`。
 struct SettingsPage<Content: View>: View {
     let content: Content
 

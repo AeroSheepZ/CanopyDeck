@@ -54,23 +54,22 @@ public enum FluidTheme {
         public static let MESSAGE_MAX_HEIGHT: CGFloat = 220.0
         /// 提示同时留下的条数。更新的在前，更旧的丢掉
         public static let MESSAGE_MAX_COUNT: Int = 4
-        /// 没有刘海且甲板没开时，屏幕底部一行提示距可见区域底边的空隙
+        /// 没有刘海且命令面板没开时，屏幕底部一行提示距可见区域底边的空隙
         public static let MESSAGE_HUD_SCREEN_MARGIN: CGFloat = 24.0
         /// 屏幕底部一行提示的高度。一行正文加上上下留白
         public static let MESSAGE_HUD_HEIGHT: CGFloat = 36.0
-        /// 启动器与无主槽声明的插件页展开宽度。低于视口上限，并与常见插件主槽同宽，避免进出插件时岛体横跳
+        /// 命令面板与暂存架宽度。低于视口上限。
         public static let LAUNCHER_EXPANDED_WIDTH: CGFloat = 440.0
         /// 命令面板圆角。只裁这扇窗口，不改岛的胶囊半径。
         public static let PALETTE_CORNER_RADIUS: CGFloat = 16.0
-        /// 启动器展开高度。实况滚动区用它，且不得大于 `VIEWPORT_HEIGHT`
+        /// 命令面板里工具页的高度。不得大于 `VIEWPORT_HEIGHT`
         public static let LAUNCHER_EXPANDED_HEIGHT: CGFloat = 320.0
-        /// 实况页底栏高度。上下留白与 `Chrome.FACE_CARD_PADDING` 相同，中间放下一行按钮。
-        /// 岛展开页和菜单栏甲板都有这一截。
+        /// 命令面板页高里底栏那一截。上下留白与 `Chrome.FACE_CARD_PADDING` 相同，中间放下一行按钮。
         public static let DECK_FOOTER_HEIGHT: CGFloat =
             FluidTheme.Chrome.FACE_CARD_PADDING * 2
             + FluidTheme.Panel.ROW_LABEL_FONT_SIZE
             + FluidTheme.Panel.CARD_ROW_SPACING
-        /// 实况页总高，含底栏。岛展开胶囊和甲板窗口都取它
+        /// 命令面板页高，含底栏。
         public static let DECK_PAGE_HEIGHT: CGFloat = LAUNCHER_EXPANDED_HEIGHT + DECK_FOOTER_HEIGHT
         /// 常驻吸顶视口最大宽度（充裕容纳展开后的实况页）
         public static let MAX_VIEWPORT_WIDTH: CGFloat = 640.0
@@ -111,7 +110,6 @@ public enum FluidTheme {
         /// 硬件死区恒黑，盖住物理刘海。收拢等宽时整颗胶囊只用它。
         public static let HARDWARE_VOID = Color.black
         /// 耳翼外沿与工作台同源：浅近白 / 深纯黑，恒不透明。伸出后与中心黑带做水平渐变。
-        /// 甲板气泡用同一份 `NSColor` 涂进窗口缓冲：非不透明窗口只把 alpha 为 0 的像素交给下层。
         public static let backgroundNSColor: NSColor = NSColor(name: nil, dynamicProvider: { appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             return isDark ? NSColor.black : NSColor(calibratedWhite: 0.96, alpha: 1)

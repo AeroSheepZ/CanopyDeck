@@ -18,8 +18,6 @@ public final class IslandWindowCoordinator {
     private var acceptingFileDrag = false
     /// 系统分享面板开着。这段时间岛不能盖回去。
     private var presentingShare = false
-    /// 岛从紧凑进入展开。菜单栏外壳用来关掉甲板
-    public var onIslandExpanded: (() -> Void)?
     /// 紧凑时，这个屏幕坐标要不要由窗口接住拖放。刘海外壳装上。
     var claimsCompactDrag: ((NSPoint) -> Bool)?
     /// 紧凑时放下的文件。返回假表示没人接住。展开后的投放仍由页面自己接。
@@ -271,9 +269,6 @@ public final class IslandWindowCoordinator {
                 machinesByDisplay[displayID] = m
                 return m
             }()
-            machine.onBecameExpanded = { [weak self] in
-                self?.onIslandExpanded?()
-            }
             if machine.onClickExpandSettled == nil {
                 machine.onClickExpandSettled = {
                     InteractionMonitor.shared.reevaluateHover()

@@ -538,7 +538,7 @@ struct StatusLineView: View {
     }
 }
 
-/// 甲板芯片和卡片只放一行。紧凑位置用换行叠放的指标，这里折回同一行。
+/// 命令面板的芯片和卡片只放一行。紧凑位置用换行叠放的指标，这里折回同一行。
 private func singleLine(_ text: String) -> String {
     text.replacingOccurrences(of: "\n", with: " ")
 }

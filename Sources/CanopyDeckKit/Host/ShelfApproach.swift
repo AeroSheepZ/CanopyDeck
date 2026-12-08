@@ -13,7 +13,12 @@ public final class ShelfApproach {
     public var closeShelf: (() -> Void)?
     /// 系统分享面板打开或关闭。命令面板用来把自己降到分享窗口下面。
     public var sharePresentationChanged: ((Bool) -> Void)?
-    public static var sharingWindowLevel: NSWindow.Level { IslandPanel.sharingLevel }
+    /// 文件拖放开始为真，结束为假。监听方把自家窗口降到拖放影像下面。
+    public var fileDragChanged: ((Bool) -> Void)?
+    /// 系统分享打开或关闭。监听方把自家窗口降到分享窗口下面。
+    public var occludingPresentationChanged: ((Bool) -> Void)?
+    /// 系统分享窗口在这一层之上。挡住分享的窗口降到这里。
+    public static let sharingWindowLevel = NSWindow.Level.floating
 
     private var monitors: [Any] = []
     private var clientCount = 0
@@ -70,7 +75,7 @@ public final class ShelfApproach {
         inside = false
         openedForDrag = false
         dropped = false
-        IslandWindowCoordinator.shared.endFileDrag()
+        fileDragChanged?(false)
     }
 
     func noteDropped() {
@@ -82,6 +87,7 @@ public final class ShelfApproach {
     /// 分享面板打开或关闭。收起要让路，命令面板也从这里降到分享窗口下面。
     func noteSharePresentation(_ presenting: Bool) {
         sharePresented = presenting
+        occludingPresentationChanged?(presenting)
         sharePresentationChanged?(presenting)
     }
 
@@ -120,7 +126,7 @@ public final class ShelfApproach {
             guard dragging else { return }
             if !contentDrag, dragPasteboard.changeCount != pasteboardCount, hasFileDrag {
                 contentDrag = true
-                IslandWindowCoordinator.shared.beginFileDrag()
+                fileDragChanged?(true)
             }
             guard contentDrag else { return }
             let point = NSEvent.mouseLocation
@@ -148,7 +154,7 @@ public final class ShelfApproach {
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(FluidTheme.Timing.SHELF_DRAG_CLOSE_DELAY))
                 guard !self.dragging, !self.contentDrag else { return }
-                IslandWindowCoordinator.shared.endFileDrag()
+                self.fileDragChanged?(false)
             }
         default:
             break

@@ -20,14 +20,6 @@ public final class MessageCenter {
     public static let shared = MessageCenter()
 
     private(set) var prompts: [ShellMessage] = []
-    /// 甲板正开着。开着时紧凑胶囊和屏幕底部那一行都让开，页面上也不再加提示。
-    public var deckVisible = false {
-        didSet {
-            if oldValue != deckVisible {
-                onPresentationChange?()
-            }
-        }
-    }
     /// 命令面板正开着。开着时不另画一行提示。
     public var paletteVisible = false {
         didSet {
@@ -39,8 +31,8 @@ public final class MessageCenter {
     /// 命令面板在屏幕上的框。没开时为 nil。岛用它把盖住的命中让出去。
     public var paletteFrame: NSRect?
 
-    /// 甲板或命令面板开着时，紧凑胶囊和屏幕底部那一行都让开。
-    public var hidesLoosePrompts: Bool { deckVisible || paletteVisible }
+    /// 命令面板开着时，紧凑胶囊和屏幕底部那一行都让开。
+    public var hidesLoosePrompts: Bool { paletteVisible }
     /// 队列或面板开合变了。菜单栏外壳用来显隐屏幕底部那一行。
     public var onPresentationChange: (() -> Void)?
     public var hasPrompts: Bool { !prompts.isEmpty }
@@ -101,8 +93,11 @@ public final class MessageCenter {
 /// 谁来画这一行提示。刘海开着且有物理刘海屏时由刘海画，否则由菜单栏画。两个外壳都关着时不画。
 @MainActor
 public enum ShellMessageRoute {
+    /// 刘海外壳登记：当前是不是有物理刘海屏。没登记时这一行不由刘海画。
+    public static var notchHasScreen: () -> Bool = { false }
+
     public static func notchPresents(kernel: Kernel) -> Bool {
-        kernel.isEnabled(ShellID.notch) && NotchShell.shared.hasNotchScreen
+        kernel.isEnabled(ShellID.notch) && notchHasScreen()
     }
 
     /// 把一次命令或拖放的结果放进队列。条目和图标用这一次结果自己的，不沿用上一条。
@@ -165,41 +160,6 @@ public enum ShellMessageRoute {
     }
 }
 
-/// 紧凑刘海把提示收成右耳翼一行。岛展开或命令面板开着时不撑胶囊。
-@MainActor
-enum MessageSneak {
-    struct Input {
-        var shows: Bool
-        var showsOnWing: Bool
-        var trailingSpan: CGFloat
-        var extraHeight: CGFloat
-        var message: ShellMessage?
-    }
-
-    static func input(
-        isExpanded: Bool,
-        isAwakened: Bool,
-        geometry: NotchGeometry,
-        showsLeadingWingContent: Bool,
-        showsTrailingWingContent: Bool
-    ) -> Input {
-        guard isAwakened, !isExpanded, !MessageCenter.shared.hidesLoosePrompts,
-              let message = MessageCenter.shared.prompts.first else {
-            return Input(shows: false, showsOnWing: false, trailingSpan: 0, extraHeight: 0, message: nil)
-        }
-        var line = message
-        line.body = message.body.replacingOccurrences(of: "\n", with: " ")
-        let span = IslandLayoutEngine.promptTrailingSpan(
-            geometry: geometry,
-            showsLeadingWingContent: showsLeadingWingContent,
-            showsTrailingWingContent: showsTrailingWingContent,
-            contentWidth: MessageMeasure.inlineWidth(line),
-            fillsCapsule: false
-        )
-        return Input(shows: true, showsOnWing: true, trailingSpan: span, extraHeight: 0, message: message)
-    }
-}
-
 /// 提示这一行的宽度。右耳翼和屏幕底部那一行共用这一处量法。
 enum MessageMeasure {
     static func inlineWidth(_ message: ShellMessage) -> CGFloat {
@@ -258,7 +218,7 @@ struct SneakPromptWing: View {
     }
 }
 
-/// 没有刘海、甲板也没打开时，屏幕底部正中的一行。
+/// 没有刘海、命令面板也没打开时，屏幕底部正中的一行。
 public struct MessageHUDView: View {
     public init() {}
 
@@ -285,7 +245,7 @@ public struct MessageHUDView: View {
                 .panel,
                 in: RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous)
             )
-            // 与甲板相同：玻璃不写 alpha，不透明底留在后面，点击才不会穿到下层窗口。
+            // 玻璃不写 alpha，不透明底留在后面，点击才不会穿到下层窗口。
             .background {
                 RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous)
                     .fill(FluidTheme.ColorPalette.BACKGROUND)

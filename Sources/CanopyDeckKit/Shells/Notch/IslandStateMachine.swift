@@ -21,16 +21,9 @@ public enum IslandState: Equatable, Sendable {
 @Observable
 @MainActor
 public final class IslandStateMachine {
-    /// 从紧凑进入展开时通知视口。一行提示用它知道岛已经铺开。
-    public var onBecameExpanded: (() -> Void)?
     /// 为真时悬停不再把紧凑岛展开。命令面板接管工具页之后保持为真。
     public var suspendHoverExpand = false
-    public private(set) var currentState: IslandState = .compact {
-        didSet {
-            guard currentState.isExpanded, !oldValue.isExpanded else { return }
-            onBecameExpanded?()
-        }
-    }
+    public private(set) var currentState: IslandState = .compact
     /// 当前激活的插槽填充者标识（默认回落插件实况通道）
     public private(set) var activeSurfaceID: IslandSurfaceID = .pluginLive
     /// 冷启动流体唤醒就绪标记（单一真实源：驱动首帧硬件刘海遮蔽与展翼拉伸，按屏持久记忆）

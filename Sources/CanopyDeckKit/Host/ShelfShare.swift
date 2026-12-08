@@ -222,11 +222,6 @@ public enum ShelfHost {
             ])
         }
         ShelfShare.shared.onPresentationChange = { presenting in
-            if presenting {
-                IslandWindowCoordinator.shared.beginSharePresentation()
-            } else {
-                IslandWindowCoordinator.shared.endSharePresentation()
-            }
             ShelfApproach.shared.noteSharePresentation(presenting)
         }
     }

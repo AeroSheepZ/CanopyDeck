@@ -217,7 +217,6 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
         _ = surface.hasCompactTrailingContent
         MainActor.assumeIsolated {
             _ = MessageCenter.shared.prompts
-            _ = MessageCenter.shared.deckVisible
             _ = MessageCenter.shared.paletteVisible
         }
     }

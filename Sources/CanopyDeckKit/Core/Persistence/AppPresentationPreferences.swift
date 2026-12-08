@@ -3,7 +3,7 @@ import Foundation
 import CanopyToolWire
 
 public extension Notification.Name {
-    /// 刘海、设置窗、甲板与 HUD 外观偏好已变更。各窗口各自锁 `appearance`，不改 `NSApp.appearance`。
+    /// 刘海、设置窗、命令面板与 HUD 外观偏好已变更。各窗口各自锁 `appearance`，不改 `NSApp.appearance`。
     static let canopyDeckAppearanceDidChange = Notification.Name("canopyDeckAppearanceDidChange")
 }
 
@@ -49,7 +49,7 @@ public enum AppLanguagePreference: String, Codable, Sendable, CaseIterable, Iden
     }
 }
 
-/// 刘海、设置窗、甲板与 HUD 的外观。只锁窗口 `appearance`，不改 `NSApp.appearance`。
+/// 刘海、设置窗、命令面板与 HUD 的外观。只锁窗口 `appearance`，不改 `NSApp.appearance`。
 public enum AppAppearancePreference: String, Codable, Sendable, CaseIterable, Identifiable {
     case system
     case light

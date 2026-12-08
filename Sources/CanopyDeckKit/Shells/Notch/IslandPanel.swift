@@ -10,7 +10,7 @@ final class IslandPanel: NSPanel {
     static let restingLevel = NSWindow.Level.screenSaver
     static let fileDragLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.draggingWindow)) - 1)
     /// 系统分享窗口在这一层之上。分享开着时岛降到这里，面板才看得见。
-    static let sharingLevel = NSWindow.Level.floating
+    static let sharingLevel = ShelfApproach.sharingWindowLevel
 
     init(contentRect: NSRect, displayID: CGDirectDisplayID) {
         self.displayID = displayID

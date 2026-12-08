@@ -24,6 +24,21 @@ public final class NotchShell: CanopyPlugin {
         IslandWindowCoordinator.shared.start()
         // 悬停不再把岛展开成工具页。紧凑态只留短指标和一行提醒。
         IslandWindowCoordinator.shared.setHoverExpandSuspended(true)
+        ShelfApproach.shared.fileDragChanged = { dragging in
+            if dragging {
+                IslandWindowCoordinator.shared.beginFileDrag()
+            } else {
+                IslandWindowCoordinator.shared.endFileDrag()
+            }
+        }
+        ShelfApproach.shared.occludingPresentationChanged = { presenting in
+            if presenting {
+                IslandWindowCoordinator.shared.beginSharePresentation()
+            } else {
+                IslandWindowCoordinator.shared.endSharePresentation()
+            }
+        }
+        ShellMessageRoute.notchHasScreen = { IslandWindowCoordinator.shared.hasNotchScreen }
         ShelfApproach.shared.start()
         MessageCenter.shared.notePresentationChanged()
     }
@@ -34,6 +49,10 @@ public final class NotchShell: CanopyPlugin {
         IslandWindowCoordinator.shared.claimsCompactDrag = nil
         IslandWindowCoordinator.shared.receiveCompactDrop = nil
         ShelfApproach.shared.stop()
+        ShelfApproach.shared.fileDragChanged = nil
+        ShelfApproach.shared.occludingPresentationChanged = nil
+        IslandWindowCoordinator.shared.endSharePresentation()
+        ShellMessageRoute.notchHasScreen = { false }
         Kernel.shared.removeResultHandler(id: id)
         IslandSurfaceResolver.shared.unregister(id: .pluginToast)
         IslandWindowCoordinator.shared.stop()

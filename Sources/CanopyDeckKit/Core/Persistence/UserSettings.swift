@@ -57,7 +57,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
     public var hasFinishedPermissionOnboarding: Bool
     /// 界面语言。默认跟随系统。
     public var appLanguage: AppLanguagePreference
-    /// 刘海、设置窗与甲板外观。默认跟随系统。岛中心仍用黑盖硬件，外沿跟此项。
+    /// 刘海、设置窗与命令面板外观。默认跟随系统。岛中心仍用黑盖硬件，外沿跟此项。
     public var appAppearance: AppAppearancePreference
     /// 召唤快捷键的默认声明。设置页恢复默认后回到这个值
     public static let DEFAULT_LAUNCHER_SHORTCUT = "ctrl+opt+space"
