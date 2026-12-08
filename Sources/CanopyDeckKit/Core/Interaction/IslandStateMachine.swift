@@ -21,9 +21,9 @@ public enum IslandState: Equatable, Sendable {
 @Observable
 @MainActor
 public final class IslandStateMachine {
-    /// 从紧凑进入展开时通知外壳。菜单栏甲板用它关掉自己，避免两面同时铺开
+    /// 从紧凑进入展开时通知视口。一行提示用它知道岛已经铺开。
     public var onBecameExpanded: (() -> Void)?
-    /// 甲板开着时挡住悬停展开。状态项就在顶边唤出区里，不挡的话甲板刚打开就会被岛盖掉。
+    /// 为真时悬停不再把紧凑岛展开。命令面板接管工具页之后保持为真。
     public var suspendHoverExpand = false
     public private(set) var currentState: IslandState = .compact {
         didSet {

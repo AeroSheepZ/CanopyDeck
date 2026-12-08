@@ -1,19 +1,17 @@
 import AppKit
 
-/// 文件拖近屏幕顶部正中时打开暂存架。这不是悬停：不走悬停定时器。
-/// 刘海开着就展开岛；刘海关着、菜单栏开着就打开甲板。菜单栏图标本身不接收拖放。
+/// 文件拖近屏幕顶部正中时打开命令面板里的暂存架。这不是悬停：不走悬停定时器。
+/// 刘海和菜单栏图标不接收拖放。
 @MainActor
 public final class NotchShelfDrag {
     public static let shared = NotchShelfDrag()
 
-    /// 光标是否落在甲板即将出现的位置，或状态项上。只用来决定要不要把甲板打开。
-    public var deckApproachContains: ((NSPoint) -> Bool)?
-    /// 甲板是不是已经开着。这次拖放自己打开的，松手没放下才收回。
-    public var deckIsVisible: (() -> Bool)?
-    /// 摆出甲板，不抢键。抢键会把系统这次拖放取消。
-    public var presentDeck: (() -> Void)?
-    public var closeDeck: (() -> Void)?
-    /// 系统分享面板打开或关闭。甲板用来把自己降到分享窗口下面。
+    /// 命令面板是不是已经开着。这次拖放自己打开的，松手没放下才收回。
+    public var shelfIsVisible: (() -> Bool)?
+    /// 摆出暂存架，不抢键。抢键会把系统这次拖放取消。
+    public var presentShelf: (() -> Void)?
+    public var closeShelf: (() -> Void)?
+    /// 系统分享面板打开或关闭。命令面板用来把自己降到分享窗口下面。
     public var sharePresentationChanged: ((Bool) -> Void)?
     public static var sharingWindowLevel: NSWindow.Level { IslandPanel.sharingLevel }
 
@@ -23,7 +21,6 @@ public final class NotchShelfDrag {
     private var contentDrag = false
     private var inside = false
     private var openedForDrag = false
-    private var openedDeckForDrag = false
     private var dropped = false
     /// 系统分享开着。这段时间不因为拖放结束而收起。
     private var sharePresented = false
@@ -40,7 +37,7 @@ public final class NotchShelfDrag {
         guard PermissionManager.checkAccessibility() else {
             if !loggedMissingAccessibility {
                 loggedMissingAccessibility = true
-                NSLog("CanopyDeck: 辅助功能未授权，拖近刘海不会打开暂存架")
+                NSLog("CanopyDeck: 辅助功能未授权，拖近屏幕顶部不会打开暂存架")
             }
             return
         }
@@ -72,7 +69,6 @@ public final class NotchShelfDrag {
         contentDrag = false
         inside = false
         openedForDrag = false
-        openedDeckForDrag = false
         dropped = false
         IslandWindowCoordinator.shared.endFileDrag()
     }
@@ -83,13 +79,13 @@ public final class NotchShelfDrag {
         closeTask = nil
     }
 
-    /// 分享面板打开或关闭。收起要让路，甲板也从这里降到分享窗口下面。
+    /// 分享面板打开或关闭。收起要让路，命令面板也从这里降到分享窗口下面。
     func noteSharePresentation(_ presenting: Bool) {
         sharePresented = presenting
         sharePresentationChanged?(presenting)
     }
 
-    /// 紧凑岛接住的文件。先记下已经放下，再入库并展开，不另弹提示。没有标明的拖放时不接。
+    /// 紧凑岛接住的文件。先记下已经放下，再入库并打开命令面板里的暂存架。没有标明的拖放时不接。
     func receiveCompact(_ urls: [URL]) -> Bool {
         guard let id = Kernel.shared.preferredDropID() else { return false }
         noteDropped()
@@ -99,7 +95,7 @@ public final class NotchShelfDrag {
             if let ownerID {
                 Kernel.shared.focus(ownerID: ownerID)
             }
-            NotchShell.shared.expand()
+            self.presentShelf?()
         }
         return true
     }
@@ -120,7 +116,6 @@ public final class NotchShelfDrag {
             inside = false
             dropped = false
             openedForDrag = false
-            openedDeckForDrag = false
         case .leftMouseDragged:
             guard dragging else { return }
             if !contentDrag, dragPasteboard.changeCount != pasteboardCount, hasFileDrag {
@@ -163,44 +158,26 @@ public final class NotchShelfDrag {
     private func entered() {
         closeTask?.cancel()
         closeTask = nil
+        guard Kernel.shared.isEnabled(ShellID.palette) else { return }
         guard let ownerID = Kernel.shared.preferredDropOwnerID() else { return }
-        if opensIsland {
-            if !openedForDrag {
-                openedForDrag = !IslandWindowCoordinator.shared.hasExpandedIsland
-            }
-            Kernel.shared.focus(ownerID: ownerID)
-            NotchShell.shared.expand()
-            return
-        }
-        guard Kernel.shared.isEnabled(ShellID.menuBar) else { return }
-        if !openedDeckForDrag {
-            openedDeckForDrag = !(deckIsVisible?() ?? false)
+        if !openedForDrag {
+            openedForDrag = !(shelfIsVisible?() ?? false)
         }
         Kernel.shared.focus(ownerID: ownerID)
-        presentDeck?()
+        presentShelf?()
     }
 
     private func scheduleClose() {
-        guard openedForDrag || openedDeckForDrag else { return }
+        guard openedForDrag else { return }
         guard !dropped, !sharePresented else { return }
         closeTask?.cancel()
         closeTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(FluidTheme.Timing.SHELF_DRAG_CLOSE_DELAY))
             guard !Task.isCancelled else { return }
-            guard !self.dropped, !self.sharePresented else { return }
-            if self.openedForDrag, !self.inside {
-                self.openedForDrag = false
-                NotchShell.shared.collapse()
-            }
-            if self.openedDeckForDrag {
-                self.openedDeckForDrag = false
-                self.closeDeck?()
-            }
+            guard !self.dropped, !self.sharePresented, !self.inside else { return }
+            self.openedForDrag = false
+            self.closeShelf?()
         }
-    }
-
-    private var opensIsland: Bool {
-        Kernel.shared.isEnabled(ShellID.notch) && NotchShell.shared.hasNotchScreen
     }
 
     private var hasFileDrag: Bool {
@@ -209,22 +186,11 @@ public final class NotchShelfDrag {
     }
 
     private func regionContains(_ point: NSPoint) -> Bool {
-        if opensIsland {
-            return NSScreen.screens.contains { screen in
-                guard let geometry = ScreenManager.shared.geometry(for: screen.displayID), geometry.hasPhysicalNotch else {
-                    return false
-                }
-                return approachRect(on: screen).contains(point)
-            }
-        }
-        if deckApproachContains?(point) == true {
-            return true
-        }
-        return NSScreen.screens.contains { approachRect(on: $0).contains(point) }
+        NSScreen.screens.contains { approachRect(on: $0).contains(point) }
     }
 
-    /// 与展开后的实况页同宽同高，贴在这块屏幕的顶边正中。
-    private func approachRect(on screen: NSScreen) -> NSRect {
+    /// 与展开后的实况页同宽同高，贴在这块屏幕的顶边正中。命令面板拖放时用同一块。
+    public func approachRect(on screen: NSScreen) -> NSRect {
         let width = FluidTheme.Dimension.LAUNCHER_EXPANDED_WIDTH
         let height = FluidTheme.Dimension.DECK_PAGE_HEIGHT
         let frame = screen.frame

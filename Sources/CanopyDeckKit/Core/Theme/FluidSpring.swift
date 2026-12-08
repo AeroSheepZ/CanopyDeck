@@ -60,6 +60,8 @@ public enum FluidTheme {
         public static let MESSAGE_HUD_HEIGHT: CGFloat = 36.0
         /// 启动器与无主槽声明的插件页展开宽度。低于视口上限，并与常见插件主槽同宽，避免进出插件时岛体横跳
         public static let LAUNCHER_EXPANDED_WIDTH: CGFloat = 440.0
+        /// 命令面板圆角。只裁这扇窗口，不改岛的胶囊半径。
+        public static let PALETTE_CORNER_RADIUS: CGFloat = 16.0
         /// 启动器展开高度。实况滚动区用它，且不得大于 `VIEWPORT_HEIGHT`
         public static let LAUNCHER_EXPANDED_HEIGHT: CGFloat = 320.0
         /// 实况页底栏高度。上下留白与 `Chrome.FACE_CARD_PADDING` 相同，中间放下一行按钮。

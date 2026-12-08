@@ -41,6 +41,10 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
     }
     
     override func hitTest(_ point: NSPoint) -> NSView? {
+        // 盖住面板的那一块让开。否则投放落在胶囊上会被岛拒绝，到不了暂存架。
+        if let screenPoint = screenPoint(fromLocal: point), yieldsToPalette(screenPoint) {
+            return nil
+        }
         if let screenPoint = screenPoint(fromLocal: point),
            claimsCompactDrag(at: screenPoint),
            !isExpanded {
@@ -91,12 +95,26 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
         return acceptsShelfDrop(at: point) ? .copy : []
     }
 
-    /// 紧凑时，文件拖进顶部展开页范围也要接住。
+    /// 没有接收者时不接拖放。刘海不接文件，顶部正中交给命令面板。
     private func acceptsShelfDrop(at point: NSPoint) -> Bool {
+        let armed = MainActor.assumeIsolated {
+            IslandWindowCoordinator.shared.receiveCompactDrop != nil
+        }
+        guard armed else { return false }
         if let screenPoint = screenPoint(fromLocal: point), claimsCompactDrag(at: screenPoint), !isExpanded {
             return true
         }
         return currentIslandBounds.contains(point)
+    }
+
+    private func yieldsToPalette(_ screenPoint: NSPoint) -> Bool {
+        MainActor.assumeIsolated {
+            PaletteOcclusion.hitYields(
+                paletteVisible: MessageCenter.shared.paletteVisible,
+                frame: MessageCenter.shared.paletteFrame,
+                screenPoint: screenPoint
+            )
+        }
     }
 
     private func claimsCompactDrag(at screenPoint: NSPoint) -> Bool {
@@ -200,6 +218,7 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
         MainActor.assumeIsolated {
             _ = MessageCenter.shared.prompts
             _ = MessageCenter.shared.deckVisible
+            _ = MessageCenter.shared.paletteVisible
         }
     }
 }

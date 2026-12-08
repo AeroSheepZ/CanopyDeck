@@ -33,9 +33,7 @@ struct IslandHostView: View {
     var screenManager = ScreenManager.shared
     var surfaceResolver = IslandSurfaceResolver.shared
     var settingsStore = SettingsStore.shared
-    /// 最近一次点击展开的时刻。同一次点击里不得接着收起。
-    @State private var lastTapExpandUptime: TimeInterval = 0
-    
+        
     init(displayID: CGDirectDisplayID, stateMachine: IslandStateMachine) {
         self.displayID = displayID
         self.stateMachine = stateMachine
@@ -201,18 +199,10 @@ struct IslandHostView: View {
                 .opacity(layout.opacity)
                 .animation(opacityAnimation(isExpanded: isExpanded), value: layout.opacity)
                 .contentShape(Rectangle())
-                // 点击是与悬停对称的完整通路：紧凑态点击=立即展开，展开态点击岛体=
-                // 显式收起（面板内控件自身的点击先于本手势被其消费，故只有空白区会走到这里）。
-                // 点击**不设驻留**、**不干预悬停定时器**——两个判定源互相撤销对方的未决定时器是 3.2 明文禁止的坑。
+                // 紧凑岛不再点击展开工具页。已经展开时，点空白仍收起，给一行提示留退路。
                 .onTapGesture {
-                    let now = ProcessInfo.processInfo.systemUptime
-                    if isExpanded {
-                        guard now - lastTapExpandUptime >= FluidTheme.Timing.CLICK_TOGGLE_COALESCE else { return }
-                        stateMachine.collapseExplicitly()
-                    } else {
-                        lastTapExpandUptime = now
-                        stateMachine.expandByTap()
-                    }
+                    guard isExpanded else { return }
+                    stateMachine.collapseExplicitly()
                 }
             }
             .offset(x: layout.capsuleOriginX, y: 0)

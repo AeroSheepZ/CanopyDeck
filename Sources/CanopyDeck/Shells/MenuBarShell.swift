@@ -2,14 +2,11 @@ import AppKit
 import CanopyDeckKit
 import SwiftUI
 
-/// 菜单栏点按取消录制快捷键时用的 Esc 键码。与系统 `kVK_Escape` 相同。
-private let DECK_ESCAPE_KEY_CODE: UInt16 = 53
-
-/// 菜单栏外壳。图标旁是短指标。左键打开甲板，右键是设置和退出；有更新时菜单里多一项。
+/// 菜单栏外壳。图标旁是短指标。左键打开命令面板，右键是设置和退出；有更新时菜单里多一项。
 @MainActor
 final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked Sendable {
     let id = ShellID.menuBar
-    let displayName = String(localized: "指标和甲板", bundle: .module)
+    let displayName = String(localized: "指标", bundle: .module)
     let isViewport = true
 
     private var statusItem: NSStatusItem?
@@ -19,12 +16,8 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
     private var settingsWindow: NSWindow?
     /// 本次打开设置窗时的语言草稿；关窗未重启则丢弃。
     private var languageDraft: SettingsLanguageDraft?
-    private var deckPanel: NSPanel?
     private var hudPanel: NSPanel?
-    private var deckMonitors: [Any] = []
     private var appearanceObserver: NSObjectProtocol?
-    /// 关掉甲板时系统会话会再回调一次，避免重入。
-    private var isClosingDeck = false
     /// 换包重启后，设置窗口当时开着就再打开。
     static var settingsVisible = false
     func activate(_ kernel: Kernel) {
@@ -42,33 +35,22 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
             self?.refreshIndicator()
         }
         syncHUD()
-        NotchShelfDrag.shared.deckIsVisible = { [weak self] in
-            self?.isDeckVisible ?? false
+        CommandPaletteShell.shared.statusItemContains = { [weak self] point in
+            self?.statusButtonContains(point) ?? false
         }
-        NotchShelfDrag.shared.deckApproachContains = { [weak self] point in
-            self?.dragApproachContains(point) ?? false
+        CommandPaletteShell.shared.onDismiss = { [weak self] in
+            guard let self else { return }
+            if #available(macOS 27, *) {
+                self.statusItem?.expandedInterfaceSession?.cancel()
+            }
         }
-        NotchShelfDrag.shared.presentDeck = { [weak self] in
-            self?.presentDeckForDrag()
-        }
-        NotchShelfDrag.shared.closeDeck = { [weak self] in
-            self?.closeDeck()
-        }
-        NotchShelfDrag.shared.sharePresentationChanged = { [weak self] presenting in
-            self?.setDeckShareLevel(presenting)
-        }
-        NotchShelfDrag.shared.start()
     }
 
     func deactivate() {
-        NotchShelfDrag.shared.deckIsVisible = nil
-        NotchShelfDrag.shared.deckApproachContains = nil
-        NotchShelfDrag.shared.presentDeck = nil
-        NotchShelfDrag.shared.closeDeck = nil
-        NotchShelfDrag.shared.sharePresentationChanged = nil
-        setDeckShareLevel(false)
-        NotchShelfDrag.shared.stop()
-        closeDeck()
+        if #available(macOS 27, *) {
+            statusItem?.expandedInterfaceSession?.cancel()
+        }
+        CommandPaletteShell.shared.statusItemContains = nil
         closeHUD()
         MessageCenter.shared.onPresentationChange = nil
         ShellUpdateCenter.shared.onChange = nil
@@ -157,89 +139,14 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         if #available(macOS 27, *) {
             return
         }
-        if deckPanel?.isVisible == true {
-            closeDeck()
+        if CommandPaletteShell.shared.isVisible {
+            CommandPaletteShell.shared.close()
         } else {
-            ShellRouter.shared.userRequestedDeck()
+            ShellRouter.shared.userRequestedPalette()
         }
     }
 
-    func presentDeck() {
-        showDeck(makeKey: true)
-    }
-
-    /// 分享面板开着时甲板降到它下面，关掉后回到菜单层。
-    private func setDeckShareLevel(_ presenting: Bool) {
-        deckPanel?.level = presenting ? NotchShelfDrag.sharingWindowLevel : .popUpMenu
-    }
-
-    /// 拖放把甲板打开。不成为键窗，否则系统会取消这次拖放。
-    private func presentDeckForDrag() {
-        if isDeckVisible {
-            deckPanel?.orderFrontRegardless()
-            return
-        }
-        showDeck(makeKey: false)
-    }
-
-    private var isDeckVisible: Bool {
-        deckPanel?.isVisible == true
-    }
-
-    private func showDeck(makeKey: Bool) {
-        let width = FluidTheme.Dimension.LAUNCHER_EXPANDED_WIDTH
-        let height = Self.deckPanelHeight
-        let host = NSHostingView(rootView: DeckPanelView())
-        host.frame = NSRect(x: 0, y: 0, width: width, height: height)
-        host.wantsLayer = true
-        host.layer?.isOpaque = false
-        host.layer?.backgroundColor = NSColor.clear.cgColor
-        host.autoresizingMask = [.width, .height]
-        host.registerForDraggedTypes([.fileURL, .URL, .string])
-        let root = makeDeckBubbleRoot(hosting: host, size: NSSize(width: width, height: height))
-        let panel = deckPanel ?? makeDeckPanel(content: root, acceptsKey: true)
-        panel.contentView = root
-        panel.setContentSize(NSSize(width: width, height: height))
-        deckPanel = panel
-        placeDeck(panel)
-        panel.orderFrontRegardless()
-        if makeKey {
-            panel.makeKey()
-        }
-        NotchShell.shared.setHoverExpandSuspended(true)
-        installDeckMonitors()
-        MessageCenter.shared.deckVisible = true
-    }
-
-    /// 气泡命中容器托住 SwiftUI 宿主，外形外的点击穿透。
-    private func makeDeckBubbleRoot(hosting: NSView, size: NSSize) -> DeckBubbleHitContainer {
-        let root = DeckBubbleHitContainer(frame: NSRect(origin: .zero, size: size))
-        root.tipCenterX = DeckBubbleGeometry.shared.tipCenterX
-        root.tipPointsUp = DeckBubbleGeometry.shared.tipPointsUp
-        hosting.frame = root.bounds
-        root.addSubview(hosting)
-        return root
-    }
-
-    /// 气泡甲板总高：实况页 + 指向状态项的尖角。
-    private static var deckPanelHeight: CGFloat {
-        FluidTheme.Dimension.DECK_PAGE_HEIGHT + FluidTheme.Dimension.DECK_BUBBLE_TIP_HEIGHT
-    }
-
-    func closeDeck() {
-        guard !isClosingDeck else { return }
-        isClosingDeck = true
-        defer { isClosingDeck = false }
-        if #available(macOS 27, *) {
-            statusItem?.expandedInterfaceSession?.cancel()
-        }
-        removeDeckMonitors()
-        deckPanel?.orderOut(nil)
-        NotchShell.shared.setHoverExpandSuspended(false)
-        MessageCenter.shared.deckVisible = false
-    }
-
-    /// 刘海在记结果时这里不记第二份。甲板开着不再另画提示；都没开时在屏幕底部放一行。
+    /// 刘海在记结果时这里不记第二份。命令面板开着不再另画提示；都没开时在屏幕底部放一行。
     private func presentDirectResult(title: String, message: String, isFailure: Bool) {
         guard !ShellMessageRoute.notchPresents(kernel: Kernel.shared) else { return }
         ShellMessageRoute.record(kernel: Kernel.shared, title: title, message: message, isFailure: isFailure)
@@ -294,15 +201,13 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         }
     }
 
-    private func makeDeckPanel(content: NSView, acceptsKey: Bool) -> NSPanel {
-        let panel: NSPanel = acceptsKey
-            ? DeckPanel(contentRect: content.frame)
-            : NSPanel(
-                contentRect: content.frame,
-                styleMask: [.borderless, .nonactivatingPanel],
-                backing: .buffered,
-                defer: false
-            )
+    private func makeHUDPanel(content: NSView) -> NSPanel {
+        let panel = NSPanel(
+            contentRect: content.frame,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
         AppPresentation.applyAppearance(to: panel)
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -332,15 +237,14 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
 
     private func applyAppearancePreference() {
         AppPresentation.applyAppearance(to: settingsWindow)
-        AppPresentation.applyAppearance(to: deckPanel)
         AppPresentation.applyAppearance(to: hudPanel)
     }
 
-    /// 刘海不在、甲板也没开时，在光标所在屏的底部正中放一行。不挂在状态项下面。
+    /// 刘海不在、命令面板也没开时，在光标所在屏的底部正中放一行。不挂在状态项下面。
     private func syncHUD() {
         let visible = Kernel.shared.isEnabled(id)
             && !ShellMessageRoute.notchPresents(kernel: Kernel.shared)
-            && !MessageCenter.shared.deckVisible
+            && !MessageCenter.shared.hidesLoosePrompts
             && MessageCenter.shared.hasPrompts
         guard visible else {
             closeHUD()
@@ -362,7 +266,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         let height = FluidTheme.Dimension.MESSAGE_HUD_HEIGHT
         let host = NSHostingView(rootView: MessageHUDView())
         host.frame = NSRect(x: 0, y: 0, width: width, height: height)
-        let panel = hudPanel ?? makeDeckPanel(content: host, acceptsKey: false)
+        let panel = hudPanel ?? makeHUDPanel(content: host)
         panel.contentView = host
         panel.setContentSize(NSSize(width: width, height: height))
         hudPanel = panel
@@ -379,132 +283,15 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         hudPanel?.orderOut(nil)
     }
 
-    private func placeDeck(_ panel: NSPanel) {
-        guard let placement = deckPlacement(forSize: panel.frame.size) else {
-            panel.center()
-            return
-        }
-        DeckBubbleGeometry.shared.update(
-            tipCenterX: placement.tipCenterX,
-            tipPointsUp: placement.tipPointsUp
-        )
-        if let root = panel.contentView as? DeckBubbleHitContainer {
-            root.tipCenterX = placement.tipCenterX
-            root.tipPointsUp = placement.tipPointsUp
-        }
-        panel.setFrameOrigin(placement.frame.origin)
-    }
-
-    /// 甲板即将占据的屏幕区域（含气泡尖角），外加状态项本身。状态项只负责把甲板唤出来，不接收投放。
-    private func dragApproachContains(_ point: NSPoint) -> Bool {
-        let size = NSSize(
-            width: FluidTheme.Dimension.LAUNCHER_EXPANDED_WIDTH,
-            height: Self.deckPanelHeight
-        )
-        if let placement = deckPlacement(forSize: size),
-           Self.point(point, insideBubbleFrame: placement.frame, tipCenterX: placement.tipCenterX, tipPointsUp: placement.tipPointsUp) {
-            return true
-        }
+    /// 状态项按钮的屏幕矩形。点在图标上时不把命令面板当成点到外面。
+    private func statusButtonContains(_ point: NSPoint) -> Bool {
         guard let button = statusItem?.button, let buttonWindow = button.window else { return false }
         let rect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
         return rect.contains(point)
     }
 
-    /// 气泡甲板屏幕 frame、尖角相对面板 leading 的 x，以及尖角朝向（下方朝上 / 上方朝下）。
-    private func deckPlacement(forSize size: NSSize) -> (frame: NSRect, tipCenterX: CGFloat, tipPointsUp: Bool)? {
-        guard let button = statusItem?.button, let buttonWindow = button.window else { return nil }
-        let rect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
-        guard let screen = buttonWindow.screen ?? NSScreen.main else { return nil }
-        let gap = FluidTheme.Dimension.DECK_BUBBLE_STATUS_GAP
-        var origin = NSPoint(
-            x: rect.midX - size.width / 2,
-            y: rect.minY - size.height - gap
-        )
-        var tipPointsUp = true
-        let visible = screen.visibleFrame
-        origin.x = min(max(origin.x, visible.minX), visible.maxX - size.width)
-        if origin.y < visible.minY {
-            origin.y = rect.maxY + gap
-            tipPointsUp = false
-        }
-        let tipCenterX = rect.midX - origin.x
-        return (NSRect(origin: origin, size: size), tipCenterX, tipPointsUp)
-    }
-
-    /// 屏幕坐标是否落在气泡外形内（与 `DeckBubbleHitContainer` 同源判定）。
-    private static func point(
-        _ point: NSPoint,
-        insideBubbleFrame frame: NSRect,
-        tipCenterX: CGFloat,
-        tipPointsUp: Bool
-    ) -> Bool {
-        guard frame.contains(point) else { return false }
-        let local = CGPoint(x: point.x - frame.minX, y: point.y - frame.minY)
-        return DeckBubbleShape.containsAppKitPoint(
-            local,
-            in: CGRect(origin: .zero, size: frame.size),
-            tipCenterX: tipCenterX,
-            tipPointsUp: tipPointsUp
-        )
-    }
-
-    private func installDeckMonitors() {
-        removeDeckMonitors()
-        let mouse = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            MainActor.assumeIsolated {
-                self?.closeDeckIfOutside()
-            }
-            return event
-        }
-        let key = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard event.keyCode == DECK_ESCAPE_KEY_CODE else { return event }
-            var consumed = false
-            MainActor.assumeIsolated {
-                guard self?.deckPanel?.isKeyWindow == true else { return }
-                self?.closeDeck()
-                consumed = true
-            }
-            return consumed ? nil : event
-        }
-        let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.closeDeckIfOutside()
-            }
-        }
-        deckMonitors = [mouse, key, global].compactMap { $0 }
-    }
-
-    private func removeDeckMonitors() {
-        for monitor in deckMonitors {
-            NSEvent.removeMonitor(monitor)
-        }
-        deckMonitors.removeAll()
-    }
-
-    private func closeDeckIfOutside() {
-        guard let panel = deckPanel, panel.isVisible else { return }
-        let location = NSEvent.mouseLocation
-        let tipCenterX = (panel.contentView as? DeckBubbleHitContainer)?.tipCenterX
-            ?? DeckBubbleGeometry.shared.tipCenterX
-        let tipPointsUp = (panel.contentView as? DeckBubbleHitContainer)?.tipPointsUp
-            ?? DeckBubbleGeometry.shared.tipPointsUp
-        if Self.point(
-            location,
-            insideBubbleFrame: panel.frame,
-            tipCenterX: tipCenterX,
-            tipPointsUp: tipPointsUp
-        ) {
-            return
-        }
-        if let button = statusItem?.button, let buttonWindow = button.window {
-            let rect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
-            if rect.contains(location) { return }
-        }
-        closeDeck()
-    }
-
     func presentSettings() {
-        closeDeck()
+        CommandPaletteShell.shared.close()
         // 窗未关则保持本次语言草稿；重建会把恢复默认已写入的语言当成新 baseline，关窗无法再回滚。
         if languageDraft != nil, let window = settingsWindow {
             AppActivation.setSettingsWindowVisible(true)
@@ -602,70 +389,15 @@ extension MenuBarShell: @MainActor NSStatusItemExpandedInterfaceDelegate {
         _ statusItem: NSStatusItem,
         didBegin session: NSStatusItemExpandedInterfaceSession
     ) {
-        guard Kernel.shared.isEnabled(id) else {
+        guard Kernel.shared.isEnabled(id), Kernel.shared.isEnabled(ShellID.palette) else {
             session.cancel()
             return
         }
-        ShellRouter.shared.userRequestedDeck()
+        ShellRouter.shared.userRequestedPalette()
     }
 
     func statusItemDidEndExpandedInterfaceSession(_ statusItem: NSStatusItem, animated: Bool) {
-        closeDeck()
-    }
-}
-
-/// 无边框面板默认不能成为键窗。甲板打开后要能在搜索框里打字，所以这里放开。
-private final class DeckPanel: NSPanel {
-    init(contentRect: NSRect) {
-        super.init(
-            contentRect: contentRect,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-    }
-
-    override var canBecomeKey: Bool { true }
-
-    override var canBecomeMain: Bool { false }
-}
-
-/// 贴在状态项下面的气泡甲板。尖角对准图标；翻到上方时尖角朝下。
-private struct DeckPanelView: View {
-    private var bubble = DeckBubbleGeometry.shared
-
-    var body: some View {
-        let tipHeight = FluidTheme.Dimension.DECK_BUBBLE_TIP_HEIGHT
-        let shape = DeckBubbleShape(
-            tipCenterX: bubble.tipCenterX,
-            tipPointsUp: bubble.tipPointsUp
-        )
-        Group {
-            if bubble.tipPointsUp {
-                VStack(spacing: 0) {
-                    Color.clear
-                        .frame(height: tipHeight)
-                        .frame(maxWidth: .infinity)
-                    DeckPageView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            } else {
-                VStack(spacing: 0) {
-                    DeckPageView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    Color.clear
-                        .frame(height: tipHeight)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-        }
-        .workbenchBackdrop(.panel, in: shape)
-        // 玻璃不写窗口 alpha。不透明底留在玻璃后面，气泡内点击才进得了这个面板。
-        .background {
-            shape.fill(FluidTheme.ColorPalette.BACKGROUND)
-        }
-        .clipShape(shape)
-        .contentShape(shape)
+        CommandPaletteShell.shared.close()
     }
 }
 

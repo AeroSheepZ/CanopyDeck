@@ -28,7 +28,20 @@ public final class MessageCenter {
             }
         }
     }
-    /// 队列或甲板开合变了。菜单栏外壳用来显隐屏幕底部那一行。
+    /// 命令面板正开着。开着时不另画一行提示。
+    public var paletteVisible = false {
+        didSet {
+            if oldValue != paletteVisible {
+                onPresentationChange?()
+            }
+        }
+    }
+    /// 命令面板在屏幕上的框。没开时为 nil。岛用它把盖住的命中让出去。
+    public var paletteFrame: NSRect?
+
+    /// 甲板或命令面板开着时，紧凑胶囊和屏幕底部那一行都让开。
+    public var hidesLoosePrompts: Bool { deckVisible || paletteVisible }
+    /// 队列或面板开合变了。菜单栏外壳用来显隐屏幕底部那一行。
     public var onPresentationChange: (() -> Void)?
     public var hasPrompts: Bool { !prompts.isEmpty }
 
@@ -152,7 +165,7 @@ public enum ShellMessageRoute {
     }
 }
 
-/// 紧凑刘海把提示收成右耳翼一行。展开页和甲板开着时不撑胶囊，页面上也不另加卡片。
+/// 紧凑刘海把提示收成右耳翼一行。岛展开或命令面板开着时不撑胶囊。
 @MainActor
 enum MessageSneak {
     struct Input {
@@ -170,7 +183,7 @@ enum MessageSneak {
         showsLeadingWingContent: Bool,
         showsTrailingWingContent: Bool
     ) -> Input {
-        guard isAwakened, !isExpanded, !MessageCenter.shared.deckVisible,
+        guard isAwakened, !isExpanded, !MessageCenter.shared.hidesLoosePrompts,
               let message = MessageCenter.shared.prompts.first else {
             return Input(shows: false, showsOnWing: false, trailingSpan: 0, extraHeight: 0, message: nil)
         }

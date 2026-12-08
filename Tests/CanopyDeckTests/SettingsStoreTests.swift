@@ -53,6 +53,7 @@ struct SettingsStoreTests {
         #expect(defaults.showLeadingWingContent == true)
         #expect(defaults.showTrailingWingContent == true)
         #expect(defaults.disabledPluginIDs.isEmpty)
+        #expect(defaults.disabledShellIDs == UserSettings.DEFAULT_DISABLED_SHELL_IDS)
     }
     
     @Test("验证旧版本持久化载荷在新增字段后可兼容解码（schema 演进不清空既有偏好）")

@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// 刘海外壳看到的实况。状态来自内核登记表，展开主槽与菜单栏甲板是同一块内容。
+/// 刘海外壳看到的实况。紧凑态画短指标。展开主槽不再放工具页。
 @MainActor
 final class PluginLiveSurface: IslandSurface {
     private let kernel: Kernel
@@ -30,7 +30,7 @@ final class PluginLiveSurface: IslandSurface {
     }
 
     func expandedMainView(context: IslandSurfaceContext) -> AnyView {
-        AnyView(DeckPageView(kernel: kernel))
+        AnyView(EmptyView())
     }
 
     func compactLeadingView() -> AnyView? {

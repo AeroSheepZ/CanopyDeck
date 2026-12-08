@@ -34,7 +34,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
     public var showTrailingWingContent: Bool
     /// 已被用户停用的插件 ID 集合
     public var disabledPluginIDs: Set<String>
-    /// 被关掉的外壳。空集合表示刘海和菜单栏都开着。
+    /// 被关掉的外壳。缺省关掉刘海。已经写入的空集合仍表示都开着，解码不会把刘海补进去。
     public var disabledShellIDs: Set<String>
     /// 左耳翼和菜单栏图标要显示的状态标识。nil 表示按插件显示顺序取第一条。
     public var leadingStatusID: String?
@@ -42,7 +42,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
     public var pluginOrder: [String]
     /// 插件私有偏好设置（以插件 ID 为一级键的二级命名空间，对齐 docs 6.2）
     public var pluginPreferences: [String: PluginPreferenceValues]
-    /// 召唤快捷键。有物理刘海且刘海外壳开着时只展开岛，否则只打开菜单栏甲板。
+    /// 召唤快捷键。打开命令面板的搜索，不展开刘海。
     public var launcherShortcut: String
     /// 命令快捷键覆盖。键为 `commandShortcutKey(pluginID:commandID:)`。
     /// 缺席表示沿用插件声明；空字符串表示用户明确关掉这条快捷键。
@@ -63,6 +63,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
     public static let DEFAULT_LAUNCHER_SHORTCUT = "ctrl+opt+space"
     /// 平时不占 Dock。关掉这项后图标常驻。
     public static let DEFAULT_HIDE_DOCK_ICON = true
+    /// 新安装和缺失该字段的旧档关掉刘海。命令面板和菜单栏仍开着。
+    public static let DEFAULT_DISABLED_SHELL_IDS: Set<String> = [ShellID.notch]
 
     /// 命令快捷键覆盖的存储键。插件 ID 与命令 ID 都不含斜杠
     public static func commandShortcutKey(pluginID: String, commandID: String) -> String {
@@ -80,7 +82,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         showLeadingWingContent: Bool = true,
         showTrailingWingContent: Bool = true,
         disabledPluginIDs: Set<String> = [],
-        disabledShellIDs: Set<String> = [],
+        disabledShellIDs: Set<String> = DEFAULT_DISABLED_SHELL_IDS,
         leadingStatusID: String? = nil,
         pluginOrder: [String] = [],
         pluginPreferences: [String: PluginPreferenceValues] = [:],

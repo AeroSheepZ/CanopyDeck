@@ -172,14 +172,14 @@ public final class IslandWindowCoordinator {
         return first.displayID
     }
 
-    /// 收起所有已经展开的岛。点状态项打开甲板时调用，避免两面同时铺开。
+    /// 收起所有已经展开的岛。一行提示结束时调用，避免留着空的展开页。
     public func collapseExpandedIslands() {
         for machine in machinesByDisplay.values where machine.currentState.isExpanded {
             machine.collapseExplicitly()
         }
     }
 
-    /// 甲板打开时挡住悬停展开，关掉后恢复。已经排上的展开一并取消。
+    /// 挡住悬停展开。命令面板接管工具页之后，刘海外壳启动时把它设上。
     public func setHoverExpandSuspended(_ suspended: Bool) {
         for machine in machinesByDisplay.values {
             machine.suspendHoverExpand = suspended

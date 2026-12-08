@@ -8,10 +8,6 @@ public final class NotchShell: CanopyPlugin {
     public let id = ShellID.notch
     public let displayName = String(localized: "刘海", bundle: .module)
     public let isViewport = true
-    /// 岛从紧凑进入展开。菜单栏外壳用来关掉甲板。
-    public var onExpanded: (() -> Void)? {
-        didSet { forwardExpanded() }
-    }
 
     private var running = false
 
@@ -23,10 +19,11 @@ public final class NotchShell: CanopyPlugin {
             self?.present(title: title, message: message, isFailure: isFailure)
         }
         running = true
-        forwardExpanded()
-        IslandWindowCoordinator.shared.claimsCompactDrag = { NotchShelfDrag.shared.claims($0) }
-        IslandWindowCoordinator.shared.receiveCompactDrop = { NotchShelfDrag.shared.receiveCompact($0) }
+        IslandWindowCoordinator.shared.claimsCompactDrag = nil
+        IslandWindowCoordinator.shared.receiveCompactDrop = nil
         IslandWindowCoordinator.shared.start()
+        // 悬停不再把岛展开成工具页。紧凑态只留短指标和一行提醒。
+        IslandWindowCoordinator.shared.setHoverExpandSuspended(true)
         NotchShelfDrag.shared.start()
         MessageCenter.shared.notePresentationChanged()
     }
@@ -60,7 +57,7 @@ public final class NotchShell: CanopyPlugin {
         IslandWindowCoordinator.shared.collapseExpandedIslands()
     }
 
-    /// 甲板打开时挡住悬停展开，关掉后恢复。
+    /// 挡住或恢复悬停展开。外壳没在跑时什么都不做。
     public func setHoverExpandSuspended(_ suspended: Bool) {
         guard running else { return }
         IslandWindowCoordinator.shared.setHoverExpandSuspended(suspended)
@@ -75,11 +72,5 @@ public final class NotchShell: CanopyPlugin {
     private func present(title: String, message: String, isFailure: Bool) {
         guard running, ShellMessageRoute.notchPresents(kernel: Kernel.shared) else { return }
         ShellMessageRoute.record(kernel: Kernel.shared, title: title, message: message, isFailure: isFailure)
-    }
-
-    private func forwardExpanded() {
-        IslandWindowCoordinator.shared.onIslandExpanded = { [weak self] in
-            self?.onExpanded?()
-        }
     }
 }

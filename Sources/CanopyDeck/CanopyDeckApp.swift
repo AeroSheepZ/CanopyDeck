@@ -54,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.menuBar = menuBar
         kernel.install(menuBar)
         menuBar.ensureItem()
+        kernel.install(CommandPaletteShell.shared)
         ShellRouter.shared.attach(menuBar: menuBar)
         KernelMCPBridge.start()
         ShellUpdateCenter.shared.onStart = { AppUpdater.shared.begin() }

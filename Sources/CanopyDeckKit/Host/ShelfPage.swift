@@ -3,7 +3,7 @@ import QuickLookUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 暂存架。左侧是一条贴满高度的分享区，其余区域铺开留下的文件、链接和文本。岛和甲板画同一块。
+/// 暂存架。左侧是一条贴满高度的分享区，其余区域铺开留下的文件、链接和文本。命令面板画这一块。
 struct ShelfPage: View {
     private var store: ShelfStore { ShelfStore.shared }
     private var share: ShelfShare { ShelfShare.shared }

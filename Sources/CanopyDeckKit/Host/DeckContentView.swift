@@ -1,18 +1,21 @@
 import AppKit
 import SwiftUI
 
-/// 实况甲板。刘海展开主槽和菜单栏窗口画的是同一块内容。
+/// 一个工具的页。不画插件轨，也不画设置和退出。
 public struct DeckContentView: View {
     var kernel: Kernel
+    /// 指定后只画这一个工具，不跟着当前焦点走。
+    var pinnedOwnerID: String?
     @State private var selectedPanelID: String?
     @State private var finderPreview = FinderTargetPreview()
 
-    public init(kernel: Kernel = .shared) {
+    public init(kernel: Kernel = .shared, pinnedOwnerID: String? = nil) {
         self.kernel = kernel
+        self.pinnedOwnerID = pinnedOwnerID
     }
 
     private var ownerID: String? {
-        kernel.resolvedOwnerID()
+        pinnedOwnerID ?? kernel.resolvedOwnerID()
     }
 
     private var selectedStatus: StatusContribution? {
@@ -27,26 +30,21 @@ public struct DeckContentView: View {
     }
 
     public var body: some View {
-        HStack(alignment: .top, spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
-            if !pageSlots.isEmpty {
-                pluginRail
+        VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
+            if let ownerID {
+                pageTitle(ownerID)
+                pageBody(ownerID: ownerID)
+            } else if let selectedStatus {
+                pageTitle(selectedStatus.ownerID)
+                statusCard(selectedStatus, fills: true)
+            } else {
+                Text("没有正在登记的状态", bundle: .module)
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                    .foregroundStyle(FluidTheme.Ink.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
-            VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
-                if let ownerID {
-                    pageTitle(ownerID)
-                    pageBody(ownerID: ownerID)
-                } else if let selectedStatus {
-                    pageTitle(selectedStatus.ownerID)
-                    statusCard(selectedStatus, fills: true)
-                } else {
-                    Text("没有正在登记的状态", bundle: .module)
-                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                        .foregroundStyle(FluidTheme.Ink.secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -128,67 +126,6 @@ public struct DeckContentView: View {
         return kernel.commands.contains {
             $0.ownerID == ownerID && $0.listed && !$0.showsPage && !claimed.contains($0.id)
         }
-    }
-
-    private var pageSlots: [PluginPageSlot] {
-        kernel.pageSlots()
-    }
-
-    private var pluginRail: some View {
-        ScrollView(.vertical) {
-            VStack(spacing: FluidTheme.Chrome.FACE_CARD_SPACING) {
-                ForEach(pageSlots) { slot in
-                    railButton(slot)
-                }
-            }
-        }
-        .frame(width: FluidTheme.Chrome.RAIL_BUTTON_SIDE)
-    }
-
-    private func railButton(_ slot: PluginPageSlot) -> some View {
-        let selected = isSlotSelected(slot)
-        let name = ownerName(slot.ownerID)
-        let symbol = slotSymbol(slot)
-        let warning = slot.statusID.flatMap { kernel.status(id: $0)?.level.usesAccent } ?? false
-        return Button {
-            if let statusID = slot.statusID {
-                kernel.focus(statusID: statusID)
-            } else {
-                kernel.focus(ownerID: slot.ownerID)
-            }
-        } label: {
-            Image(systemName: symbol)
-                .font(.system(size: FluidTheme.Chrome.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
-                .foregroundStyle(warning ? FluidTheme.ColorPalette.ACCENT : (selected ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary))
-                .frame(width: FluidTheme.Chrome.RAIL_BUTTON_SIDE, height: FluidTheme.Chrome.RAIL_BUTTON_SIDE)
-                .background {
-                    if selected {
-                        Capsule().fill(FluidTheme.Surface.selected)
-                    }
-                }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(PressButtonStyle())
-        .help(name)
-        .accessibilityLabel(name)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private func slotSymbol(_ slot: PluginPageSlot) -> String {
-        if let statusID = slot.statusID, let status = kernel.status(id: statusID) {
-            return status.systemImage
-        }
-        let panel = kernel.panels.first { $0.ownerID == slot.ownerID }
-        let command = kernel.commands.first { $0.ownerID == slot.ownerID }
-        return panel?.systemImage ?? command?.systemImage ?? "square.grid.2x2"
-    }
-
-    /// 有状态的格子跟当前选中的状态走。没有状态的格子，当前插件对上即可。
-    private func isSlotSelected(_ slot: PluginPageSlot) -> Bool {
-        if let statusID = slot.statusID {
-            return kernel.selectedStatusID == statusID
-        }
-        return ownerID == slot.ownerID
     }
 
     private func statusCard(_ status: StatusContribution, fills: Bool) -> some View {
@@ -545,10 +482,14 @@ private func displayPath(_ path: String) -> String {
 }
 
 /// 命令行上的快捷键键帽。度量与设置窗口同一套。
-private struct CommandKeycaps: View {
-    let symbols: [String]
+public struct CommandKeycaps: View {
+    public let symbols: [String]
 
-    var body: some View {
+    public init(symbols: [String]) {
+        self.symbols = symbols
+    }
+
+    public var body: some View {
         HStack(spacing: FluidTheme.Panel.KEYCAP_SPACING) {
             ForEach(symbols, id: \.self) { symbol in
                 Text(symbol)

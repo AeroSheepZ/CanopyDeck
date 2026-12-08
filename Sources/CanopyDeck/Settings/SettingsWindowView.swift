@@ -218,7 +218,7 @@ private struct SettingsPreferencesForm: View {
     }
 }
 
-/// 视图页。刘海和菜单栏，以及召唤、悬停、收起、耳翼。
+/// 视图页。命令面板、刘海和菜单栏，以及召唤、悬停、收起、耳翼。
 @MainActor
 private struct SettingsViewsForm: View {
     var kernel = Kernel.shared
@@ -247,10 +247,17 @@ private struct SettingsViewsForm: View {
 
     var body: some View {
         SettingsPage {
+            SettingsCard(String(localized: "命令面板", bundle: .module)) {
+                settingsToggle(
+                    String(localized: "显示命令面板", bundle: .module),
+                    hint: String(localized: "关掉后，召唤和菜单栏左键不再打开它。直接执行的快捷键和本机助手仍可用。", bundle: .module),
+                    isOn: enabledBinding(ShellID.palette)
+                )
+            }
             SettingsCard(String(localized: "刘海", bundle: .module)) {
                 settingsToggle(
                     String(localized: "显示刘海", bundle: .module),
-                    hint: String(localized: "关掉后，屏幕上不再显示刘海。召唤快捷键改去打开甲板。", bundle: .module),
+                    hint: String(localized: "关掉后，屏幕上不再显示刘海。召唤快捷键仍打开命令面板。", bundle: .module),
                     isOn: enabledBinding(ShellID.notch)
                 )
                 if !kernel.isEnabled(ShellID.notch) {
@@ -272,7 +279,7 @@ private struct SettingsViewsForm: View {
             SettingsCard(String(localized: "外观", bundle: .module)) {
                 SettingsRow(
                     String(localized: "界面外观", bundle: .module),
-                    hint: String(localized: "刘海、甲板与设置窗口共用此项。岛中心仍用黑盖住物理刘海，耳翼向外渐变到此外观色。", bundle: .module)
+                    hint: String(localized: "命令面板、刘海与设置窗口共用此项。岛中心仍用黑盖住物理刘海，耳翼向外渐变到此外观色。", bundle: .module)
                 ) {
                     Picker("", selection: appearanceBinding) {
                         ForEach(AppAppearancePreference.allCases) { option in
@@ -286,8 +293,8 @@ private struct SettingsViewsForm: View {
             }
             SettingsCard(String(localized: "菜单栏", bundle: .module)) {
                 settingsToggle(
-                    String(localized: "指标和甲板", bundle: .module),
-                    hint: String(localized: "不关掉菜单栏图标。关掉后，图标旁不再显示指标，左键不再打开甲板。没有刘海时，召唤也不再打开甲板。右键可以重新启用。", bundle: .module),
+                    String(localized: "指标", bundle: .module),
+                    hint: String(localized: "不关掉菜单栏图标。关掉后，图标旁不再显示指标。左键仍打开命令面板。右键可以重新启用。", bundle: .module),
                     isOn: enabledBinding(ShellID.menuBar)
                 )
             }
@@ -296,7 +303,7 @@ private struct SettingsViewsForm: View {
 
     private var launcherShortcutRow: some View {
         VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
-            SettingsRow(String(localized: "召唤快捷键", bundle: .module), hint: String(localized: "刘海开着时只展开刘海。否则只打开甲板。一次只打开一面。", bundle: .module)) {
+            SettingsRow(String(localized: "召唤快捷键", bundle: .module), hint: String(localized: "打开命令面板的搜索。不展开刘海。", bundle: .module)) {
                 HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                     ShortcutCaptureControl(shortcut: settingsStore.settings.launcherShortcut) { raw in
                         commitLauncherShortcut(raw)
@@ -447,7 +454,7 @@ private struct SettingsPluginsForm: View {
 
     private var tools: [any CanopyPlugin] {
         _ = settingsStore.settings.pluginOrder
-        return kernel.orderedPlugins().filter { !isShell($0.id) && !$0.isService }
+        return kernel.orderedPlugins().filter { !$0.isViewport && !$0.isService }
     }
 
     var body: some View {
@@ -508,7 +515,7 @@ private struct SettingsPluginsForm: View {
 
     private var installedPlugins: some View {
         VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
-            SettingsFootnote(text: String(localized: "随应用带上的和从 GitHub 装上的都在这里。排在前面的，打开后先出现。菜单栏图标和左耳翼显示哪一条，在「视图」里选。", bundle: .module))
+            SettingsFootnote(text: String(localized: "随应用带上的和从 GitHub 装上的都在这里。排在前面的，在命令面板里也排在前面。菜单栏图标和左耳翼显示哪一条，在「视图」里选。", bundle: .module))
             if tools.isEmpty {
                 SettingsFootnote(text: String(localized: "没有插件", bundle: .module))
             } else {
@@ -533,10 +540,6 @@ private struct SettingsPluginsForm: View {
                 }
             )
         }
-    }
-
-    private func isShell(_ id: String) -> Bool {
-        id == ShellID.notch || id == ShellID.menuBar
     }
 }
 
@@ -581,7 +584,7 @@ private struct SettingsAssistantForm: View {
     var body: some View {
         SettingsPage {
             SettingsCard("MCP") {
-                SettingsFootnote(text: String(localized: "本机助手通过 MCP 连接后，只能列出并执行这里打开的命令。关掉不影响刘海、甲板和快捷键。", bundle: .module))
+                SettingsFootnote(text: String(localized: "本机助手通过 MCP 连接后，只能列出并执行这里打开的命令。关掉不影响命令面板、刘海和快捷键。", bundle: .module))
                 if groups.isEmpty {
                     SettingsFootnote(text: String(localized: "没有可以交给助手的命令", bundle: .module))
                 } else {
@@ -935,7 +938,7 @@ private struct PluginSettingsCard: View {
         }
         if showsOpenShortcut {
             SettingsInsetLabel(String(localized: "快捷键", bundle: .module))
-            SettingsFootnote(text: String(localized: "「打开」和「打开页面」只把这个插件展开到刘海或甲板。「直接执行」只做那一件事。「关闭」是不用这个快捷键，「默认」改回插件原来的按键。", bundle: .module))
+            SettingsFootnote(text: String(localized: "「打开」和「打开页面」只在命令面板里打开这个工具。「直接执行」只做那一件事。「关闭」是不用这个快捷键，「默认」改回插件原来的按键。", bundle: .module))
             SettingsRow(String(localized: "打开", bundle: .module), hint: String(localized: "只展开这个插件的主页面", bundle: .module)) {
                 shortcutControls(
                     shortcut: openShortcut,

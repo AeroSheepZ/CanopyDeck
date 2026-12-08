@@ -260,7 +260,9 @@ public final class InteractionMonitor {
             preferences: preferences
         )
         // 平直屏不建岛。唤出区只服务已经有面板的物理刘海屏。
-        let isInSummonZone = geometry.hasPhysicalNotch && geometry.isPointInTopHotZone(location)
+        let isInSummonZone = geometry.hasPhysicalNotch
+            && !machine.suspendHoverExpand
+            && geometry.isPointInTopHotZone(location)
         let isHovering = isInside || isInSummonZone
         
         if isHovering {
