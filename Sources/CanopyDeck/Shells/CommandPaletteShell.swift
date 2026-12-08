@@ -108,30 +108,30 @@ final class CommandPaletteShell: NSObject, CanopyPlugin, @unchecked Sendable {
             }
         }
         observeAppearance()
-        NotchShelfDrag.shared.shelfIsVisible = { [weak self] in
+        ShelfApproach.shared.shelfIsVisible = { [weak self] in
             self?.isVisible ?? false
         }
-        NotchShelfDrag.shared.presentShelf = { [weak self] in
+        ShelfApproach.shared.presentShelf = { [weak self] in
             self?.presentShelf()
         }
-        NotchShelfDrag.shared.closeShelf = { [weak self] in
+        ShelfApproach.shared.closeShelf = { [weak self] in
             self?.close()
         }
-        NotchShelfDrag.shared.sharePresentationChanged = { [weak self] presenting in
-            self?.panel?.level = presenting ? NotchShelfDrag.sharingWindowLevel : .popUpMenu
+        ShelfApproach.shared.sharePresentationChanged = { [weak self] presenting in
+            self?.panel?.level = presenting ? ShelfApproach.sharingWindowLevel : .popUpMenu
         }
-        NotchShelfDrag.shared.start()
+        ShelfApproach.shared.start()
     }
 
     func deactivate() {
         guard running else { return }
         running = false
-        NotchShelfDrag.shared.shelfIsVisible = nil
-        NotchShelfDrag.shared.presentShelf = nil
-        NotchShelfDrag.shared.closeShelf = nil
-        NotchShelfDrag.shared.sharePresentationChanged = nil
+        ShelfApproach.shared.shelfIsVisible = nil
+        ShelfApproach.shared.presentShelf = nil
+        ShelfApproach.shared.closeShelf = nil
+        ShelfApproach.shared.sharePresentationChanged = nil
         panel?.level = .popUpMenu
-        NotchShelfDrag.shared.stop()
+        ShelfApproach.shared.stop()
         close()
         if let appearanceObserver {
             NotificationCenter.default.removeObserver(appearanceObserver)
@@ -239,7 +239,7 @@ final class CommandPaletteShell: NSObject, CanopyPlugin, @unchecked Sendable {
         }
         switch placement {
         case .top:
-            panel.setFrame(NotchShelfDrag.shared.approachRect(on: screen), display: true)
+            panel.setFrame(ShelfApproach.shared.approachRect(on: screen), display: true)
         case .center:
             let visible = screen.visibleFrame
             panel.setFrame(

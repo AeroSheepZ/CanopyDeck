@@ -75,7 +75,7 @@ struct ShelfPage: View {
             }
         }
         .onDrop(of: [.fileURL, .url, .utf8PlainText, .plainText, .image], isTargeted: $trayTargeted) { providers in
-            NotchShelfDrag.shared.noteDropped()
+            ShelfApproach.shared.noteDropped()
             store.add(providers: providers)
             return true
         }
@@ -261,7 +261,7 @@ private final class ShareWellNSView: NSView {
         let urls = Self.fileURLs(from: sender)
         guard !urls.isEmpty else { return false }
         MainActor.assumeIsolated {
-            NotchShelfDrag.shared.noteDropped()
+            ShelfApproach.shared.noteDropped()
         }
         let view = self
         // 拖放会话还没结束时弹出分享，系统会把面板丢掉。等这一轮事件结束再发。

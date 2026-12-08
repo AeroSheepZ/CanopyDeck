@@ -72,14 +72,6 @@ public enum FluidTheme {
             + FluidTheme.Panel.CARD_ROW_SPACING
         /// 实况页总高，含底栏。岛展开胶囊和甲板窗口都取它
         public static let DECK_PAGE_HEIGHT: CGFloat = LAUNCHER_EXPANDED_HEIGHT + DECK_FOOTER_HEIGHT
-        /// 菜单栏气泡甲板顶部尖角高度（指向状态项）。面板总高 = `DECK_PAGE_HEIGHT` + 本值。
-        public static let DECK_BUBBLE_TIP_HEIGHT: CGFloat = 10.0
-        /// 气泡尖角底边宽
-        public static let DECK_BUBBLE_TIP_WIDTH: CGFloat = 18.0
-        /// 气泡尖角顶点与状态项底边之间的空隙
-        public static let DECK_BUBBLE_STATUS_GAP: CGFloat = 2.0
-        /// 一张常驻摘要的高度上限。插件交来的内容更高时由宿主裁掉，避免一张卡片占满启动器。
-        public static let LAUNCHER_CARD_MAX_HEIGHT: CGFloat = 72.0
         /// 常驻吸顶视口最大宽度（充裕容纳展开后的实况页）
         public static let MAX_VIEWPORT_WIDTH: CGFloat = 640.0
         /// 常驻吸顶视口固定高度。要盖住展开后的实况页，并为弹簧形变预留过冲余量。
@@ -180,8 +172,6 @@ public enum FluidTheme {
         }
         /// 品牌强调色（琥珀），唯一出处。只用于警示和一屏里的那一个主操作。
         public static let ACCENT = Color(red: 0.95, green: 0.65, blue: 0.2)
-        /// 状态点「在线/就绪」绿，唯一出处
-        public static let STATUS_ACTIVE_GREEN = Color(red: 0.2, green: 0.85, blue: 0.4)
     }
     
     /// 视图与过渡缩放比例
@@ -225,20 +215,12 @@ public enum FluidTheme {
         public static let PLUGIN_ICON_NAME_SPACING: CGFloat = 6.0
         /// 默认插件面孔名称字号
         public static let PLUGIN_NAME_FONT_SIZE: CGFloat = 11.0
-        /// 默认插件面孔副标题（状态行）字号
-        public static let WING_STATUS_FONT_SIZE: CGFloat = 8.0
-        /// 默认插件面孔状态胶囊内的状态点直径
-        public static let WING_STATUS_DOT_SIZE: CGFloat = 5.0
-        /// 默认插件面孔状态胶囊内状态点与文案之间的间距
-        public static let WING_STATUS_SPACING: CGFloat = 4.0
         /// 默认插件面孔紧凑态状态胶囊内状态点与文案之间的间距
         public static let WING_COMPACT_STATUS_SPACING: CGFloat = 3.0
         /// 默认插件面孔状态胶囊水平内边距
         public static let WING_STATUS_HORIZONTAL_PADDING: CGFloat = 6.0
         /// 默认插件面孔状态胶囊垂直内边距
         public static let WING_STATUS_VERTICAL_PADDING: CGFloat = 2.5
-        /// 默认插件面孔状态胶囊底色白色不透明度
-        public static let WING_STATUS_BACKGROUND_OPACITY: Double = 0.08
         /// 紧凑态耳翼上的指标符号字号。小于切换按钮，也小于菜单栏品牌徽标的画幅
         public static let COMPACT_STATUS_ICON_FONT_SIZE: CGFloat = 11.0
         /// 紧凑态耳翼指标文字字号。与状态项上的指标同大，两行才能放进耳翼高度
@@ -259,60 +241,30 @@ public enum FluidTheme {
         public static let SWITCH_ICON_BACKGROUND_OPACITY: Double = 0.1
         /// 插件自定义右耳翼内容与切换按钮之间的间距
         public static let TRAILING_WING_SPACING: CGFloat = 8.0
-        /// 展开态左耳翼导航按钮图标与文字之间的间距
-        public static let NAV_ICON_TEXT_SPACING: CGFloat = 4.0
-        /// 展开态左耳翼导航按钮字号
-        public static let NAV_FONT_SIZE: CGFloat = 11.0
-        /// 展开态左耳翼导航按钮文字白色不透明度
-        public static let NAV_TEXT_OPACITY: Double = 0.9
-        /// 展开态左耳翼导航按钮水平内边距
-        public static let NAV_HORIZONTAL_PADDING: CGFloat = 8.0
-        /// 展开态左耳翼导航按钮垂直内边距
-        public static let NAV_VERTICAL_PADDING: CGFloat = 3.0
         /// 展开态左耳翼导航按钮底色白色不透明度
         public static let NAV_BACKGROUND_OPACITY: Double = 0.12
-        /// 默认插件面孔紧凑态品牌 Logo 尺寸
-        public static let FACE_COMPACT_LOGO_SIZE: CGFloat = 16.0
         /// 默认插件面孔紧凑态品牌 Logo 圆角半径
         public static let FACE_COMPACT_LOGO_CORNER_RADIUS: CGFloat = 4.0
-        /// 默认插件面孔展开态品牌 Logo 尺寸
-        public static let FACE_EXPANDED_LOGO_SIZE: CGFloat = 20.0
-        /// 默认插件面孔展开态品牌 Logo 圆角半径
-        public static let FACE_EXPANDED_LOGO_CORNER_RADIUS: CGFloat = 5.0
         /// 默认插件面孔状态文案字号（紧凑态「Deck」/ 展开态「活跃」）
         public static let FACE_STATUS_TEXT_FONT_SIZE: CGFloat = 9.0
-        /// 默认插件面孔状态文案白色不透明度
-        public static let FACE_STATUS_TEXT_OPACITY: Double = 0.85
-        /// 默认插件面孔副标题白色不透明度（展开态左耳翼「常驻就绪」）
-        public static let FACE_SUBTITLE_TEXT_OPACITY: Double = 0.55
         /// 默认插件面孔展开态卡片组内部间距
         public static let FACE_CARD_SPACING: CGFloat = 8.0
         /// 默认插件面孔展开态卡片内图文间距
         public static let FACE_CARD_ITEM_SPACING: CGFloat = 6.0
         /// 默认插件面孔展开态卡片内说明与内容行间距
         public static let FACE_CARD_LINE_SPACING: CGFloat = 1.0
-        /// 默认插件面孔展开态图标字号
-        public static let FACE_CARD_ICON_FONT_SIZE: CGFloat = 12.0
         /// 默认插件面孔展开态说明行字号
         public static let FACE_CARD_CAPTION_FONT_SIZE: CGFloat = 9.0
         /// 默认插件面孔展开态内容行字号
         public static let FACE_CARD_TITLE_FONT_SIZE: CGFloat = 11.0
-        /// 默认插件面孔展开态说明行文字白色不透明度
-        public static let FACE_CARD_CAPTION_OPACITY: Double = 0.45
-        /// 默认插件面孔展开态内容行文字白色不透明度
-        public static let FACE_CARD_TITLE_OPACITY: Double = 0.9
         /// 默认插件面孔展开态卡片底色白色不透明度
         public static let FACE_CARD_BACKGROUND_OPACITY: Double = 0.06
-        /// 默认插件面孔展开态卡片圆角半径
-        public static let FACE_CARD_CORNER_RADIUS: CGFloat = 8.0
         /// 默认插件面孔展开态卡片内边距
         public static let FACE_CARD_PADDING: CGFloat = 8.0
         /// 芯片标题的宽度上限。插件名更长时在槽内截断，不把后面的芯片挤出视口。
         public static let CHIP_TITLE_MAX_WIDTH: CGFloat = 88.0
         /// 芯片上指标槽的固定宽度。短读数放得下；更长的在槽内缩小后截断。槽宽不跟指标原文变。
         public static let CHIP_METRIC_SLOT_WIDTH: CGFloat = 64.0
-        /// 实况页左侧图标轨的一格边长。只放符号，名字写在内容区顶上。
-        public static let RAIL_BUTTON_SIDE: CGFloat = 28.0
         /// 访达目标主图标边长
         public static let FINDER_TARGET_ICON_SIZE: CGFloat = 28.0
         /// 访达多项列表里每一行的图标边长
@@ -321,8 +273,6 @@ public enum FluidTheme {
         public static let FINDER_TARGET_MAX_VISIBLE: Int = 4
         /// 紧凑态耳翼槽位最大允许容纳的指示器数量（放不下即截断）
         public static let INDICATOR_MAX_VISIBLE_COUNT: Int = 2
-        /// 紧凑态指示器默认正方图标尺寸
-        public static let INDICATOR_ICON_SIZE: CGFloat = 22.0
         /// 品牌 Logo 默认尺寸
         public static let BRAND_LOGO_DEFAULT_SIZE: CGFloat = 24.0
         /// 品牌 Logo 默认圆角半径
@@ -352,8 +302,6 @@ public enum FluidTheme {
         public static let HOVER_EXPAND_DELAY: TimeInterval = 0.12
         /// 点击展开后，尚未确认光标在岛内时忽略悬停离开的时长。与主面板弹簧响应同值。
         public static let CLICK_EXPAND_SETTLE: TimeInterval = Animation.FLUID_SPRING_RESPONSE
-        /// 同一次点击里展开与收起不得连着发生，只挡住手势被投递两次。
-        public static let CLICK_TOGGLE_COALESCE: TimeInterval = 0.05
         /// 鼠标移出灵动岛后的离开缓冲宽限 (秒)
         public static let COLLAPSE_DELAY: TimeInterval = 0.35
         /// 鼠标事件节流间隔（20ms 对应 50Hz，远足以灵敏捕捉顶边缘）
@@ -369,14 +317,8 @@ public enum FluidTheme {
         public static let COLLAPSE_FADE_DURATION: TimeInterval = 0.20
         /// 收起侧透明度淡出启动延迟：先保持不透明让形状弹簧收缩主导视觉，再进入淡出段
         public static let COLLAPSE_FADE_DELAY: TimeInterval = 0.12
-        /// 插件快照合并窗口。同一窗口内只向渲染树提交一次。
-        public static let SNAPSHOT_MERGE_INTERVAL: TimeInterval = 1.0 / 60.0
-        /// 插件 engaged 实况状态变更去抖窗口（秒，防止焦点瞬间切换横跳）
-        public static let ENGAGED_DEBOUNCE_INTERVAL: TimeInterval = 0.05
         /// 轻提示停留时长。按能读完一行路径来取
         public static let TOAST_DISPLAY_DURATION: TimeInterval = 2.0
-        /// 启动器常驻摘要所需上下文的刷新间隔。只在启动器或对应插件页可见时跑。
-        public static let LAUNCHER_CONTEXT_INTERVAL: TimeInterval = 2.0
         /// 访达目标页可见时，两次读取之间的间隔。上一次读完才开始计时，页面消失即停。
         public static let FINDER_TARGET_REFRESH_INTERVAL: TimeInterval = 2.0
         /// 文件拖进顶部区域后又离开、且没有放下时，暂存架收回前的等待。
@@ -391,8 +333,6 @@ public enum FluidTheme {
     /// 严禁在任一消费方出现未具名的数值字面量，亦严禁另立平行命名空间复制同一数值。
     public enum Panel {
         // MARK: - 容器度量
-        /// 声明式内容树最大递归渲染深度（防御深层嵌套调用栈溢出）
-        public static let CONTENT_TREE_MAX_DEPTH: Int = 10
         /// 分组卡片底部圆角半径
         public static let CARD_CORNER_RADIUS: CGFloat = 8.0
         /// 分组卡片内容内边距
@@ -403,12 +343,8 @@ public enum FluidTheme {
         public static let SECTION_SPACING: CGFloat = 6.0
         /// 相邻分组卡片之间的竖向间距
         public static let SECTION_GAP: CGFloat = 10.0
-        /// 设置面板滚动内容区的顶部外边距
-        public static let PANEL_TOP_PADDING: CGFloat = 2.0
         /// 导航分段控件与下方内容区之间的间距
         public static let NAVIGATION_SPACING: CGFloat = 8.0
-        /// 设置行点击反馈区的底部内边距
-        public static let ROW_HIT_AREA_BOTTOM_PADDING: CGFloat = 4.0
         /// 设置行分隔线厚度
         public static let ROW_DIVIDER_HEIGHT: CGFloat = 1.0
         /// 列表行缩略图边长。图片和文件图标都放进这个正方形。
@@ -427,10 +363,6 @@ public enum FluidTheme {
         public static let KEYCAP_HORIZONTAL_PADDING: CGFloat = 4.0
         /// 插件行图标尺寸
         public static let PLUGIN_ICON_FONT_SIZE: CGFloat = 11.0
-        /// 空态引导卡片图标字号（全部插件被停用时由主槽位承载）
-        public static let PLACEHOLDER_ICON_FONT_SIZE: CGFloat = 22.0
-        /// 空态引导卡片图标与其下方文案之间的竖向间距
-        public static let PLACEHOLDER_ICON_TEXT_SPACING: CGFloat = 8.0
         /// 输入框水平内边距
         public static let INPUT_HORIZONTAL_PADDING: CGFloat = 8.0
         /// 输入框垂直内边距
@@ -455,8 +387,6 @@ public enum FluidTheme {
         public static let TEXT_DISABLED_OPACITY: Double = 0.35
         /// 行内操作按钮底色白色不透明度
         public static let ACTION_BACKGROUND_OPACITY: Double = 0.12
-        /// 行内主操作按钮底色白色不透明度
-        public static let ACTION_PROMINENT_BACKGROUND_OPACITY: Double = 0.22
         
         // MARK: - 字号度量
         /// 分组标题字号
@@ -497,10 +427,6 @@ public enum FluidTheme {
         public static let WAVE_FILL_FLOOR_OPACITY: Double = 0.02
         
         // MARK: - 语义色
-        /// 授权通过状态色。与 `ColorPalette.STATUS_ACTIVE_GREEN` 同一处绿。
-        public static let STATUS_GRANTED_COLOR = ColorPalette.STATUS_ACTIVE_GREEN
-        /// 未授权警示色
-        public static let STATUS_WARNING_COLOR = Color.orange
         /// 插件图标与品牌强调色（琥珀，唯一出处为 `ColorPalette.ACCENT`，此处仅同源引用）
         public static let ACCENT_COLOR = ColorPalette.ACCENT
     }

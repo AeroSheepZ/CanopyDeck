@@ -3,8 +3,8 @@ import AppKit
 /// 文件拖近屏幕顶部正中时打开命令面板里的暂存架。这不是悬停：不走悬停定时器。
 /// 刘海和菜单栏图标不接收拖放。
 @MainActor
-public final class NotchShelfDrag {
-    public static let shared = NotchShelfDrag()
+public final class ShelfApproach {
+    public static let shared = ShelfApproach()
 
     /// 命令面板是不是已经开着。这次拖放自己打开的，松手没放下才收回。
     public var shelfIsVisible: (() -> Bool)?

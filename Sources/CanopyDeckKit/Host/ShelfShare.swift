@@ -227,7 +227,7 @@ public enum ShelfHost {
             } else {
                 IslandWindowCoordinator.shared.endSharePresentation()
             }
-            NotchShelfDrag.shared.noteSharePresentation(presenting)
+            ShelfApproach.shared.noteSharePresentation(presenting)
         }
     }
 }
