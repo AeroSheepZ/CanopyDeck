@@ -8,18 +8,10 @@ import CoreGraphics
 /// 2. 可调量的默认值派生自既有具名常量，不断链、不内联魔数；
 /// 3. 新增可配置项必须在此集中声明，并在 `SettingsLimits` 中配套界限约束。
 public struct UserSettings: Codable, Sendable, Equatable {
-    /// 碰顶悬停展开延迟（毫秒）
-    public var hoverExpandDelayMs: Int
-    /// 光标离开收起延迟（毫秒）
-    public var collapseDelayMs: Int
     /// 登录时自动启动
     public var launchAtLogin: Bool
     /// 是否隐藏 Dock 图标。设置窗口打开期间仍会暂时显示，以便顶部菜单属于本应用。
     public var hideDockIcon: Bool
-    /// 是否允许点击外部区域收起展开态灵动岛
-    public var enableClickOutsideToCollapse: Bool
-    /// 是否允许按下 Escape 键收起展开态灵动岛
-    public var enableEscapeToCollapse: Bool
     /// 紧凑态是否允许左右耳翼展示内容（总开关）
     ///
     /// 展示判定仍是总开关 && 该侧子开关 && 该侧存在紧凑内容（`IslandSurface.compactWingVisibility(settings:)`）。
@@ -72,12 +64,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
     }
     
     public init(
-        hoverExpandDelayMs: Int = Int(FluidTheme.Timing.HOVER_EXPAND_DELAY * 1000),
-        collapseDelayMs: Int = Int(FluidTheme.Timing.COLLAPSE_DELAY * 1000),
         launchAtLogin: Bool = false,
         hideDockIcon: Bool = DEFAULT_HIDE_DOCK_ICON,
-        enableClickOutsideToCollapse: Bool = true,
-        enableEscapeToCollapse: Bool = true,
         showWingContent: Bool = true,
         showLeadingWingContent: Bool = true,
         showTrailingWingContent: Bool = true,
@@ -95,12 +83,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
         appLanguage: AppLanguagePreference = .system,
         appAppearance: AppAppearancePreference = .system
     ) {
-        self.hoverExpandDelayMs = hoverExpandDelayMs
-        self.collapseDelayMs = collapseDelayMs
         self.launchAtLogin = launchAtLogin
         self.hideDockIcon = hideDockIcon
-        self.enableClickOutsideToCollapse = enableClickOutsideToCollapse
-        self.enableEscapeToCollapse = enableEscapeToCollapse
         self.showWingContent = showWingContent
         self.showLeadingWingContent = showLeadingWingContent
         self.showTrailingWingContent = showTrailingWingContent
@@ -120,12 +104,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
     }
     
     private enum CodingKeys: String, CodingKey {
-        case hoverExpandDelayMs
-        case collapseDelayMs
         case launchAtLogin
         case hideDockIcon
-        case enableClickOutsideToCollapse
-        case enableEscapeToCollapse
         case showWingContent
         case showLeadingWingContent
         case showTrailingWingContent
@@ -152,6 +132,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
     /// - `enableExternalHotZone`、`externalHotZoneSpan`、`externalHotZoneDepth` 于岛只保留物理刘海屏时移除。
     ///   平直屏不再建岛，这三项不再参与运行时判定。
     /// - `trailingStatusID` 于右耳翼改为按 `StatusLevel` 提醒时移除。右耳翼不再由用户指定一条状态。
+    /// - `hoverExpandDelayMs`、`collapseDelayMs`、`enableClickOutsideToCollapse`、`enableEscapeToCollapse`
+    ///   于刘海不再悬停展开、也没有展开入口时移除。时序改回具名常量，点击岛外和 Esc 始终收起。
     ///
     /// 旧载荷中的上述字段在此**显式登记为已废弃并忽略**：既不留无出处的字段，
     /// 也不因它们影响其余偏好的解码。
@@ -163,6 +145,10 @@ public struct UserSettings: Codable, Sendable, Equatable {
         case externalHotZoneSpan
         case externalHotZoneDepth
         case trailingStatusID
+        case hoverExpandDelayMs
+        case collapseDelayMs
+        case enableClickOutsideToCollapse
+        case enableEscapeToCollapse
     }
     
     /// 逐字段容错解码：设置 schema 演进后，旧版本持久化 JSON 中缺失的新字段回落至各自默认值，
@@ -172,12 +158,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
         let deprecated = try decoder.container(keyedBy: DeprecatedCodingKeys.self)
         let defaults = UserSettings()
         
-        self.hoverExpandDelayMs = try container.decodeIfPresent(Int.self, forKey: .hoverExpandDelayMs) ?? defaults.hoverExpandDelayMs
-        self.collapseDelayMs = try container.decodeIfPresent(Int.self, forKey: .collapseDelayMs) ?? defaults.collapseDelayMs
         self.launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? defaults.launchAtLogin
         self.hideDockIcon = try container.decodeIfPresent(Bool.self, forKey: .hideDockIcon) ?? defaults.hideDockIcon
-        self.enableClickOutsideToCollapse = try container.decodeIfPresent(Bool.self, forKey: .enableClickOutsideToCollapse) ?? defaults.enableClickOutsideToCollapse
-        self.enableEscapeToCollapse = try container.decodeIfPresent(Bool.self, forKey: .enableEscapeToCollapse) ?? defaults.enableEscapeToCollapse
         self.showWingContent = try container.decodeIfPresent(Bool.self, forKey: .showWingContent) ?? defaults.showWingContent
         self.showLeadingWingContent = try container.decodeIfPresent(Bool.self, forKey: .showLeadingWingContent) ?? defaults.showLeadingWingContent
         self.showTrailingWingContent = try container.decodeIfPresent(Bool.self, forKey: .showTrailingWingContent) ?? defaults.showTrailingWingContent
@@ -202,16 +184,16 @@ public struct UserSettings: Codable, Sendable, Equatable {
         _ = try deprecated.decodeIfPresent(CGFloat.self, forKey: .externalHotZoneSpan)
         _ = try deprecated.decodeIfPresent(CGFloat.self, forKey: .externalHotZoneDepth)
         _ = try deprecated.decodeIfPresent(String.self, forKey: .trailingStatusID)
+        _ = try deprecated.decodeIfPresent(Int.self, forKey: .hoverExpandDelayMs)
+        _ = try deprecated.decodeIfPresent(Int.self, forKey: .collapseDelayMs)
+        _ = try deprecated.decodeIfPresent(Bool.self, forKey: .enableClickOutsideToCollapse)
+        _ = try deprecated.decodeIfPresent(Bool.self, forKey: .enableEscapeToCollapse)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(hoverExpandDelayMs, forKey: .hoverExpandDelayMs)
-        try container.encode(collapseDelayMs, forKey: .collapseDelayMs)
         try container.encode(launchAtLogin, forKey: .launchAtLogin)
         try container.encode(hideDockIcon, forKey: .hideDockIcon)
-        try container.encode(enableClickOutsideToCollapse, forKey: .enableClickOutsideToCollapse)
-        try container.encode(enableEscapeToCollapse, forKey: .enableEscapeToCollapse)
         try container.encode(showWingContent, forKey: .showWingContent)
         try container.encode(showLeadingWingContent, forKey: .showLeadingWingContent)
         try container.encode(showTrailingWingContent, forKey: .showTrailingWingContent)

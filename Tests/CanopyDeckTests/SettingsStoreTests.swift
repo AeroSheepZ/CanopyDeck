@@ -28,14 +28,9 @@ struct SettingsStoreTests {
     func testDefaultSettings() {
         let defaults = makeIsolatedDefaults()
         let store = SettingsStore(userDefaults: defaults)
-        
-        let expectedHoverMs = Int(FluidTheme.Timing.HOVER_EXPAND_DELAY * 1000)
-        let expectedCollapseMs = Int(FluidTheme.Timing.COLLAPSE_DELAY * 1000)
-        
-        #expect(store.settings.hoverExpandDelayMs == expectedHoverMs)
-        #expect(store.settings.collapseDelayMs == expectedCollapseMs)
+
         #expect(store.settings.launchAtLogin == false)
-        #expect(store.settings.enableClickOutsideToCollapse == true)
+        #expect(store.settings.hideDockIcon == UserSettings.DEFAULT_HIDE_DOCK_ICON)
     }
     
     @Test("验证新增偏好字段默认值派生自常量与确定性初始值")
@@ -46,8 +41,6 @@ struct SettingsStoreTests {
         #expect(defaults.launcherShortcut == UserSettings.DEFAULT_LAUNCHER_SHORTCUT)
         #expect(defaults.appLanguage == .system)
         #expect(defaults.appAppearance == .system)
-        #expect(defaults.enableClickOutsideToCollapse == true)
-        #expect(defaults.enableEscapeToCollapse == true)
         #expect(defaults.showWingContent == true)
         // 左右耳翼子开关默认开启（跟随总开关语义）
         #expect(defaults.showLeadingWingContent == true)
@@ -63,14 +56,10 @@ struct SettingsStoreTests {
         let decoded = try JSONDecoder().decode(UserSettings.self, from: payload)
         let defaults = UserSettings()
         
-        // 历史字段完整保留
-        #expect(decoded.hoverExpandDelayMs == 320)
-        #expect(decoded.collapseDelayMs == 800)
+        // 仍在用的历史字段保留。时序字段已经废弃，不进入模型。
         #expect(decoded.launchAtLogin == true)
-        
+
         // 新增字段各自回落至默认值
-        #expect(decoded.enableClickOutsideToCollapse == defaults.enableClickOutsideToCollapse)
-        #expect(decoded.enableEscapeToCollapse == defaults.enableEscapeToCollapse)
         #expect(decoded.showWingContent == defaults.showWingContent)
         // 历史载荷缺失左右子开关字段时各自回落至默认开启
         #expect(decoded.showLeadingWingContent == defaults.showLeadingWingContent)
@@ -120,14 +109,8 @@ struct SettingsStoreTests {
         """.data(using: .utf8))
         
         let decoded = try JSONDecoder().decode(UserSettings.self, from: payload)
-        let defaults = UserSettings()
-        
-        #expect(decoded.hoverExpandDelayMs == 210)
-        #expect(decoded.collapseDelayMs == 640)
+
         #expect(decoded.launchAtLogin == true)
-        // 已废弃的外接屏热区字段既不被读取也不影响其余字段
-        #expect(decoded.enableClickOutsideToCollapse == defaults.enableClickOutsideToCollapse)
-        #expect(decoded.enableEscapeToCollapse == defaults.enableEscapeToCollapse)
         // 附带显示已废弃的 isMotionReduced 时按默认语义解码（该字段已无运行时含义）
         #expect(decoded.showWingContent == false)
         
@@ -139,6 +122,10 @@ struct SettingsStoreTests {
         #expect(!json.contains("enableExternalHotZone"))
         #expect(!json.contains("externalHotZoneSpan"))
         #expect(!json.contains("externalHotZoneDepth"))
+        #expect(!json.contains("hoverExpandDelayMs"))
+        #expect(!json.contains("collapseDelayMs"))
+        #expect(!json.contains("enableClickOutsideToCollapse"))
+        #expect(!json.contains("enableEscapeToCollapse"))
     }
     
     @Test("验证仓储加载历史载荷时保留既有偏好而非整体回落默认")
@@ -150,10 +137,8 @@ struct SettingsStoreTests {
         
         let store = SettingsStore(userDefaults: defaults)
         
-        #expect(store.settings.hoverExpandDelayMs == 320)
-        #expect(store.settings.collapseDelayMs == 800)
         #expect(store.settings.launchAtLogin == true)
-        #expect(store.settings.enableClickOutsideToCollapse == UserSettings().enableClickOutsideToCollapse)
+        #expect(store.settings.showWingContent == UserSettings().showWingContent)
     }
     
     @Test("验证 update 修改并持久化生效")
@@ -163,20 +148,20 @@ struct SettingsStoreTests {
         let store = SettingsStore(userDefaults: defaults)
         
         store.update { settings in
-            settings.hoverExpandDelayMs = 250
+            settings.hideDockIcon = false
             settings.launchAtLogin = true
-            settings.enableEscapeToCollapse = false
+            settings.showWingContent = false
         }
-        
-        #expect(store.settings.hoverExpandDelayMs == 250)
+
+        #expect(store.settings.hideDockIcon == false)
         #expect(store.settings.launchAtLogin == true)
-        #expect(store.settings.enableEscapeToCollapse == false)
-        
+        #expect(store.settings.showWingContent == false)
+
         // 验证重载后的独立 store 能够反序列化得到新值
         let reloadedStore = SettingsStore(userDefaults: defaults)
-        #expect(reloadedStore.settings.hoverExpandDelayMs == 250)
+        #expect(reloadedStore.settings.hideDockIcon == false)
         #expect(reloadedStore.settings.launchAtLogin == true)
-        #expect(reloadedStore.settings.enableEscapeToCollapse == false)
+        #expect(reloadedStore.settings.showWingContent == false)
     }
     
     @Test("验证 set 单字段写入与新增字段持久化")
@@ -209,15 +194,14 @@ struct SettingsStoreTests {
         let store = SettingsStore(userDefaults: defaults)
         
         store.update { settings in
-            settings.hoverExpandDelayMs = 500
+            settings.hideDockIcon = false
             settings.launchAtLogin = true
         }
         #expect(store.settings.launchAtLogin == true)
-        
+
         store.resetToDefaults()
-        
-        let expectedHoverMs = Int(FluidTheme.Timing.HOVER_EXPAND_DELAY * 1000)
-        #expect(store.settings.hoverExpandDelayMs == expectedHoverMs)
+
+        #expect(store.settings.hideDockIcon == UserSettings.DEFAULT_HIDE_DOCK_ICON)
         #expect(store.settings.launchAtLogin == false)
     }
     
@@ -229,8 +213,6 @@ struct SettingsStoreTests {
         let expected = UserSettings()
         
         store.update { settings in
-            settings.enableClickOutsideToCollapse = false
-            settings.enableEscapeToCollapse = false
             settings.showWingContent = false
             settings.showLeadingWingContent = false
             settings.showTrailingWingContent = false

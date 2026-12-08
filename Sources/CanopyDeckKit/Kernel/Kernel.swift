@@ -486,10 +486,15 @@ public final class Kernel {
         }
     }
 
-    /// 对本地助手开放的命令。行内动作不开放。隐藏集合为空时，其余命令全部开放。
+    /// 对本地助手开放的命令。行内动作不开放。停用的工具不开放。隐藏集合为空时，其余命令全部开放。
     public func commandsForLocalAgent() -> [CommandContribution] {
-        let hidden = SettingsStore.shared.settings.mcpHiddenCommandIDs
-        return commands.filter { $0.listed && !hidden.contains($0.id) }
+        let settings = SettingsStore.shared.settings
+        let hidden = settings.mcpHiddenCommandIDs
+        return commands.filter { command in
+            command.listed
+                && !hidden.contains(command.id)
+                && isEnabled(command.ownerID, in: settings)
+        }
     }
 
     public func isEnabled(_ id: String) -> Bool {
@@ -990,6 +995,8 @@ public final class Kernel {
     var settingsProvider: @MainActor () -> UserSettings = { SettingsStore.shared.settings }
 
     private func appendCommandBindings(owner: String, settings: UserSettings, to bindings: inout [HotKeyBinding]) {
+        // 停用的工具不占快捷键。打开快捷键已在 appendOpenShortcut 里按启用过滤，命令快捷键原先不过滤。
+        guard isEnabled(owner, in: settings) else { return }
         for command in commands where command.ownerID == owner {
             guard let shortcut = resolvedShortcut(for: command, settings: settings),
                   let hotKey = GlobalHotKey(shortcut: shortcut) else { continue }

@@ -92,8 +92,7 @@ public final class IslandStateMachine {
             self.currentState = .extended
         }
         self.expandWorkItem = work
-        // 延迟取用户配置（默认值由 FluidTheme.Timing.HOVER_EXPAND_DELAY 派生，单一来源不断链）
-        let expandDelay = TimeInterval(SettingsStore.shared.settings.hoverExpandDelayMs) / 1000.0
+        let expandDelay = FluidTheme.Timing.HOVER_EXPAND_DELAY
         DispatchQueue.main.asyncAfter(
             deadline: .now() + expandDelay,
             execute: work
@@ -145,8 +144,7 @@ public final class IslandStateMachine {
             self.activeSurfaceID = .pluginLive
         }
         self.collapseWorkItem = work
-        // 宽限取用户配置（默认值由 FluidTheme.Timing.COLLAPSE_DELAY 派生，单一来源不断链）
-        let collapseDelay = TimeInterval(SettingsStore.shared.settings.collapseDelayMs) / 1000.0
+        let collapseDelay = FluidTheme.Timing.COLLAPSE_DELAY
         DispatchQueue.main.asyncAfter(
             deadline: .now() + collapseDelay,
             execute: work

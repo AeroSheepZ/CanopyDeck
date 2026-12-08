@@ -282,7 +282,6 @@ public final class InteractionMonitor {
     ) {
         // 点击岛外收起只在**展开态**生效（D7）：紧凑态下一律直接返回，不产生任何额外开销
         guard machine.currentState.isExpanded else { return }
-        guard preferences.enableClickOutsideToCollapse else { return }
         // 岛体内点击交由命中测试后的视图手势分流（点控件 / 点空白区收起），此处只认领岛外
         guard !isCursorInsideIsland(
             location,
@@ -299,7 +298,6 @@ public final class InteractionMonitor {
     /// 键盘语义：Esc 收起展开态。命令热键由系统级注册吞掉，不走这条观察型监视。
     private func handleKeyDown(_ event: NSEvent) {
         guard event.keyCode == Self.ESCAPE_KEY_CODE else { return }
-        guard settingsStore.settings.enableEscapeToCollapse else { return }
         // Esc 属离散全局操作，锚定「光标当前所在屏」，与点击岛外收起同锚点；
         // 拿不到落屏（几何缺失/光标在屏外）一律不动，严禁猜测为某一屏（2.4）
         guard let displayID = pointerDisplayID,

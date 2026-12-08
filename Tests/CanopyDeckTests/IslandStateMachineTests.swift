@@ -167,7 +167,7 @@ struct IslandStateMachineTests {
         // 模拟快速划过热区，立即触发移出取消
         machine.cancelPendingExpand()
         
-        // 等待超过防抖时延上限（SettingsLimits.HOVER_EXPAND_DELAY_MS.upperBound）
+        // 等待超过悬停展开延迟。延迟现在是具名常量，不再跟偏好走。
         try? await Task.sleep(nanoseconds: Self.HOVER_SETTLE_NANOSECONDS)
         
         // 状态必须稳固保持在 compact，不得误展开
@@ -226,9 +226,9 @@ struct IslandStateMachineTests {
         #expect(machine.currentState == .compact)
     }
     
-    /// 等待时长一律取偏好可配区间上限之上，确保结论与用户当前偏好取值无关
-    private static let HOVER_SETTLE_NANOSECONDS = UInt64((SettingsLimits.HOVER_EXPAND_DELAY_MS.upperBound + 200)) * 1_000_000
-    private static let COLLAPSE_SETTLE_NANOSECONDS = UInt64((SettingsLimits.COLLAPSE_DELAY_MS.upperBound + 300)) * 1_000_000
+    /// 等待时长盖过具名延迟，并留出定时器投递余量。
+    private static let HOVER_SETTLE_NANOSECONDS = UInt64((FluidTheme.Timing.HOVER_EXPAND_DELAY + 0.2) * 1_000_000_000)
+    private static let COLLAPSE_SETTLE_NANOSECONDS = UInt64((FluidTheme.Timing.COLLAPSE_DELAY + 0.3) * 1_000_000_000)
     
     @Test("验证 isAwakened 唤醒标记与多屏隔离")
     @MainActor

@@ -5,14 +5,6 @@ public enum SettingsLimits {
     /// 启动器同时展示的常驻摘要上限。搜索框下方放不下更多卡片。
     public static let LAUNCHER_RESIDENT_LIMIT = 2
 
-    /// 悬停展开延迟可调区间（毫秒）
-    public static let HOVER_EXPAND_DELAY_MS: ClosedRange<Int> = 40...600
-    /// 悬停展开延迟步进（毫秒）
-    public static let HOVER_EXPAND_DELAY_STEP_MS: Int = 10
-    /// 收起宽限缓冲可调区间（毫秒）
-    public static let COLLAPSE_DELAY_MS: ClosedRange<Int> = 100...1200
-    /// 收起宽限缓冲步进（毫秒）
-    public static let COLLAPSE_DELAY_STEP_MS: Int = 20
     /// 平直外接屏顶部唤出区跨度可调区间（点）
     ///
     /// 语义：该屏顶部中央这条水平带宽内、高度小于热区深度的区域即唤出区。

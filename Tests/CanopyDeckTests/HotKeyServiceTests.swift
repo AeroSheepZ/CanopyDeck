@@ -42,6 +42,21 @@ struct HotKeyServiceTests {
         #expect(bindings[2].ownerID == HotKeyBinding.summonOwnerID)
     }
 
+    @Test("停用插件的命令快捷键不进绑定表")
+    @MainActor
+    func testDisabledPluginDropsCommandBindings() {
+        let kernel = Kernel()
+        kernel.install(HotKeyFixturePlugin(id: pluginID, displayName: "测试工具"))
+        kernel.replaceCommands(owner: pluginID, with: [
+            command(id: commandID, shortcut: "shift+cmd+k", showsPage: false)
+        ])
+        var settings = UserSettings()
+        settings.disabledPluginIDs = [pluginID]
+
+        let bindings = kernel.makeHotKeyBindings(settings: settings)
+        #expect(bindings.filter { $0.ownerID == pluginID }.isEmpty)
+    }
+
     @Test("服务按绑定表注册，触发后按动作分发，换表后旧快捷键消失")
     @MainActor
     func testRegisterDispatchAndReplace() async {

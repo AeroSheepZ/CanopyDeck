@@ -143,7 +143,7 @@ struct SettingsWindowView: View {
     }
 }
 
-/// 跟视图和插件无关的平台偏好。召唤、悬停和耳翼在视图页。
+/// 跟视图和插件无关的平台偏好。语言只在这一页改，重启也只在这一行。
 @MainActor
 private struct SettingsPreferencesForm: View {
     var languageDraft: SettingsLanguageDraft
@@ -218,7 +218,7 @@ private struct SettingsPreferencesForm: View {
     }
 }
 
-/// 视图页。命令面板、刘海和菜单栏，以及召唤、悬停、收起、耳翼。
+/// 视图页。命令面板、菜单栏、刘海和外观。召唤在命令面板下，指标选择在菜单栏下。
 @MainActor
 private struct SettingsViewsForm: View {
     var kernel = Kernel.shared
@@ -253,6 +253,15 @@ private struct SettingsViewsForm: View {
                     hint: String(localized: "关掉后，召唤和菜单栏左键不再打开它。直接执行的快捷键和本机助手仍可用。", bundle: .module),
                     isOn: enabledBinding(ShellID.palette)
                 )
+                launcherShortcutRow
+            }
+            SettingsCard(String(localized: "菜单栏", bundle: .module)) {
+                settingsToggle(
+                    String(localized: "指标", bundle: .module),
+                    hint: String(localized: "不关掉菜单栏图标。关掉后，图标旁不再显示指标。左键仍打开命令面板。右键可以重新启用。", bundle: .module),
+                    isOn: enabledBinding(ShellID.menuBar)
+                )
+                leadingStatusRow
             }
             SettingsCard(String(localized: "刘海", bundle: .module)) {
                 settingsToggle(
@@ -267,12 +276,6 @@ private struct SettingsViewsForm: View {
                     SettingsInsetLabel(section.title)
                     ForEach(section.rows) { row in
                         notchRow(row)
-                        if row.id == "showLeadingWingContent" {
-                            leadingStatusRow
-                        }
-                    }
-                    if section.id == "summon" {
-                        launcherShortcutRow
                     }
                 }
             }
@@ -290,13 +293,6 @@ private struct SettingsViewsForm: View {
                     .pickerStyle(.menu)
                     .fixedSize()
                 }
-            }
-            SettingsCard(String(localized: "菜单栏", bundle: .module)) {
-                settingsToggle(
-                    String(localized: "指标", bundle: .module),
-                    hint: String(localized: "不关掉菜单栏图标。关掉后，图标旁不再显示指标。左键仍打开命令面板。右键可以重新启用。", bundle: .module),
-                    isOn: enabledBinding(ShellID.menuBar)
-                )
             }
         }
     }
@@ -325,7 +321,7 @@ private struct SettingsViewsForm: View {
     @ViewBuilder
     private var leadingStatusRow: some View {
         if !metricStatuses.isEmpty {
-            SettingsRow(String(localized: "菜单栏图标和左耳翼", bundle: .module), hint: String(localized: "没选时用插件顺序里第一条可作指标的状态。右耳翼只留告警、严重，以及没有标成只提醒的提示", bundle: .module)) {
+            SettingsRow(String(localized: "菜单栏图标和左耳翼", bundle: .module), hint: String(localized: "没选时用插件顺序里第一条可作指标的状态。刘海开着时，左耳翼显示同一条。", bundle: .module)) {
                 Picker("", selection: leadingStatusBinding) {
                     Text("按插件顺序", bundle: .module).tag(String?.none)
                     ForEach(metricStatuses) { status in
@@ -393,14 +389,6 @@ private struct SettingsViewsForm: View {
     @ViewBuilder
     private func notchRow(_ row: NotchPreferenceCatalog.Row) -> some View {
         switch row {
-        case .milliseconds(_, let title, let keyPath, let range, let step):
-            SettingsRow(title) {
-                Stepper(value: settingsStore.binding(keyPath), in: range, step: step) {
-                    Text("\(settingsStore.settings[keyPath: keyPath]) \(NotchPreferenceCatalog.MILLISECONDS_UNIT)")
-                        .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, design: .monospaced))
-                        .foregroundStyle(FluidTheme.Ink.caption)
-                }
-            }
         case .toggle(let id, let title, let hint, let keyPath, let enablement):
             let enabled = NotchPreferenceCatalog.isEnabled(enablement, isNotchedScreen: isNotchedScreen)
             let isOn = wingBinding(id: id, keyPath: keyPath)
@@ -574,7 +562,9 @@ private struct SettingsAssistantForm: View {
 
     private var groups: [(plugin: any CanopyPlugin, commands: [CommandContribution])] {
         _ = settingsStore.settings.pluginOrder
+        _ = settingsStore.settings.disabledPluginIDs
         return kernel.orderedPlugins().compactMap { plugin in
+            guard kernel.isEnabled(plugin.id) else { return nil }
             let commands = kernel.commands.filter { $0.ownerID == plugin.id && $0.listed }
             guard !commands.isEmpty else { return nil }
             return (plugin, commands)
@@ -584,7 +574,7 @@ private struct SettingsAssistantForm: View {
     var body: some View {
         SettingsPage {
             SettingsCard("MCP") {
-                SettingsFootnote(text: String(localized: "本机助手通过 MCP 连接后，只能列出并执行这里打开的命令。关掉不影响命令面板、刘海和快捷键。", bundle: .module))
+                SettingsFootnote(text: String(localized: "本机助手通过 MCP 连接后，只能列出并执行这里打开的命令。关掉只影响助手，不影响命令面板和快捷键。插件页里停用的工具不会出现在这里。", bundle: .module))
                 if groups.isEmpty {
                     SettingsFootnote(text: String(localized: "没有可以交给助手的命令", bundle: .module))
                 } else {
@@ -682,19 +672,12 @@ private struct SettingsSystemForm: View {
                     }
                 }
                 SettingsRow(String(localized: "恢复默认设置", bundle: .module)) {
-                    HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
-                        SettingsActionButton(isResetArmed ? String(localized: "确认恢复", bundle: .module) : String(localized: "恢复", bundle: .module), isProminent: isResetArmed) {
-                            performResetToggle()
-                        }
-                        if languageDraft.needsRelaunch {
-                            SettingsActionButton(
-                                String(localized: "重启 Canopy", bundle: .module),
-                                isProminent: true
-                            ) {
-                                languageDraft.commitAndRelaunch()
-                            }
-                        }
+                    SettingsActionButton(isResetArmed ? String(localized: "确认恢复", bundle: .module) : String(localized: "恢复", bundle: .module), isProminent: isResetArmed) {
+                        performResetToggle()
                     }
+                }
+                if languageDraft.needsRelaunch {
+                    SettingsFootnote(text: String(localized: "语言跟打开这扇窗口时不一样。到「偏好」点「重启 Canopy」才会换上。直接关窗会回到当时的语言。", bundle: .module))
                 }
             }
         }
@@ -752,7 +735,7 @@ private struct SettingsSystemForm: View {
         LoginItemManager.applyCurrentSetting()
         AppActivation.apply()
         AppPresentation.applyAfterRestoreDefaults()
-        // 语言草稿与仓储对齐；若相对打开窗口时的语言有变，旁侧「重启」出现，关窗未重启会滚回 baseline。
+        // 语言草稿与仓储对齐。跟打开窗口时不一样时，这一行下面说明要到偏好页重启；关窗未重启会滚回 baseline。
         languageDraft.syncSelectionFromStore()
     }
 
@@ -791,6 +774,15 @@ private struct PluginSettingsCard: View {
         kernel.isEnabled(pluginID)
     }
 
+    /// 依赖的服务没开着。工具现在不跑，但开关仍表示偏好。
+    private var blockedServiceName: String? {
+        let missing = plugin.serviceDependencies.first { serviceID in
+            !kernel.isEnabled(serviceID) || !kernel.plugins.contains { $0.id == serviceID }
+        }
+        guard let missing else { return nil }
+        return kernel.plugins.first { $0.id == missing }?.displayName ?? missing
+    }
+
     private var hasDetails: Bool {
         page != nil || !commands.isEmpty || installedExternalTool != nil
     }
@@ -806,6 +798,9 @@ private struct PluginSettingsCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
             header
+            if let blockedServiceName {
+                SettingsFootnote(text: String(localized: "依赖的服务「\(blockedServiceName)」已关闭，现在不运行。开关仍是启用偏好：可以关掉，不能在服务关闭时打开。", bundle: .module))
+            }
             if isExpanded, hasDetails {
                 details
             }
@@ -846,6 +841,10 @@ private struct PluginSettingsCard: View {
             Toggle("", isOn: enabledBinding)
                 .toggleStyle(.switch)
                 .labelsHidden()
+                .disabled(!PluginEnableSwitch.allowsToggle(
+                    preferenceEnabled: isPluginEnabled,
+                    serviceBlocked: blockedServiceName != nil
+                ))
         }
     }
 
@@ -995,7 +994,12 @@ private struct PluginSettingsCard: View {
 
     private var enabledBinding: Binding<Bool> {
         Binding(
-            get: { kernel.isEnabled(pluginID) },
+            get: {
+                PluginEnableSwitch.showsOn(
+                    preferenceEnabled: kernel.isEnabled(pluginID),
+                    serviceBlocked: blockedServiceName != nil
+                )
+            },
             set: { kernel.setEnabled($0, id: pluginID) }
         )
     }
