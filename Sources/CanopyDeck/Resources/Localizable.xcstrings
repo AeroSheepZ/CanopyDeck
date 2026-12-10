@@ -2656,6 +2656,22 @@
           }
         }
       }
+    },
+    "命令面板、刘海与设置窗口共用此项。岛中心仍用黑盖住物理刘海。浅色时耳翼是外观色，不再向中心渐变。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命令面板、刘海与设置窗口共用此项。岛中心仍用黑盖住物理刘海。浅色时耳翼是外观色，不再向中心渐变。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared by the command palette, the notch, and the settings window. The center stays black over the hardware notch. In light appearance the wings use this color, with no fade toward the center."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

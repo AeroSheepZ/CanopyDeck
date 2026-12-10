@@ -28,4 +28,12 @@ struct PaletteRegressionTests {
         })
         #expect(order == ["cancel", "hide"])
     }
+
+    @Test("指标关掉后状态项还在，点图标仍算面板内，关面板仍要结束会话")
+    func metricOffKeepsStatusItemLink() {
+        #expect(StatusItemPaletteLink.clickOnItemIsInside(itemPresent: true))
+        #expect(StatusItemPaletteLink.mustEndSessionOnClose(itemPresent: true))
+        #expect(!StatusItemPaletteLink.clickOnItemIsInside(itemPresent: false))
+        #expect(!StatusItemPaletteLink.mustEndSessionOnClose(itemPresent: false))
+    }
 }

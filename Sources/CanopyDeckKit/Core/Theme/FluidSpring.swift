@@ -149,24 +149,51 @@ public enum FluidTheme {
         }
 
         /// 紧凑伸出：黑带对齐物理刘海在胶囊内的真实位置，两侧渐变到 `BACKGROUND`。颜色均不透明。
+        /// 深色外观两端都是黑，这条渐变看不见。浅色改走 `capsuleHardFill`。
         public static func capsuleFillGradient(
             voidLeadingStop: CGFloat,
             voidTrailingStop: CGFloat
         ) -> LinearGradient {
-            let leading = min(max(voidLeadingStop, 0), 1)
-            let trailing = min(max(voidTrailingStop, 0), 1)
-            let lo = min(leading, trailing)
-            let hi = max(leading, trailing)
+            let band = capsuleVoidBand(voidLeadingStop: voidLeadingStop, voidTrailingStop: voidTrailingStop)
             return LinearGradient(
                 stops: [
                     .init(color: BACKGROUND, location: 0),
-                    .init(color: HARDWARE_VOID, location: lo),
-                    .init(color: HARDWARE_VOID, location: hi),
+                    .init(color: HARDWARE_VOID, location: band.lo),
+                    .init(color: HARDWARE_VOID, location: band.hi),
                     .init(color: BACKGROUND, location: 1)
                 ],
                 startPoint: .leading,
                 endPoint: .trailing
             )
+        }
+
+        /// 浅色紧凑伸出：黑只盖物理刘海，两侧是外观色，交界不渐变。
+        public static func capsuleHardFill(
+            voidLeadingStop: CGFloat,
+            voidTrailingStop: CGFloat
+        ) -> LinearGradient {
+            let band = capsuleVoidBand(voidLeadingStop: voidLeadingStop, voidTrailingStop: voidTrailingStop)
+            return LinearGradient(
+                stops: [
+                    .init(color: BACKGROUND, location: 0),
+                    .init(color: BACKGROUND, location: band.lo),
+                    .init(color: HARDWARE_VOID, location: band.lo),
+                    .init(color: HARDWARE_VOID, location: band.hi),
+                    .init(color: BACKGROUND, location: band.hi),
+                    .init(color: BACKGROUND, location: 1)
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+        }
+
+        private static func capsuleVoidBand(
+            voidLeadingStop: CGFloat,
+            voidTrailingStop: CGFloat
+        ) -> (lo: CGFloat, hi: CGFloat) {
+            let leading = min(max(voidLeadingStop, 0), 1)
+            let trailing = min(max(voidTrailingStop, 0), 1)
+            return (min(leading, trailing), max(leading, trailing))
         }
         /// 品牌强调色（琥珀），唯一出处。只用于警示和一屏里的那一个主操作。
         public static let ACCENT = Color(red: 0.95, green: 0.65, blue: 0.2)

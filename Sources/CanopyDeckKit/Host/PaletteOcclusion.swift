@@ -23,3 +23,16 @@ public final class PaletteCloseGate {
         hide()
     }
 }
+
+/// 指标关掉之后，状态项还在。命令面板跟状态项的两条协作不能跟着外壳一起撤掉。
+public enum StatusItemPaletteLink {
+    /// 点在图标上不算点到面板外面。图标还在就要问，不看指标开没开。
+    public static func clickOnItemIsInside(itemPresent: Bool) -> Bool {
+        itemPresent
+    }
+
+    /// 面板自己关上时要结束展开会话。会话没结束，下一次左键只会把上一次收掉，不会再打开面板。
+    public static func mustEndSessionOnClose(itemPresent: Bool) -> Bool {
+        itemPresent
+    }
+}

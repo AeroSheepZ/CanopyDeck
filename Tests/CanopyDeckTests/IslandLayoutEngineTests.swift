@@ -562,12 +562,12 @@ private func joinCurveY(x: CGFloat, drop: CGFloat, in notch: CGRect) -> CGFloat 
     return notch.height + 3 * drop * t * (1 - t)
 }
 
-@Suite("展开岛顶带渐变")
+@Suite("展开岛顶带")
 struct ExpandedIslandBandTests {
-    /// 展开态黑只盖住物理刘海，下沿是一条向下的弧。菜单栏高度上刘海左右保持浅色。
-    @Test("下沿圆弧过渡，菜单栏肩部和主槽保持浅色")
+    /// 浅色展开：黑只盖住物理刘海，下沿不再渐变。菜单栏高度上刘海左右保持浅色。
+    @Test("浅色不在刘海下沿做渐变，肩部和主槽保持浅色")
     @MainActor
-    func testExpandedTopBandFadesAndBodyStaysLight() {
+    func testLightExpandedBandDoesNotFade() {
         let width: CGFloat = 440
         let height: CGFloat = 280
         let notch = CGRect(x: 120, y: 0, width: 200, height: 32)
@@ -620,7 +620,7 @@ struct ExpandedIslandBandTests {
         let inFade = luminance(x: notch.midX, y: (innerSag + outerSag) / 2)
         let body = luminance(x: width / 2, y: height / 2)
         let belowFade = luminance(x: notch.midX, y: outerSag + 10)
-        // 水平色标会把内弧中点以上的整段涂黑。侧点落在内弧之下、外弧之上，必须已经离开纯黑。
+        // 侧点落在原先的弧上。浅色这里也不能再发灰。
         let sideX = notch.minX + 24
         let sideInnerY = joinCurveY(x: sideX, drop: radius * solidStop, in: notch)
         let sideOuterY = joinCurveY(x: sideX, drop: radius, in: notch)
@@ -631,14 +631,13 @@ struct ExpandedIslandBandTests {
         #expect(farWing > 0.85)
         #expect(menuShoulder > 0.85)
         #expect(besideCorner > 0.85)
-        #expect(onSolidArc < 0.15)
-        #expect(inFade > 0.2)
-        #expect(inFade < 0.85)
+        // 这些点原先落在黑弧和灰过渡上。浅色现在必须是外观色。
+        #expect(onSolidArc > 0.85)
+        #expect(inFade > 0.85)
         #expect(body > 0.85)
         #expect(belowFade > 0.85)
-        #expect(aboveSideArc < 0.15)
-        #expect(besideArc > 0.2)
-        #expect(besideArc < 0.85)
+        #expect(aboveSideArc > 0.85)
+        #expect(besideArc > 0.85)
         #expect(belowSideArc > 0.85)
     }
 

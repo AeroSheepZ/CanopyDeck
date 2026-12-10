@@ -282,7 +282,7 @@ private struct SettingsViewsForm: View {
             SettingsCard(String(localized: "外观", bundle: .module)) {
                 SettingsRow(
                     String(localized: "界面外观", bundle: .module),
-                    hint: String(localized: "命令面板、刘海与设置窗口共用此项。岛中心仍用黑盖住物理刘海，耳翼向外渐变到此外观色。", bundle: .module)
+                    hint: String(localized: "命令面板、刘海与设置窗口共用此项。岛中心仍用黑盖住物理刘海。浅色时耳翼是外观色，不再向中心渐变。", bundle: .module)
                 ) {
                     Picker("", selection: appearanceBinding) {
                         ForEach(AppAppearancePreference.allCases) { option in

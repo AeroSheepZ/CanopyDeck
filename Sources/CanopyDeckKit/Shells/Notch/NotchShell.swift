@@ -64,22 +64,10 @@ public final class NotchShell: CanopyPlugin {
         IslandWindowCoordinator.shared.hasNotchScreen
     }
 
-    /// 在刘海屏上展开实况。外壳没在跑时什么都不做。
-    public func expand() {
-        guard running else { return }
-        IslandWindowCoordinator.shared.expandLiveSurface()
-    }
-
     /// 收起已经展开的岛。外壳没在跑时什么都不做。
     public func collapse() {
         guard running else { return }
         IslandWindowCoordinator.shared.collapseExpandedIslands()
-    }
-
-    /// 挡住或恢复悬停展开。外壳没在跑时什么都不做。
-    public func setHoverExpandSuspended(_ suspended: Bool) {
-        guard running else { return }
-        IslandWindowCoordinator.shared.setHoverExpandSuspended(suspended)
     }
 
     /// 辅助功能授权回来之后，补齐光标监听。外壳没在跑时什么都不做。

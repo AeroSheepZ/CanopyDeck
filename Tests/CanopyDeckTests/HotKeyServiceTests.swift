@@ -136,15 +136,12 @@ struct HotKeyServiceTests {
         #expect(kernel.logs.contains { $0.contains("召唤快捷键未注册 cmd+shift+k") })
     }
 
-    @Test("外壳未启动时展开、收起和补监听都不碰视口")
+    @Test("外壳未启动时收起和补监听都不碰视口")
     @MainActor
     func testInactiveNotchShellIgnoresSurfaceRequests() {
         let shell = NotchShell.shared
-        shell.expand()
         shell.collapse()
-        shell.setHoverExpandSuspended(true)
         shell.resumeMonitoring()
-        shell.setHoverExpandSuspended(false)
     }
 
     private func command(

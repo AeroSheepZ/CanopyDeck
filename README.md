@@ -42,6 +42,6 @@ bash /tmp/canopydeck-install.sh
 
 它会在源码仓库和安装包仓库里取较新的一版，核对校验和与签名，再放进「应用程序」。辅助功能和访达自动化仍按应用里的说明询问，需要你自己授权。
 
-从 [源码仓库](https://github.com/AeroSheepZ/CanopyDeck/releases) 或 [安装包仓库](https://github.com/AeroSheepZ/CanopyDeckReleases/releases) 下载 DMG 再打开里面的应用，确认后也会进入「应用程序」并收走安装包；取消则安装包留在原地。这条路径仍会遇到上面的系统提示。已经装好的正式版发现更新后，刘海、甲板底部和设置侧栏会出现更新按钮，点一下下载并重新打开。右键菜单里也有同一项。
+从 [源码仓库](https://github.com/AeroSheepZ/CanopyDeck/releases) 或 [安装包仓库](https://github.com/AeroSheepZ/CanopyDeckReleases/releases) 下载 DMG 再打开里面的应用，确认后也会进入「应用程序」并收走安装包；取消则安装包留在原地。这条路径仍会遇到上面的系统提示。已经装好的正式版发现更新后，菜单栏图标上会出现标记。右键菜单和设置窗口侧栏有同一项，点一下下载并重新打开。
 
 从源码构建见 `AGENTS.md`。

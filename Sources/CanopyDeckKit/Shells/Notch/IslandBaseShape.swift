@@ -170,6 +170,7 @@ struct IslandBaseShape: View {
     let hardwareNotchBounds: CGRect
 
     @Environment(\.self) private var environment
+    @Environment(\.colorScheme) private var colorScheme
 
     init(
         cornerRadius: CGFloat = FluidTheme.CornerRadius.COMPACT_BOTTOM,
@@ -202,16 +203,11 @@ struct IslandBaseShape: View {
                     expandedNotchBand
                 }
             } else {
-                // 紧凑伸出：底层黑 + 水平渐变（中心对齐物理刘海，外沿跟外观）。
+                // 紧凑伸出：底层黑。深色两侧渐变到外观色；浅色是硬边，中心不再发灰。
                 NotchShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
                     .fill(FluidTheme.ColorPalette.HARDWARE_VOID)
                 NotchShape(cornerRadius: cornerRadius, hasPhysicalNotch: hasPhysicalNotch)
-                    .fill(
-                        FluidTheme.ColorPalette.capsuleFillGradient(
-                            voidLeadingStop: voidLeadingStop,
-                            voidTrailingStop: voidTrailingStop
-                        )
-                    )
+                    .fill(compactFill)
             }
 
             // 收拢隐匿态不描边，避免硬件死区露边。
@@ -229,7 +225,21 @@ struct IslandBaseShape: View {
         }
     }
 
-    /// 黑只盖住物理刘海。下沿是一条圆弧，接进岛体。
+    /// 深色紧凑伸出仍用水平渐变。浅色在刘海两侧直接切到外观色。
+    private var compactFill: LinearGradient {
+        if colorScheme == .dark {
+            return FluidTheme.ColorPalette.capsuleFillGradient(
+                voidLeadingStop: voidLeadingStop,
+                voidTrailingStop: voidTrailingStop
+            )
+        }
+        return FluidTheme.ColorPalette.capsuleHardFill(
+            voidLeadingStop: voidLeadingStop,
+            voidTrailingStop: voidTrailingStop
+        )
+    }
+
+    /// 黑只盖住物理刘海。下沿是一条圆弧，接进岛体。浅色不画这条渐变。
     /// 菜单栏高度上，刘海左右仍是外观色。
     ///
     /// 展开态刘海在胶囊内居中，见 `IslandLayoutEngine` 的 `notchX`。
@@ -249,15 +259,22 @@ struct IslandBaseShape: View {
             .allowsHitTesting(false)
     }
 
-    /// 硬件矩形盖住刘海。下沿从左右两端以竖直切线连成一条三次曲线，不向肩部鼓出。
-    /// 纯黑停在内弧上。向外每一层都是同一条曲线，颜色才过渡到 `BACKGROUND`。
+    /// 深色：硬件矩形盖住刘海，下沿用圆弧把黑过渡到外观色。
+    /// 浅色不画这条过渡，只留一块盖住硬件的黑。
     private func drawExpandedNotchJoin(in context: inout GraphicsContext, size: CGSize) {
         let notchWidth = hardwareNotchBounds.width
         let notchHeight = hardwareNotchBounds.height
         guard notchWidth > 0, notchHeight > 0, size.width > 0 else { return }
+        let originX = (size.width - notchWidth) / 2
+        if colorScheme != .dark {
+            context.fill(
+                Path(CGRect(x: originX, y: 0, width: notchWidth, height: notchHeight)),
+                with: .color(FluidTheme.ColorPalette.HARDWARE_VOID)
+            )
+            return
+        }
         let radius = FluidTheme.Dimension.EXPANDED_NOTCH_JOIN_RADIUS
         let solidStop = FluidTheme.Dimension.EXPANDED_NOTCH_JOIN_SOLID_STOP
-        let originX = (size.width - notchWidth) / 2
         let outerDrop = radius
         let innerDrop = radius * solidStop
         let black = FluidTheme.ColorPalette.HARDWARE_VOID.resolve(in: environment)

@@ -158,18 +158,6 @@ public final class IslandWindowCoordinator {
         screenManager.allGeometries.contains(where: \.hasPhysicalNotch)
     }
 
-    /// 快捷键要展开的那块刘海屏：光标正停在刘海屏上就用它，否则用第一块刘海屏。
-    public func preferredNotchDisplayID() -> CGDirectDisplayID? {
-        let notched = screenManager.allGeometries.filter(\.hasPhysicalNotch)
-        guard let first = notched.first else { return nil }
-        let mouseLocation = NSEvent.mouseLocation
-        if let screen = NSScreen.screens.first(where: { NSPointInRect(mouseLocation, $0.frame) }),
-           notched.contains(where: { $0.displayID == screen.displayID }) {
-            return screen.displayID
-        }
-        return first.displayID
-    }
-
     /// 收起所有已经展开的岛。一行提示结束时调用，避免留着空的展开页。
     public func collapseExpandedIslands() {
         for machine in machinesByDisplay.values where machine.currentState.isExpanded {
@@ -235,12 +223,6 @@ public final class IslandWindowCoordinator {
         }
     }
 
-    /// 在刘海屏上展开实况。没有刘海屏时什么都不做。
-    public func expandLiveSurface() {
-        guard let displayID = preferredNotchDisplayID() else { return }
-        showSurface(.pluginLive, on: displayID)
-    }
-    
     /// 对账已连接显示器的面板生命周期
     public func reconcilePanels() {
         let notchGeometries = screenManager.allGeometries.filter(\.hasPhysicalNotch)

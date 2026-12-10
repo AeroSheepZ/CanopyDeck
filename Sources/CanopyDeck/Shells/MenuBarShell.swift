@@ -2,7 +2,7 @@ import AppKit
 import CanopyDeckKit
 import SwiftUI
 
-/// 菜单栏外壳。图标旁是短指标。左键打开命令面板，右键是设置和退出；有更新时菜单里多一项。
+/// 菜单栏外壳。图标旁是短指标。左键打开命令面板，不看指标开没开。右键是设置和退出；有更新时菜单里多一项。
 @MainActor
 final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked Sendable {
     let id = ShellID.menuBar
@@ -35,22 +35,13 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
             self?.refreshIndicator()
         }
         syncHUD()
-        CommandPaletteShell.shared.statusItemContains = { [weak self] point in
-            self?.statusButtonContains(point) ?? false
-        }
-        CommandPaletteShell.shared.onDismiss = { [weak self] in
-            guard let self else { return }
-            if #available(macOS 27, *) {
-                self.statusItem?.expandedInterfaceSession?.cancel()
-            }
-        }
+        attachPaletteLink()
     }
 
     func deactivate() {
         if #available(macOS 27, *) {
             statusItem?.expandedInterfaceSession?.cancel()
         }
-        CommandPaletteShell.shared.statusItemContains = nil
         closeHUD()
         MessageCenter.shared.onPresentationChange = nil
         ShellUpdateCenter.shared.onChange = nil
@@ -73,6 +64,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
             }
             statusItem = item
         }
+        attachPaletteLink()
         refreshIndicator()
     }
 
@@ -132,7 +124,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
     @objc private func statusClicked(_ sender: Any?) {
         let event = NSApp.currentEvent
         let isRight = event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true
-        if isRight || !Kernel.shared.isEnabled(id) {
+        if isRight {
             popUpChromeMenu()
             return
         }
@@ -290,6 +282,23 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
         return rect.contains(point)
     }
 
+    /// 图标还在，这两条就还在。指标开关会停掉外壳，不能把命令面板的点击协作一起撤掉。
+    private func attachPaletteLink() {
+        guard StatusItemPaletteLink.clickOnItemIsInside(itemPresent: statusItem != nil),
+              StatusItemPaletteLink.mustEndSessionOnClose(itemPresent: statusItem != nil) else {
+            return
+        }
+        CommandPaletteShell.shared.statusItemContains = { [weak self] point in
+            self?.statusButtonContains(point) ?? false
+        }
+        CommandPaletteShell.shared.onDismiss = { [weak self] in
+            guard let self else { return }
+            if #available(macOS 27, *) {
+                self.statusItem?.expandedInterfaceSession?.cancel()
+            }
+        }
+    }
+
     func presentSettings() {
         CommandPaletteShell.shared.close()
         // 窗未关则保持本次语言草稿；重建会把恢复默认已写入的语言当成新 baseline，关窗无法再回滚。
@@ -389,7 +398,8 @@ extension MenuBarShell: @MainActor NSStatusItemExpandedInterfaceDelegate {
         _ statusItem: NSStatusItem,
         didBegin session: NSStatusItemExpandedInterfaceSession
     ) {
-        guard Kernel.shared.isEnabled(id), Kernel.shared.isEnabled(ShellID.palette) else {
+        // 指标关掉只是不画数字。左键仍打开命令面板，只要面板本身开着。
+        guard Kernel.shared.isEnabled(ShellID.palette) else {
             session.cancel()
             return
         }
