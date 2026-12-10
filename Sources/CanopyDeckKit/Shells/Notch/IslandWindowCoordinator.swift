@@ -84,13 +84,6 @@ public final class IslandWindowCoordinator {
         machine.showSurface(id)
     }
     
-    /// 切换指定屏幕（或当前光标所在屏幕）灵动岛展开/收起
-    public func toggleIsland(on targetDisplayID: CGDirectDisplayID? = nil) {
-        let displayID = targetDisplayID ?? currentTargetDisplayID
-        guard let machine = machinesByDisplay[displayID] else { return }
-        machine.toggle()
-    }
-    
     /// 获取指定屏幕的视口面板（框架内部使用）
     func panel(for displayID: CGDirectDisplayID) -> IslandPanel? {
         return panelsByDisplay[displayID]

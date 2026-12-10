@@ -19,8 +19,6 @@ public final class PluginToastSurface: IslandSurface {
 
     public init() {}
 
-    public var displayName: String { String(localized: "提示", bundle: .module) }
-
     public var preferredExpandedSize: CGSize {
         CGSize(
             width: FluidTheme.Dimension.TOAST_EXPANDED_WIDTH,

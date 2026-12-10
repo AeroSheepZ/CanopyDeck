@@ -440,7 +440,10 @@ private struct CommandPaletteView: View {
         let statuses = kernel.statuses.map {
             "\($0.ownerID)\t\($0.systemImage)\t\(StatusRole.isIndicator($0))"
         }.joined(separator: "\n")
-        return commands + "\n" + names + "\n" + statuses + "\n" + settings.settings.pluginOrder.joined(separator: ",")
+        let panels = kernel.panels.map {
+            "\($0.id)\t\($0.ownerID)\t\($0.systemImage)"
+        }.joined(separator: "\n")
+        return commands + "\n" + names + "\n" + statuses + "\n" + panels + "\n" + settings.settings.pluginOrder.joined(separator: ",")
     }
 
     private func refreshHits() {
@@ -460,6 +463,7 @@ private struct CommandPaletteView: View {
             let indicator = kernel.statuses.first {
                 $0.ownerID == plugin.id && StatusRole.isIndicator($0)
             }
+            let panel = kernel.panels.first { $0.ownerID == plugin.id }
             return StatusPagePlugin(
                 id: plugin.id,
                 name: plugin.displayName,
@@ -467,7 +471,8 @@ private struct CommandPaletteView: View {
                 isService: plugin.isService,
                 enabled: kernel.isEnabled(plugin.id),
                 hasIndicator: indicator != nil,
-                symbol: indicator?.systemImage ?? ""
+                hasPanel: panel != nil,
+                symbol: indicator?.systemImage ?? panel?.systemImage ?? ""
             )
         }
         model.replaceHits(

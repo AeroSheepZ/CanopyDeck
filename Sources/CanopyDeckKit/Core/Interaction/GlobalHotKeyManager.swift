@@ -125,7 +125,7 @@ public enum GlobalHotKeyError: Error, Equatable, Sendable {
         case .systemRegistrationFailed(let shortcut):
             return (
                 String(localized: "快捷键 \(shortcut) 注册失败", bundle: .module),
-                String(localized: "系统拒绝了这次热键占用，命令仍可从启动器或当前插件的耳翼触发", bundle: .module)
+                String(localized: "系统拒绝了这次热键占用，这条命令仍可从命令面板使用", bundle: .module)
             )
         }
     }

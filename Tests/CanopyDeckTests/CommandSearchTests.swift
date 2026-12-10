@@ -73,6 +73,7 @@ struct CommandSearchTests {
             isService: false,
             enabled: true,
             hasIndicator: true,
+            hasPanel: false,
             symbol: "cpu"
         )
         let clipboard = StatusPagePlugin(
@@ -82,6 +83,7 @@ struct CommandSearchTests {
             isService: false,
             enabled: true,
             hasIndicator: true,
+            hasPanel: false,
             symbol: "doc.on.clipboard"
         )
         let commands = [
@@ -97,20 +99,59 @@ struct CommandSearchTests {
         #expect(hits.first { $0.id == "syspulse.page" }?.title == "系统监控")
     }
 
-    @Test("视窗、服务、停用和没有指标不补页；未列出的打开命令仍要补")
+    @Test("视窗、服务、停用，以及既没有指标也没有面板，不补页；未列出的打开命令仍要补")
     func skipsStatusPageWhenUnavailable() {
         let commands = [
             entry(id: "hidden.page", ownerID: "hidden", ownerName: "Hidden", title: "Page", showsPage: true, listed: false)
         ]
         let plugins = [
-            StatusPagePlugin(id: "notch", name: "刘海", isViewport: true, isService: false, enabled: true, hasIndicator: true, symbol: "circle"),
-            StatusPagePlugin(id: "finder", name: "访达", isViewport: false, isService: true, enabled: true, hasIndicator: true, symbol: "circle"),
-            StatusPagePlugin(id: "off", name: "停用", isViewport: false, isService: false, enabled: false, hasIndicator: true, symbol: "circle"),
-            StatusPagePlugin(id: "bare", name: "无指标", isViewport: false, isService: false, enabled: true, hasIndicator: false, symbol: ""),
-            StatusPagePlugin(id: "hidden", name: "未列出", isViewport: false, isService: false, enabled: true, hasIndicator: true, symbol: "gauge")
+            StatusPagePlugin(id: "notch", name: "刘海", isViewport: true, isService: false, enabled: true, hasIndicator: true, hasPanel: false, symbol: "circle"),
+            StatusPagePlugin(id: "finder", name: "访达", isViewport: false, isService: true, enabled: true, hasIndicator: true, hasPanel: false, symbol: "circle"),
+            StatusPagePlugin(id: "off", name: "停用", isViewport: false, isService: false, enabled: false, hasIndicator: true, hasPanel: true, symbol: "circle"),
+            StatusPagePlugin(id: "bare", name: "无指标", isViewport: false, isService: false, enabled: true, hasIndicator: false, hasPanel: false, symbol: ""),
+            StatusPagePlugin(id: "hidden", name: "未列出", isViewport: false, isService: false, enabled: true, hasIndicator: true, hasPanel: false, symbol: "gauge")
         ]
         let added = CommandSearch.statusPageEntries(plugins: plugins, commands: commands)
         #expect(added.map(\.id) == ["hidden.page"])
         #expect(added.first?.showsPage == true)
+    }
+
+    @Test("只有面板、没有会打开页面的命令时，搜索用工具名打开这一页")
+    func addsPageForPanelWithoutIndicator() {
+        let shelf = StatusPagePlugin(
+            id: "shelf",
+            name: "暂存架",
+            isViewport: false,
+            isService: false,
+            enabled: true,
+            hasIndicator: false,
+            hasPanel: true,
+            symbol: "tray.and.arrow.down"
+        )
+        let clipboard = StatusPagePlugin(
+            id: "clip",
+            name: "剪贴板",
+            isViewport: false,
+            isService: false,
+            enabled: true,
+            hasIndicator: false,
+            hasPanel: true,
+            symbol: "doc.on.clipboard"
+        )
+        let commands = [
+            entry(id: "clip.history", ownerID: "clip", ownerName: "剪贴板", title: "剪贴板历史", showsPage: true)
+        ]
+        let hits = CommandSearch.hits(
+            entries: commands + CommandSearch.statusPageEntries(
+                plugins: [shelf, clipboard],
+                commands: commands
+            ),
+            pluginOrder: ["shelf", "clip"],
+            query: "暂存"
+        )
+        #expect(hits.map(\.id) == ["shelf.page"])
+        #expect(hits.first?.showsPage == true)
+        #expect(hits.first?.title == "暂存架")
+        #expect(hits.first?.systemImage == "tray.and.arrow.down")
     }
 }

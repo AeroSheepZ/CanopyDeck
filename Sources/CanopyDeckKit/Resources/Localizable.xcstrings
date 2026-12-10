@@ -1329,18 +1329,18 @@
         }
       }
     },
-    "系统拒绝了这次热键占用，命令仍可从启动器或当前插件的耳翼触发": {
+    "系统拒绝了这次热键占用，这条命令仍可从命令面板使用": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "系统拒绝了这次热键占用，命令仍可从启动器或当前插件的耳翼触发"
+            "value": "系统拒绝了这次热键占用，这条命令仍可从命令面板使用"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS refused this hot key. The command still runs from the deck or the plugin wing."
+            "value": "macOS refused this hot key. The command can still be used from the command palette."
           }
         }
       }

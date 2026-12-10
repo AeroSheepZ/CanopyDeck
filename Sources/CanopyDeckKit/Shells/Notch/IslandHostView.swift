@@ -71,14 +71,9 @@ struct IslandHostView: View {
         FluidTheme.Animation.EXPANDED_CONTENT_REVEAL
     }
     
-    /// 构建插槽填充上下文：面板借此导航与自我描述，全程无需认识任何其他面板的身份
+    /// 构建插槽填充上下文：只交本屏标识，面板不认识其他面板。
     private func makeContext() -> IslandSurfaceContext {
-        let machine = stateMachine
-        return IslandSurfaceContext(
-            displayID: displayID,
-            showSurface: { id in machine.showSurface(id) },
-            switchableSurfaces: surfaceResolver.switchableSurfaces(excluding: machine.activeSurfaceID)
-        )
+        IslandSurfaceContext(displayID: displayID)
     }
     
     @ViewBuilder
@@ -109,7 +104,6 @@ struct IslandHostView: View {
         )
         let spatial = layout.spatial
         let wingVisible = stateMachine.isAwakened || isExpanded
-        let switchers = isExpanded ? context.switchableSurfaces : []
         let voidStops = FluidTheme.ColorPalette.capsuleVoidBandStops(
             hardwareNotchMinX: spatial.hardwareNotchBounds.minX,
             hardwareNotchWidth: spatial.hardwareNotchBounds.width,
@@ -160,7 +154,6 @@ struct IslandHostView: View {
                                     surface: surface,
                                     context: context,
                                     isExpanded: isExpanded,
-                                    switchers: switchers,
                                     prompt: sneak.showsOnWing ? sneak.message : nil
                                 )
                             }
@@ -254,7 +247,6 @@ struct IslandHostView: View {
         surface: any IslandSurface,
         context: IslandSurfaceContext,
         isExpanded: Bool,
-        switchers: [IslandSwitchDescriptor],
         prompt: ShellMessage?
     ) -> some View {
         if let prompt, !isExpanded {
@@ -266,25 +258,7 @@ struct IslandHostView: View {
                     // 只提供固有尺寸内容：贴外沿排布由组合容器统一施加（见下方 HStack frame）
                     content
                 }
-                
-                // 宿主统一注入的面板切换 chrome：按钮集合完全由已登记的可切换面板决定
-                ForEach(switchers, id: \.id) { target in
-                    Button {
-                        context.showSurface(target.id)
-                    } label: {
-                        Image(systemName: target.iconSystemName)
-                            .font(.system(size: FluidTheme.Chrome.SWITCH_ICON_FONT_SIZE, weight: .semibold))
-                            .foregroundStyle(FluidTheme.Ink.primary.opacity(FluidTheme.Chrome.SWITCH_ICON_OPACITY))
-                            .padding(FluidTheme.Chrome.SWITCH_ICON_PADDING)
-                            .background(FluidTheme.Surface.switchWell)
-                            .clipShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(target.name)
-                }
             }
-            // 贴外沿排布收敛到组合容器这一处：插件内容为 nil 时切换按钮组也恒贴右缘，
-            // 不会因缺少吸收视图而退化为槽内居中（留白始终集中在靠刘海一侧）。
             // 此 frame 是展开态右耳翼「贴可见右边缘」的唯一出处，禁止在各面板内自行内联同义排布。
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
         } else if let content = surface.compactTrailingView() {

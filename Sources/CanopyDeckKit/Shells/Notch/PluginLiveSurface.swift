@@ -10,8 +10,6 @@ final class PluginLiveSurface: IslandSurface {
         self.kernel = kernel ?? .shared
     }
 
-    var displayName: String { String(localized: "实况", bundle: .module) }
-
     var preferredExpandedSize: CGSize {
         CGSize(
             width: FluidTheme.Dimension.LAUNCHER_EXPANDED_WIDTH,

@@ -20,9 +20,4 @@ public extension IslandSurfaceID {
     /// 插件实况通道：由 PluginRegistry 按激活仲裁规则填充
     /// 属宿主内建通道而非具体面板，故标识由支持层自身声明
     static let pluginLive = IslandSurfaceID("com.canopydeck.surface.plugin-live")
-
-    /// 旧命令面板标识前缀。注销时仍按插件 ID 成批移除。
-    func isPluginCommand(forPluginID pluginID: String) -> Bool {
-        rawValue.hasPrefix("com.canopydeck.surface.command.\(pluginID).")
-    }
 }

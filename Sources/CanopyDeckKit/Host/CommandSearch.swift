@@ -61,7 +61,7 @@ public struct CommandSearchHit: Equatable, Identifiable, Sendable {
     }
 }
 
-/// 有指标、但没有一条会打开页面的命令。搜索用工具名补一条只打开页面的结果，不另登记命令。
+/// 有指标或面板、但没有一条会打开页面的已列出命令。搜索用工具名补一条只打开页面的结果，不另登记命令。
 public struct StatusPagePlugin: Equatable, Sendable {
     public var id: String
     public var name: String
@@ -69,6 +69,7 @@ public struct StatusPagePlugin: Equatable, Sendable {
     public var isService: Bool
     public var enabled: Bool
     public var hasIndicator: Bool
+    public var hasPanel: Bool
     public var symbol: String
 
     public init(
@@ -78,6 +79,7 @@ public struct StatusPagePlugin: Equatable, Sendable {
         isService: Bool,
         enabled: Bool,
         hasIndicator: Bool,
+        hasPanel: Bool,
         symbol: String
     ) {
         self.id = id
@@ -86,6 +88,7 @@ public struct StatusPagePlugin: Equatable, Sendable {
         self.isService = isService
         self.enabled = enabled
         self.hasIndicator = hasIndicator
+        self.hasPanel = hasPanel
         self.symbol = symbol
     }
 }
@@ -102,7 +105,8 @@ public enum CommandSearch {
     ) -> [CommandSearchEntry] {
         let opened = Set(commands.filter { $0.listed && $0.showsPage }.map(\.ownerID))
         return plugins.compactMap { plugin in
-            guard plugin.enabled, !plugin.isViewport, !plugin.isService, plugin.hasIndicator else { return nil }
+            guard plugin.enabled, !plugin.isViewport, !plugin.isService else { return nil }
+            guard plugin.hasIndicator || plugin.hasPanel else { return nil }
             guard !opened.contains(plugin.id) else { return nil }
             return CommandSearchEntry(
                 id: statusPageID(ownerID: plugin.id),

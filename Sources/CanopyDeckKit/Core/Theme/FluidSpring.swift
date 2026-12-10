@@ -226,7 +226,7 @@ public enum FluidTheme {
         public static let WING_STATUS_HORIZONTAL_PADDING: CGFloat = 6.0
         /// 默认插件面孔状态胶囊垂直内边距
         public static let WING_STATUS_VERTICAL_PADDING: CGFloat = 2.5
-        /// 紧凑态耳翼上的指标符号字号。小于切换按钮，也小于菜单栏品牌徽标的画幅
+        /// 紧凑态耳翼上的指标符号字号。小于菜单栏品牌徽标的画幅
         public static let COMPACT_STATUS_ICON_FONT_SIZE: CGFloat = 11.0
         /// 紧凑态耳翼指标文字字号。与状态项上的指标同大，两行才能放进耳翼高度
         public static let COMPACT_STATUS_TEXT_FONT_SIZE: CGFloat = 8.0
@@ -236,15 +236,9 @@ public enum FluidTheme {
         public static let COMPACT_STATUS_LINE_SPACING: CGFloat = 0.0
         /// 紧凑态单行指标的行高。压到字号附近，避免上下行被默认行盒撑开
         public static let COMPACT_STATUS_LINE_HEIGHT: CGFloat = 9.0
-        /// 面板切换按钮图标字号
-        public static let SWITCH_ICON_FONT_SIZE: CGFloat = 11.0
-        /// 面板切换按钮图标内边距
-        public static let SWITCH_ICON_PADDING: CGFloat = 5.0
-        /// 面板切换按钮图标白色不透明度
-        public static let SWITCH_ICON_OPACITY: Double = 0.7
-        /// 面板切换按钮底色白色不透明度
+        /// 选中井格底色不透明度
         public static let SWITCH_ICON_BACKGROUND_OPACITY: Double = 0.1
-        /// 插件自定义右耳翼内容与切换按钮之间的间距
+        /// 展开态右耳翼里并排内容的间距
         public static let TRAILING_WING_SPACING: CGFloat = 8.0
         /// 展开态左耳翼导航按钮底色白色不透明度
         public static let NAV_BACKGROUND_OPACITY: Double = 0.12
@@ -495,7 +489,7 @@ public enum FluidTheme {
             light: { NSColor.black.withAlphaComponent(Panel.METER_TRACK_OPACITY) },
             dark: { NSColor.white.withAlphaComponent(Panel.METER_TRACK_OPACITY) }
         )
-        /// 选中井格/切换底，度量同源 `Chrome.SWITCH_ICON_BACKGROUND_OPACITY`。
+        /// 选中井格底，度量同源 `Chrome.SWITCH_ICON_BACKGROUND_OPACITY`。
         public static let switchWell = FluidTheme.adaptiveColor(
             light: { NSColor.black.withAlphaComponent(Chrome.SWITCH_ICON_BACKGROUND_OPACITY) },
             dark: { NSColor.white.withAlphaComponent(Chrome.SWITCH_ICON_BACKGROUND_OPACITY) }
