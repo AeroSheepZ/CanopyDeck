@@ -6,6 +6,13 @@ import WebKit
 /// 采用 StableViewport 模式：窗口 Frame 固定且常驻吸顶，杜绝频繁创建/销毁导致的渲染撕裂
 final class IslandPanel: NSPanel {
     let displayID: CGDirectDisplayID
+    /// 刘海固定深色。不读 `appAppearance`，浅色界面下也和物理刘海同色。
+    static let appearanceLock: NSAppearance = {
+        guard let appearance = NSAppearance(named: .darkAqua) else {
+            fatalError("系统缺少深色外观")
+        }
+        return appearance
+    }()
     /// 平时高于全屏窗口。拖放进行时必须降到拖放影像下面，影像才能盖住岛，系统也才会把投放交过来。
     static let restingLevel = NSWindow.Level.screenSaver
     static let fileDragLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.draggingWindow)) - 1)
@@ -22,8 +29,8 @@ final class IslandPanel: NSPanel {
         )
         
         // 1. 窗口外观与全透明度保证
-        // 跟 appAppearance：中心黑盖硬件，耳翼/外沿用自适应 BACKGROUND；只锁面板不改 NSApp.appearance。
-        self.appearance = SettingsStore.shared.settings.appAppearance.windowAppearance
+        // 刘海不跟界面外观。始终深色，和物理刘海同色。只锁这块面板，不改 NSApp.appearance。
+        self.appearance = Self.appearanceLock
         self.isOpaque = false
         self.backgroundColor = .clear
         self.hasShadow = false

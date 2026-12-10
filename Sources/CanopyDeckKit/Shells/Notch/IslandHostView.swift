@@ -119,7 +119,7 @@ struct IslandHostView: View {
         ZStack(alignment: .topLeading) {
             VStack(spacing: 0) {
                 ZStack(alignment: .top) {
-                    // 1. 底座：收拢隐匿纯黑；紧凑伸出深色渐变、浅色硬边；展开时浅色只盖硬件刘海
+                    // 1. 底座：收拢隐匿纯黑；伸出与展开都是深色，和物理刘海同色
                     IslandBaseShape(
                         cornerRadius: layout.bottomCornerRadius,
                         hasPhysicalNotch: geometry.hasPhysicalNotch,

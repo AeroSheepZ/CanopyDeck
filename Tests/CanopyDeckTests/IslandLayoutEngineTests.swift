@@ -564,10 +564,16 @@ private func joinCurveY(x: CGFloat, drop: CGFloat, in notch: CGRect) -> CGFloat 
 
 @Suite("展开岛顶带")
 struct ExpandedIslandBandTests {
-    /// 浅色展开：黑只盖住物理刘海，下沿不再渐变。菜单栏高度上刘海左右保持浅色。
-    @Test("浅色不在刘海下沿做渐变，肩部和主槽保持浅色")
+    @Test("刘海面板固定深色，不跟界面外观")
     @MainActor
-    func testLightExpandedBandDoesNotFade() {
+    func notchPanelStaysDark() {
+        #expect(IslandPanel.appearanceLock.name == .darkAqua)
+    }
+
+    /// 刘海固定深色。展开后岛体、肩部和主槽都与物理刘海同为黑，没有浅色耳翼。
+    @Test("深色下面岛体与物理刘海同为黑")
+    @MainActor
+    func testDarkExpandedIslandMatchesHardware() {
         let width: CGFloat = 440
         let height: CGFloat = 280
         let notch = CGRect(x: 120, y: 0, width: 200, height: 32)
@@ -579,7 +585,7 @@ struct ExpandedIslandBandTests {
         )
         .frame(width: width, height: height)
         let host = NSHostingView(rootView: root)
-        host.appearance = NSAppearance(named: .aqua)
+        host.appearance = NSAppearance(named: .darkAqua)
         host.frame = NSRect(x: 0, y: 0, width: width, height: height)
         let window = NSWindow(
             contentRect: host.frame,
@@ -587,7 +593,7 @@ struct ExpandedIslandBandTests {
             backing: .buffered,
             defer: false
         )
-        window.appearance = NSAppearance(named: .aqua)
+        window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
         host.layoutSubtreeIfNeeded()
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
@@ -612,15 +618,12 @@ struct ExpandedIslandBandTests {
         let outerSag = notch.height + radius * 3 / 4
         let notchCenter = luminance(x: notch.midX, y: notch.height / 2)
         let farWing = luminance(x: 24, y: notch.height / 2)
-        // 菜单栏高度上，刘海旁边必须是浅色。水平涂肩会把这里涂灰。
         let menuShoulder = luminance(x: notch.minX - radius / 2, y: notch.height / 2)
-        // 弧不向肩部鼓出。直角块垫阴影时，这个点会变黑。
         let besideCorner = luminance(x: notch.minX - 8, y: notch.height + 6)
         let onSolidArc = luminance(x: notch.midX, y: (notch.height + innerSag) / 2)
         let inFade = luminance(x: notch.midX, y: (innerSag + outerSag) / 2)
         let body = luminance(x: width / 2, y: height / 2)
         let belowFade = luminance(x: notch.midX, y: outerSag + 10)
-        // 侧点落在原先的弧上。浅色这里也不能再发灰。
         let sideX = notch.minX + 24
         let sideInnerY = joinCurveY(x: sideX, drop: radius * solidStop, in: notch)
         let sideOuterY = joinCurveY(x: sideX, drop: radius, in: notch)
@@ -628,20 +631,20 @@ struct ExpandedIslandBandTests {
         let besideArc = luminance(x: sideX, y: sideInnerY + 2)
         let belowSideArc = luminance(x: sideX, y: sideOuterY + 4)
         #expect(notchCenter < 0.15)
-        #expect(farWing > 0.85)
-        #expect(menuShoulder > 0.85)
-        #expect(besideCorner > 0.85)
-        // 这些点原先落在黑弧和灰过渡上。浅色现在必须是外观色。
-        #expect(onSolidArc > 0.85)
-        #expect(inFade > 0.85)
-        #expect(body > 0.85)
-        #expect(belowFade > 0.85)
-        #expect(aboveSideArc > 0.85)
-        #expect(besideArc > 0.85)
-        #expect(belowSideArc > 0.85)
+        #expect(farWing < 0.15)
+        #expect(menuShoulder < 0.15)
+        #expect(besideCorner < 0.15)
+        #expect(onSolidArc < 0.15)
+        #expect(inFade < 0.15)
+        #expect(body < 0.15)
+        #expect(belowFade < 0.15)
+        #expect(aboveSideArc < 0.15)
+        #expect(besideArc < 0.15)
+        #expect(belowSideArc < 0.15)
     }
 
     /// 弹簧中途帧宽小于布局宽，刘海矩形仍是终态坐标。黑必须按当前帧重新居中，并保持硬件宽度。
+    /// 这里用浅色只为把黑带和岛体分开。面板本身锁成深色，生产上看不到这条浅色。
     @Test("弹簧中途帧宽变窄时黑带仍以硬件宽度居中")
     @MainActor
     func testExpandedBandStaysCenteredWhenFrameIsNarrowerThanLayout() {

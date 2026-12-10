@@ -51,11 +51,10 @@ public final class IslandWindowCoordinator {
             .store(in: &cancellables)
     }
 
-    /// 按仓储把各屏岛面板外观锁到 `appAppearance`。不改 `NSApp.appearance`。
+    /// 各屏岛面板保持深色。界面外观变了也不跟着换。不改 `NSApp.appearance`。
     private func applyAppearancePreference() {
-        let appearance = SettingsStore.shared.settings.appAppearance.windowAppearance
         for panel in panelsByDisplay.values {
-            panel.appearance = appearance
+            panel.appearance = IslandPanel.appearanceLock
         }
     }
     
@@ -284,7 +283,7 @@ public final class IslandWindowCoordinator {
         
         panel.contentView = hostingView
         panel.setFrame(frame, display: true)
-        panel.appearance = SettingsStore.shared.settings.appAppearance.windowAppearance
+        panel.appearance = IslandPanel.appearanceLock
         return panel
     }
     

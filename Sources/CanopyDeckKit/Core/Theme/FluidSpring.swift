@@ -3,7 +3,7 @@ import SwiftUI
 
 /// CanopyDeck 核心视觉度量与动画曲线常量
 public enum FluidTheme {
-    /// 按视图有效外观在深浅两套 NSColor 之间切换。岛与工作台均跟窗口 `appAppearance`。
+    /// 按视图有效外观在深浅两套 NSColor 之间切换。工作台跟窗口 `appAppearance`。刘海面板另锁成深色。
     private static func adaptiveColor(light: @escaping () -> NSColor, dark: @escaping () -> NSColor) -> Color {
         Color(nsColor: NSColor(name: nil, dynamicProvider: { appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -149,7 +149,7 @@ public enum FluidTheme {
         }
 
         /// 紧凑伸出：黑带对齐物理刘海在胶囊内的真实位置，两侧渐变到 `BACKGROUND`。颜色均不透明。
-        /// 深色外观两端都是黑，这条渐变看不见。浅色改走 `capsuleHardFill`。
+        /// 刘海面板锁成深色，两端都是黑，这条渐变看不见。
         public static func capsuleFillGradient(
             voidLeadingStop: CGFloat,
             voidTrailingStop: CGFloat
@@ -160,26 +160,6 @@ public enum FluidTheme {
                     .init(color: BACKGROUND, location: 0),
                     .init(color: HARDWARE_VOID, location: band.lo),
                     .init(color: HARDWARE_VOID, location: band.hi),
-                    .init(color: BACKGROUND, location: 1)
-                ],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-        }
-
-        /// 浅色紧凑伸出：黑只盖物理刘海，两侧是外观色，交界不渐变。
-        public static func capsuleHardFill(
-            voidLeadingStop: CGFloat,
-            voidTrailingStop: CGFloat
-        ) -> LinearGradient {
-            let band = capsuleVoidBand(voidLeadingStop: voidLeadingStop, voidTrailingStop: voidTrailingStop)
-            return LinearGradient(
-                stops: [
-                    .init(color: BACKGROUND, location: 0),
-                    .init(color: BACKGROUND, location: band.lo),
-                    .init(color: HARDWARE_VOID, location: band.lo),
-                    .init(color: HARDWARE_VOID, location: band.hi),
-                    .init(color: BACKGROUND, location: band.hi),
                     .init(color: BACKGROUND, location: 1)
                 ],
                 startPoint: .leading,
