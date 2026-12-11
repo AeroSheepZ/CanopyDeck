@@ -1,7 +1,7 @@
 import AppKit
 
-/// 文件拖近屏幕顶部正中时打开命令面板里的暂存架。这不是悬停：不走悬停定时器。
-/// 刘海和菜单栏图标不接收拖放。
+/// 文件拖近屏幕顶部正中时打开暂存架。这不是悬停：不走悬停定时器。
+/// 刘海开着且这块屏有物理刘海时，主槽展开。否则打开命令面板。菜单栏图标不接收。
 @MainActor
 public final class ShelfApproach {
     public static let shared = ShelfApproach()
@@ -11,6 +11,11 @@ public final class ShelfApproach {
     /// 摆出暂存架，不抢键。抢键会把系统这次拖放取消。
     public var presentShelf: (() -> Void)?
     public var closeShelf: (() -> Void)?
+    /// 返回 true 表示刘海主槽已经接住，不再打开命令面板。
+    public var presentInNotch: ((NSPoint) -> Bool)?
+    public var closeNotchShelf: (() -> Void)?
+    /// 文件已经落在暂存架上。刘海据此放开按住，改由离开和点击收起。
+    public var notchDropLanded: (() -> Void)?
     /// 系统分享面板打开或关闭。命令面板用来把自己降到分享窗口下面。
     public var sharePresentationChanged: ((Bool) -> Void)?
     /// 文件拖放开始为真，结束为假。监听方把自家窗口降到拖放影像下面。
@@ -26,6 +31,7 @@ public final class ShelfApproach {
     private var contentDrag = false
     private var inside = false
     private var openedForDrag = false
+    private var openedNotch = false
     private var dropped = false
     /// 系统分享开着。这段时间不因为拖放结束而收起。
     private var sharePresented = false
@@ -74,6 +80,7 @@ public final class ShelfApproach {
         contentDrag = false
         inside = false
         openedForDrag = false
+        openedNotch = false
         dropped = false
         fileDragChanged?(false)
     }
@@ -82,6 +89,7 @@ public final class ShelfApproach {
         dropped = true
         closeTask?.cancel()
         closeTask = nil
+        notchDropLanded?()
     }
 
     /// 分享面板打开或关闭。收起要让路，命令面板也从这里降到分享窗口下面。
@@ -116,12 +124,16 @@ public final class ShelfApproach {
         case .leftMouseDown:
             closeTask?.cancel()
             closeTask = nil
+            if openedNotch && !dropped {
+                notchDropLanded?()
+            }
             pasteboardCount = dragPasteboard.changeCount
             dragging = true
             contentDrag = false
             inside = false
             dropped = false
             openedForDrag = false
+            openedNotch = false
         case .leftMouseDragged:
             guard dragging else { return }
             if !contentDrag, dragPasteboard.changeCount != pasteboardCount, hasFileDrag {
@@ -133,10 +145,10 @@ public final class ShelfApproach {
             let nowInside = regionContains(point)
             if nowInside && !inside {
                 inside = true
-                entered()
+                entered(at: point)
             } else if !nowInside && inside {
                 inside = false
-                if openedForDrag {
+                if openedForDrag || openedNotch {
                     scheduleClose()
                 }
             }
@@ -161,9 +173,14 @@ public final class ShelfApproach {
         }
     }
 
-    private func entered() {
+    private func entered(at point: NSPoint) {
         closeTask?.cancel()
         closeTask = nil
+        guard Kernel.shared.preferredDropOwnerID() != nil else { return }
+        if presentInNotch?(point) == true {
+            openedNotch = true
+            return
+        }
         guard Kernel.shared.isEnabled(ShellID.palette) else { return }
         guard let ownerID = Kernel.shared.preferredDropOwnerID() else { return }
         if !openedForDrag {
@@ -174,15 +191,21 @@ public final class ShelfApproach {
     }
 
     private func scheduleClose() {
-        guard openedForDrag else { return }
+        guard openedForDrag || openedNotch else { return }
         guard !dropped, !sharePresented else { return }
         closeTask?.cancel()
         closeTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(FluidTheme.Timing.SHELF_DRAG_CLOSE_DELAY))
             guard !Task.isCancelled else { return }
             guard !self.dropped, !self.sharePresented, !self.inside else { return }
-            self.openedForDrag = false
-            self.closeShelf?()
+            if self.openedNotch {
+                self.openedNotch = false
+                self.closeNotchShelf?()
+            }
+            if self.openedForDrag {
+                self.openedForDrag = false
+                self.closeShelf?()
+            }
         }
     }
 

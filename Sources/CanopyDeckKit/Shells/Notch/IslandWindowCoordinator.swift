@@ -150,6 +150,36 @@ public final class IslandWindowCoordinator {
         screenManager.allGeometries.contains(where: \.hasPhysicalNotch)
     }
 
+    /// 这块屏有物理刘海时，把暂存架展开到主槽。没有岛就返回 false，调用方改走命令面板。
+    func presentShelfDrop(at screenPoint: NSPoint) -> Bool {
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(screenPoint) }) else {
+            return false
+        }
+        let displayID = screen.displayID
+        guard let geometry = screenManager.geometry(for: displayID),
+              geometry.hasPhysicalNotch,
+              let machine = machinesByDisplay[displayID] else {
+            return false
+        }
+        machine.holdsShelfDrop = true
+        machine.showSurface(.shelf)
+        return true
+    }
+
+    /// 文件已经放进暂存架。之后按平常的离开和点击收起，不再被拖放按住。
+    func releaseShelfDropHold() {
+        for machine in machinesByDisplay.values {
+            machine.holdsShelfDrop = false
+        }
+    }
+
+    /// 拖放离开且没有放下。只收这次展开的暂存架，不收提示。
+    func collapseShelfDrop() {
+        for machine in machinesByDisplay.values where machine.holdsShelfDrop || machine.activeSurfaceID == .shelf {
+            machine.collapseNow()
+        }
+    }
+
     /// 收起所有已经展开的岛。一行提示结束时调用，避免留着空的展开页。
     public func collapseExpandedIslands() {
         for machine in machinesByDisplay.values where machine.currentState.isExpanded {

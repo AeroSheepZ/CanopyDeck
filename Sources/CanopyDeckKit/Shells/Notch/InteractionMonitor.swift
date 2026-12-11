@@ -282,6 +282,7 @@ public final class InteractionMonitor {
     ) {
         // 点击岛外收起只在**展开态**生效（D7）：紧凑态下一律直接返回，不产生任何额外开销
         guard machine.currentState.isExpanded else { return }
+        guard !machine.holdsShelfDrop else { return }
         // 岛体内点击交由命中测试后的视图手势分流（点控件 / 点空白区收起），此处只认领岛外
         guard !isCursorInsideIsland(
             location,

@@ -4,7 +4,7 @@ import SwiftUI
 
 /// 菜单栏外壳。图标旁是短指标。左键打开命令面板，不看指标开没开。右键是设置和退出；有更新时菜单里多一项。
 @MainActor
-final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked Sendable {
+final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelegate, @unchecked Sendable {
     let id = ShellID.menuBar
     let displayName = String(localized: "指标", bundle: .module)
     let isViewport = true
@@ -12,6 +12,8 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
     private var statusItem: NSStatusItem?
     /// 状态项当前这张图的内容。指标数字没变就不重画。
     private var statusIconKey = ""
+    /// 右键菜单由状态项自己跟踪。这段时间不再改图标，也不把这次点击当成打开命令面板。
+    private var presentingChromeMenu = false
     private var refreshTimer: Timer?
     private var settingsWindow: NSWindow?
     /// 本次打开设置窗时的语言草稿；关窗未重启则丢弃。
@@ -88,6 +90,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
     }
 
     private func refreshIndicator() {
+        guard !presentingChromeMenu else { return }
         guard let button = statusItem?.button else { return }
         applyUpdateTitle(button)
         guard Kernel.shared.isEnabled(id) else {
@@ -122,6 +125,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
     }
 
     @objc private func statusClicked(_ sender: Any?) {
+        if presentingChromeMenu { return }
         let event = NSApp.currentEvent
         let isRight = event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true
         if isRight {
@@ -145,7 +149,21 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
     }
 
     private func popUpChromeMenu() {
-        guard let button = statusItem?.button else { return }
+        guard let item = statusItem, let button = item.button else { return }
+        let menu = makeChromeMenu()
+        menu.delegate = self
+        presentingChromeMenu = true
+        item.menu = menu
+        if #available(macOS 27, *) {
+            item.expandedInterfaceSession?.cancel()
+        }
+        button.performClick(nil)
+        item.menu = nil
+        presentingChromeMenu = false
+        refreshIndicator()
+    }
+
+    private func makeChromeMenu() -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
         let actions = ShellChromeCatalog.actions(menuBarEnabled: Kernel.shared.isEnabled(id))
@@ -168,8 +186,13 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, @unchecked S
             item.representedObject = action.rawValue
             menu.addItem(item)
         }
-        let gap = FluidTheme.Panel.ROW_LABEL_SUB_SPACING
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + gap), in: button)
+        return menu
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        if statusItem?.menu === menu {
+            statusItem?.menu = nil
+        }
     }
 
     private func menuKeyEquivalent(_ action: ShellChromeAction) -> String {
@@ -398,6 +421,10 @@ extension MenuBarShell: @MainActor NSStatusItemExpandedInterfaceDelegate {
         _ statusItem: NSStatusItem,
         didBegin session: NSStatusItemExpandedInterfaceSession
     ) {
+        if presentingChromeMenu {
+            session.cancel()
+            return
+        }
         // 指标关掉只是不画数字。左键仍打开命令面板，只要面板本身开着。
         guard Kernel.shared.isEnabled(ShellID.palette) else {
             session.cancel()

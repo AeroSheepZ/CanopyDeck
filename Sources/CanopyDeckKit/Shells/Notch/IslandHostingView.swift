@@ -95,7 +95,7 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
         return acceptsShelfDrop(at: point) ? .copy : []
     }
 
-    /// 没有接收者时不接拖放。刘海不接文件，顶部正中交给命令面板。
+    /// 紧凑态不接文件。展开后的暂存架由页面自己接；没展开时顶部正中交给命令面板。
     private func acceptsShelfDrop(at point: NSPoint) -> Bool {
         let armed = MainActor.assumeIsolated {
             IslandWindowCoordinator.shared.receiveCompactDrop != nil

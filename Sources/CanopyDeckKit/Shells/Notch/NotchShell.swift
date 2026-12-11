@@ -14,6 +14,7 @@ public final class NotchShell: CanopyPlugin {
     public func activate(_ kernel: Kernel) {
         guard !running else { return }
         IslandSurfaceResolver.shared.registerBuiltin(PluginToastSurface(), for: .pluginToast)
+        IslandSurfaceResolver.shared.registerBuiltin(ShelfNotchSurface(), for: .shelf)
         ShellMessageRoute.install(kernel: kernel)
         kernel.addResultHandler(id: id) { [weak self] title, message, isFailure in
             self?.present(title: title, message: message, isFailure: isFailure)
@@ -38,6 +39,16 @@ public final class NotchShell: CanopyPlugin {
                 IslandWindowCoordinator.shared.endSharePresentation()
             }
         }
+        ShelfApproach.shared.presentInNotch = { point in
+            guard Kernel.shared.isEnabled(self.id) else { return false }
+            return IslandWindowCoordinator.shared.presentShelfDrop(at: point)
+        }
+        ShelfApproach.shared.closeNotchShelf = {
+            IslandWindowCoordinator.shared.collapseShelfDrop()
+        }
+        ShelfApproach.shared.notchDropLanded = {
+            IslandWindowCoordinator.shared.releaseShelfDropHold()
+        }
         ShellMessageRoute.notchHasScreen = { IslandWindowCoordinator.shared.hasNotchScreen }
         ShelfApproach.shared.start()
         MessageCenter.shared.notePresentationChanged()
@@ -48,13 +59,18 @@ public final class NotchShell: CanopyPlugin {
         running = false
         IslandWindowCoordinator.shared.claimsCompactDrag = nil
         IslandWindowCoordinator.shared.receiveCompactDrop = nil
+        IslandWindowCoordinator.shared.collapseShelfDrop()
         ShelfApproach.shared.stop()
         ShelfApproach.shared.fileDragChanged = nil
         ShelfApproach.shared.occludingPresentationChanged = nil
+        ShelfApproach.shared.presentInNotch = nil
+        ShelfApproach.shared.closeNotchShelf = nil
+        ShelfApproach.shared.notchDropLanded = nil
         IslandWindowCoordinator.shared.endSharePresentation()
         ShellMessageRoute.notchHasScreen = { false }
         Kernel.shared.removeResultHandler(id: id)
         IslandSurfaceResolver.shared.unregister(id: .pluginToast)
+        IslandSurfaceResolver.shared.unregister(id: .shelf)
         IslandWindowCoordinator.shared.stop()
         MessageCenter.shared.notePresentationChanged()
     }

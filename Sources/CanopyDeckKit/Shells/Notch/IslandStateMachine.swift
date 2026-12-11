@@ -38,6 +38,8 @@ public final class IslandStateMachine {
     /// 点击与悬停唤出**一律不设驻留**，否则「点击展开后光标已移开」将没有任何采样点能清除它，
     /// 面板会永久钉死在展开态。
     public private(set) var isPinned: Bool = false
+    /// 拖放把暂存架展开在主槽里。这段时间悬停离开和点击岛外都不收起，由拖放自己决定何时收。
+    public var holdsShelfDrop = false
     /// 显式收起后的悬停展开抑制标记（不是独立状态，而是 `compact` 上的一个标记）
     ///
     /// 用户显式收起（点击、点岛外、Esc、托盘切换）时光标必然仍在交互区内，若无此抑制，
@@ -120,6 +122,7 @@ public final class IslandStateMachine {
     /// 不会残留上一次浏览的面板。本方法亦是跨屏离开补发的落点，
     /// 故抑制态的解除统一在此收口。
     public func handleMouseLeave() {
+        guard !holdsShelfDrop else { return }
         // 点击刚把岛展开、光标尚未被确认在岛内：这一拍多半是激活后补发的离开，先不收起。
         // 已经确认在岛内的离开不受影响，点击展开后移开仍会收起。
         if isClickExpandSettling && !hoverInsideConfirmed {
@@ -264,6 +267,7 @@ public final class IslandStateMachine {
     
     /// 立即收起（不置抑制态：程序化/工具性收起，如显示器拔出与测试夹具）
     public func collapseNow() {
+        holdsShelfDrop = false
         expandWorkItem?.cancel()
         expandWorkItem = nil
         collapseWorkItem?.cancel()
