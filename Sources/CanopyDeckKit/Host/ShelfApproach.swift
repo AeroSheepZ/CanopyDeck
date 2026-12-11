@@ -11,8 +11,48 @@ public final class ShelfApproach {
     /// 摆出暂存架，不抢键。抢键会把系统这次拖放取消。
     public var presentShelf: (() -> Void)?
     public var closeShelf: (() -> Void)?
-    /// 返回 true 表示刘海主槽已经接住，不再打开命令面板。
-    public var presentInNotch: ((NSPoint) -> Bool)?
+    /// 刘海接住拖放的结果。`openedByThisDrag` 为假表示主槽里的暂存架本来就开着。
+    public struct NotchShelfAdmission: Equatable, Sendable {
+        public let accepted: Bool
+        /// 这次拖放把暂存架从别的状态打开。离开且没放下才收起。
+        public let openedByThisDrag: Bool
+
+        public static let declined = NotchShelfAdmission(accepted: false, openedByThisDrag: false)
+
+        /// `alreadyExpandedShelf` 必须在 `showSurface` 之前取样。展开之后看起来总是已经开着。
+        public static func make(canPresent: Bool, alreadyExpandedShelf: Bool) -> NotchShelfAdmission {
+            guard canPresent else { return .declined }
+            return NotchShelfAdmission(accepted: true, openedByThisDrag: !alreadyExpandedShelf)
+        }
+    }
+
+    /// 这次拖放结束时，刘海暂存架要怎么收。
+    enum NotchDragEnd: Equatable {
+        case leaveIt
+        case collapse
+        case releaseHold
+    }
+
+    /// 刘海接住之后，只有这次把暂存架从别的状态打开，离开且没放下才收起。
+    nonisolated static func claimsNotchShelfClose(_ admission: NotchShelfAdmission) -> Bool {
+        admission.accepted && admission.openedByThisDrag
+    }
+
+    /// 没放下、也没在分享时：认领了关闭就收起；只按住了已经开着的，到点只放开按住。
+    nonisolated static func notchDragEnd(
+        claimedClose: Bool,
+        notchHeld: Bool,
+        dropped: Bool,
+        sharePresented: Bool
+    ) -> NotchDragEnd {
+        guard !dropped, !sharePresented else { return .leaveIt }
+        if claimedClose { return .collapse }
+        if notchHeld { return .releaseHold }
+        return .leaveIt
+    }
+
+    /// 接住则不再打开命令面板。`openedByThisDrag` 为假时不认领关闭。
+    public var presentInNotch: ((NSPoint) -> NotchShelfAdmission)?
     public var closeNotchShelf: (() -> Void)?
     /// 文件已经落在暂存架上。刘海据此放开按住，改由离开和点击收起。
     public var notchDropLanded: (() -> Void)?
@@ -32,6 +72,8 @@ public final class ShelfApproach {
     private var inside = false
     private var openedForDrag = false
     private var openedNotch = false
+    /// 这次拖放已经让刘海按住暂存架。没认领关闭时，到点只放开按住，不收起。
+    private var notchHeld = false
     private var dropped = false
     /// 系统分享开着。这段时间不因为拖放结束而收起。
     private var sharePresented = false
@@ -81,12 +123,14 @@ public final class ShelfApproach {
         inside = false
         openedForDrag = false
         openedNotch = false
+        notchHeld = false
         dropped = false
         fileDragChanged?(false)
     }
 
     func noteDropped() {
         dropped = true
+        notchHeld = false
         closeTask?.cancel()
         closeTask = nil
         notchDropLanded?()
@@ -124,7 +168,7 @@ public final class ShelfApproach {
         case .leftMouseDown:
             closeTask?.cancel()
             closeTask = nil
-            if openedNotch && !dropped {
+            if !dropped && (openedNotch || notchHeld) {
                 notchDropLanded?()
             }
             pasteboardCount = dragPasteboard.changeCount
@@ -134,6 +178,7 @@ public final class ShelfApproach {
             dropped = false
             openedForDrag = false
             openedNotch = false
+            notchHeld = false
         case .leftMouseDragged:
             guard dragging else { return }
             if !contentDrag, dragPasteboard.changeCount != pasteboardCount, hasFileDrag {
@@ -148,7 +193,7 @@ public final class ShelfApproach {
                 entered(at: point)
             } else if !nowInside && inside {
                 inside = false
-                if openedForDrag || openedNotch {
+                if openedForDrag || openedNotch || notchHeld {
                     scheduleClose()
                 }
             }
@@ -177,8 +222,12 @@ public final class ShelfApproach {
         closeTask?.cancel()
         closeTask = nil
         guard Kernel.shared.preferredDropOwnerID() != nil else { return }
-        if presentInNotch?(point) == true {
-            openedNotch = true
+        let admission = presentInNotch?(point) ?? .declined
+        if admission.accepted {
+            notchHeld = true
+            if !openedNotch {
+                openedNotch = Self.claimsNotchShelfClose(admission)
+            }
             return
         }
         guard Kernel.shared.isEnabled(ShellID.palette) else { return }
@@ -191,18 +240,36 @@ public final class ShelfApproach {
     }
 
     private func scheduleClose() {
-        guard openedForDrag || openedNotch else { return }
-        guard !dropped, !sharePresented else { return }
+        let closePalette = openedForDrag && !dropped && !sharePresented
+        let notchAction = Self.notchDragEnd(
+            claimedClose: openedNotch,
+            notchHeld: notchHeld,
+            dropped: dropped,
+            sharePresented: sharePresented
+        )
+        guard notchAction != .leaveIt || closePalette else { return }
         closeTask?.cancel()
         closeTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(FluidTheme.Timing.SHELF_DRAG_CLOSE_DELAY))
             guard !Task.isCancelled else { return }
-            guard !self.dropped, !self.sharePresented, !self.inside else { return }
-            if self.openedNotch {
+            guard !self.inside else { return }
+            switch Self.notchDragEnd(
+                claimedClose: self.openedNotch,
+                notchHeld: self.notchHeld,
+                dropped: self.dropped,
+                sharePresented: self.sharePresented
+            ) {
+            case .collapse:
                 self.openedNotch = false
+                self.notchHeld = false
                 self.closeNotchShelf?()
+            case .releaseHold:
+                self.notchHeld = false
+                self.notchDropLanded?()
+            case .leaveIt:
+                break
             }
-            if self.openedForDrag {
+            if self.openedForDrag, !self.dropped, !self.sharePresented {
                 self.openedForDrag = false
                 self.closeShelf?()
             }

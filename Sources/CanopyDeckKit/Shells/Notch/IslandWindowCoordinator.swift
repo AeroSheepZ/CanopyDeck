@@ -150,20 +150,26 @@ public final class IslandWindowCoordinator {
         screenManager.allGeometries.contains(where: \.hasPhysicalNotch)
     }
 
-    /// 这块屏有物理刘海时，把暂存架展开到主槽。没有岛就返回 false，调用方改走命令面板。
-    func presentShelfDrop(at screenPoint: NSPoint) -> Bool {
+    /// 这块屏有物理刘海时，把暂存架展开到主槽。没有岛就拒绝，调用方改走命令面板。
+    /// 主槽本来就是展开的暂存架时，`openedByThisDrag` 为假，离开不收起。
+    func presentShelfDrop(at screenPoint: NSPoint) -> ShelfApproach.NotchShelfAdmission {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(screenPoint) }) else {
-            return false
+            return .declined
         }
         let displayID = screen.displayID
         guard let geometry = screenManager.geometry(for: displayID),
               geometry.hasPhysicalNotch,
               let machine = machinesByDisplay[displayID] else {
-            return false
+            return .declined
         }
+        let alreadyExpandedShelf = machine.currentState.isExpanded && machine.activeSurfaceID == .shelf
+        let admission = ShelfApproach.NotchShelfAdmission.make(
+            canPresent: true,
+            alreadyExpandedShelf: alreadyExpandedShelf
+        )
         machine.holdsShelfDrop = true
         machine.showSurface(.shelf)
-        return true
+        return admission
     }
 
     /// 文件已经放进暂存架。之后按平常的离开和点击收起，不再被拖放按住。
@@ -173,9 +179,22 @@ public final class IslandWindowCoordinator {
         }
     }
 
-    /// 拖放离开且没有放下。只收这次展开的暂存架，不收提示。
-    func collapseShelfDrop() {
-        for machine in machinesByDisplay.values where machine.holdsShelfDrop || machine.activeSurfaceID == .shelf {
+    /// 放弃的拖放只收这次按住的岛。外壳停用才连已经放下、留在主槽的暂存架一起收。
+    nonisolated static func shouldCollapseShelf(
+        holdsShelfDrop: Bool,
+        surfaceIsShelf: Bool,
+        includeSettled: Bool
+    ) -> Bool {
+        holdsShelfDrop || (includeSettled && surfaceIsShelf)
+    }
+
+    /// 拖放离开且没有放下。只收这次按住的暂存架，不收别的屏上已经开着的，也不收提示。
+    func collapseShelfDrop(includeSettled: Bool = false) {
+        for machine in machinesByDisplay.values where Self.shouldCollapseShelf(
+            holdsShelfDrop: machine.holdsShelfDrop,
+            surfaceIsShelf: machine.activeSurfaceID == .shelf,
+            includeSettled: includeSettled
+        ) {
             machine.collapseNow()
         }
     }

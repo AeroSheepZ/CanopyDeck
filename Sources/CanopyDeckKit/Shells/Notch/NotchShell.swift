@@ -40,7 +40,7 @@ public final class NotchShell: CanopyPlugin {
             }
         }
         ShelfApproach.shared.presentInNotch = { point in
-            guard Kernel.shared.isEnabled(self.id) else { return false }
+            guard Kernel.shared.isEnabled(self.id) else { return .declined }
             return IslandWindowCoordinator.shared.presentShelfDrop(at: point)
         }
         ShelfApproach.shared.closeNotchShelf = {
@@ -59,7 +59,7 @@ public final class NotchShell: CanopyPlugin {
         running = false
         IslandWindowCoordinator.shared.claimsCompactDrag = nil
         IslandWindowCoordinator.shared.receiveCompactDrop = nil
-        IslandWindowCoordinator.shared.collapseShelfDrop()
+        IslandWindowCoordinator.shared.collapseShelfDrop(includeSettled: true)
         ShelfApproach.shared.stop()
         ShelfApproach.shared.fileDragChanged = nil
         ShelfApproach.shared.occludingPresentationChanged = nil
