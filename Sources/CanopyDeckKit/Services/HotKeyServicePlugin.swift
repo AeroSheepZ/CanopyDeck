@@ -66,8 +66,6 @@ final class HotKeyServicePlugin: CanopyPlugin {
 
     private static func failureLine(for binding: HotKeyBinding) -> String {
         switch binding.action {
-        case .summon:
-            return "召唤快捷键未注册 \(binding.shortcut)"
         case .openPlugin:
             return "打开快捷键未注册 \(binding.shortcut)"
         case .showPage, .perform:

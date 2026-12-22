@@ -1,11 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// 设置窗、命令面板、HUD 等浮层工作台的材质入口。
-/// macOS 26+ 用系统 `glassEffect`；更早系统用 Material 降级。岛体底座不走这里。
+/// 设置窗、HUD 等浮层工作台的材质入口。
+/// macOS 26+ 用系统 `glassEffect`；更早系统用 Material 降级。
 public enum WorkbenchMaterial {
     public enum Role {
-        /// 命令面板、HUD、设置详情等主工作面。
+        /// HUD、设置详情等主工作面。
         case panel
         /// 设置侧栏。
         case sidebar

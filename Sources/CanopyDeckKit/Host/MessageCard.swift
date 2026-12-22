@@ -2,7 +2,7 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// 一条提示。操作结果和刚发生变化的内容都进同一条队列，到点消失。
+/// 一条提示。操作结果和刚发生变化的内容进入同一条队列，到点消失。
 struct ShellMessage: Identifiable, Equatable {
     var id: String
     var title: String
@@ -13,36 +13,26 @@ struct ShellMessage: Identifiable, Equatable {
     var items: [ResultItem]
 }
 
-/// 提示的停留队列。每一条到点就拿走，没有常驻的一条。
+/// 提示的停留队列。菜单栏面板打开时不重复弹底部提示。
 @MainActor
 @Observable
 public final class MessageCenter {
     public static let shared = MessageCenter()
 
     private(set) var prompts: [ShellMessage] = []
-    /// 命令面板正开着。开着时不另画一行提示。
-    public var paletteVisible = false {
+    /// 菜单栏面板是否正在显示。打开时不另画底部一行提示。
+    public var popoverVisible = false {
         didSet {
-            if oldValue != paletteVisible {
+            if oldValue != popoverVisible {
                 onPresentationChange?()
             }
         }
     }
-    /// 命令面板在屏幕上的框。没开时为 nil。岛用它把盖住的命中让出去。
-    public var paletteFrame: NSRect?
-
-    /// 命令面板开着时，紧凑胶囊和屏幕底部那一行都让开。
-    public var hidesLoosePrompts: Bool { paletteVisible }
-    /// 队列或面板开合变了。菜单栏外壳用来显隐屏幕底部那一行。
+    /// 队列或面板开合变了。菜单栏外壳据此显隐底部轻提示。
     public var onPresentationChange: (() -> Void)?
     public var hasPrompts: Bool { !prompts.isEmpty }
 
     private var generation: [String: Int] = [:]
-
-    /// 刘海外壳启停后通知一次，好让另一面接上或让开。
-    public func notePresentationChanged() {
-        onPresentationChange?()
-    }
 
     /// 屏幕底部一行的宽度。按当前这条提示的内容来，不超过传入的上限。
     public func hudWidth(maxWidth: CGFloat) -> CGFloat {
@@ -90,17 +80,10 @@ public final class MessageCenter {
     }
 }
 
-/// 谁来画这一行提示。刘海开着且有物理刘海屏时由刘海画，否则由菜单栏画。两个外壳都关着时不画。
+/// 提示队列入口。记录命令结果并观察只提醒的状态。
 @MainActor
 public enum ShellMessageRoute {
-    /// 刘海外壳登记：当前是不是有物理刘海屏。没登记时这一行不由刘海画。
-    public static var notchHasScreen: () -> Bool = { false }
-
-    public static func notchPresents(kernel: Kernel) -> Bool {
-        kernel.isEnabled(ShellID.notch) && notchHasScreen()
-    }
-
-    /// 把一次命令或拖放的结果放进队列。条目和图标用这一次结果自己的，不沿用上一条。
+    /// 把一次命令的结果放进队列。条目和图标用这一次结果自己的，不沿用上一条。
     public static func record(kernel: Kernel, title: String, message: String, isFailure: Bool) {
         let items = kernel.lastResultItems
         guard !message.isEmpty || !items.isEmpty else { return }
@@ -113,7 +96,7 @@ public enum ShellMessageRoute {
         )
     }
 
-    /// 开始盯只提醒的状态。第一次见到的内容只记账，不弹卡片，避免启动时把已有记录摊开。之后内容变了才提示。
+    /// 开始观察只提醒的状态。启动时已有的内容只记账，不弹提示。
     public static func install(kernel: Kernel) {
         guard !installed else { return }
         installed = true
@@ -122,7 +105,6 @@ public enum ShellMessageRoute {
     }
 
     private static var installed = false
-    /// 已经见过的只提醒内容。用来区分「启动时就有」和「刚刚变了」。
     private static var seenAlertOnly: [String: String] = [:]
 
     private static func observe(_ kernel: Kernel) {
@@ -137,14 +119,13 @@ public enum ShellMessageRoute {
     }
 
     private static func absorb(_ kernel: Kernel) {
-        let showing = kernel.isEnabled(ShellID.notch) || kernel.isEnabled(ShellID.menuBar)
         var live: Set<String> = []
         for status in kernel.statuses where StatusRole.isPrompt(status) {
             live.insert(status.id)
             let token = "\(status.imagePath ?? "")\n\(status.detail)"
             let previous = seenAlertOnly[status.id]
             seenAlertOnly[status.id] = token
-            guard showing, let previous, previous != token, status.level.raisesAlert else { continue }
+            guard let previous, previous != token, status.level.raisesAlert else { continue }
             let body = status.detail.isEmpty ? status.indicator : status.detail
             guard !body.isEmpty || status.imagePath != nil else { continue }
             MessageCenter.shared.presentPrompt(
@@ -160,7 +141,6 @@ public enum ShellMessageRoute {
     }
 }
 
-/// 提示这一行的宽度。右耳翼和屏幕底部那一行共用这一处量法。
 enum MessageMeasure {
     static func inlineWidth(_ message: ShellMessage) -> CGFloat {
         let spacing = FluidTheme.Chrome.PLUGIN_ICON_NAME_SPACING
@@ -192,38 +172,13 @@ enum MessageMeasure {
     }
 }
 
-/// 紧凑提示的整行。图标、名称和正文靠在右耳翼外侧，左耳翼继续留给指标。
-struct SneakPromptWing: View {
-    let message: ShellMessage
-
-    var body: some View {
-        HStack(spacing: FluidTheme.Chrome.PLUGIN_ICON_NAME_SPACING) {
-            Image(systemName: message.systemImage)
-                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
-                .foregroundStyle(message.isFailure ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary)
-            Text(message.title)
-                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
-                .foregroundStyle(FluidTheme.Ink.primary)
-                .lineLimit(1)
-                .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
-                .layoutPriority(1)
-            if !message.body.isEmpty {
-                Text(message.body.replacingOccurrences(of: "\n", with: " "))
-                    .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
-                    .foregroundStyle(message.isFailure ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
-            }
-        }
-    }
-}
-
-/// 没有刘海、命令面板也没打开时，屏幕底部正中的一行。
+/// 菜单栏面板未打开时，在屏幕底部正中短暂显示一行轻提示。
 public struct MessageHUDView: View {
     public init() {}
 
     public var body: some View {
         if let message = MessageCenter.shared.prompts.first {
+            let shape = RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous)
             HStack(spacing: FluidTheme.Chrome.PLUGIN_ICON_NAME_SPACING) {
                 Image(systemName: message.systemImage)
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
@@ -241,16 +196,9 @@ public struct MessageHUDView: View {
             .foregroundStyle(FluidTheme.Ink.primary)
             .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .workbenchBackdrop(
-                .panel,
-                in: RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous)
-            )
-            // 玻璃不写 alpha，不透明底留在后面，点击才不会穿到下层窗口。
-            .background {
-                RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous)
-                    .fill(FluidTheme.ColorPalette.BACKGROUND)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous))
+            .workbenchBackdrop(.panel, in: shape)
+            .background { shape.fill(FluidTheme.ColorPalette.BACKGROUND) }
+            .clipShape(shape)
         }
     }
 }

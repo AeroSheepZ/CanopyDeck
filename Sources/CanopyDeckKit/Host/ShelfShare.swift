@@ -200,29 +200,12 @@ enum ShelfPlugin {
     static let dropID = "com.canopydeck.plugin.airdrop.keep"
 }
 
-/// 把暂存架接到内核。分享和拖放都留在有窗口的进程里。
+/// 把暂存架分享能力接到内核。分享面板由拥有窗口的宿主弹出。
 @MainActor
 public enum ShelfHost {
     public static func install(_ kernel: Kernel) {
         kernel.hooks.share = { urls in
             ShelfShare.shared.sendAirDrop(urls)
-        }
-        kernel.onPanelsReplaced = { owner, panels in
-            guard panels.contains(where: \.shelf) else { return }
-            kernel.replaceDrops(owner: owner, with: [
-                DropContribution(
-                    id: ShelfPlugin.dropID,
-                    ownerID: owner,
-                    title: String(localized: "放入暂存架", bundle: .module),
-                    approach: true
-                ) { urls in
-                    ShelfStore.shared.add(files: urls)
-                    return ""
-                }
-            ])
-        }
-        ShelfShare.shared.onPresentationChange = { presenting in
-            ShelfApproach.shared.noteSharePresentation(presenting)
         }
     }
 }

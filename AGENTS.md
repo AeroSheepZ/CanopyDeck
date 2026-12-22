@@ -1,169 +1,96 @@
-# CanopyDeck 开发准则与 Agent 协作规范 (AGENTS.md)
+# CanopyDeck 开发准则 (AGENTS.md)
 
-本文件是开发规则的唯一出处。面向用户的安装和用法只见 `README.md`。数值只出现在代码的具名常量里。不另写设计文档。
+本文件是开发规则的唯一出处。安装和用法见 `README.md`。数值只出现在代码的具名常量里。不另写设计文档。
 
-**先读 [方针](#方针)。** 目录树描述的是现行代码。命令面板是入口。岛主槽和菜单栏甲板不再画工具页。不要把工具页画回去。
-
-***
+---
 
 ## 方针
 
-产品是 macOS 工具台。人用入口只有一块命令面板。
+CanopyDeck 是 macOS **菜单栏状态控制面 + 低侵入高频小工具箱**。
 
-命令面板、菜单栏、设置窗口是视窗。刘海是可选装饰，默认关闭，不是入口。四者由本仓库编写，留在应用进程里，不是外部仓库装进来的插件。命令面板画要给人看的工具界面。菜单栏只画短指标和右键，左键打开同一块命令面板。设置窗口负责偏好字段和权限行。刘海开着时只画短指标和一行提醒。拖放是唯一例外：刘海开着且这块屏有物理刘海时，主槽展开成暂存架。除此之外不承载工具页，也不当召唤目标。
+- 不做全局搜索启动器（不和 Raycast / Spotlight 抢入口）。
+- 不做灵动岛 / 刘海外壳。
+- 不做第三方 GitHub 插件市场。
+- 不重造系统级 Hook 工具（如输入法切换、专业截图）；这类能力只留快捷入口或交给专门工具。
 
-工具是独立进程。它填视觉目录里的数据，按名字调用服务钩子，不认识当前是哪一个视窗。自由布局用网页。插件不把原生界面交进应用进程，不自己弹权限。
+### 三层无感交互（L1 / L2 / L3）
 
-热键和权限是平台上的服务钩子，插件替换不了。插件可以另登记一个服务名，供别的插件按名字依赖。屏幕几何属于刘海视窗，不是服务。
+1. **L1 菜单栏图标**（0 点击，扫一眼）：克制的单色模板图标与可选短指标；空闲时保持安静，不制造视觉焦虑。
+2. **L2 菜单栏下拉 Popover**（1 次点击，3 秒内完成）：紧贴菜单栏图标下方，失焦即收，承接 80% 高频瞬时动作；默认只呈现当前有关内容，不铺满九宫格。
+3. **L3 按需独立窗口**（低频专注操作）：设置窗口，以及后续需要大画幅对比的窗口（如 AI Agent 配置 Diff 编辑器、全量项目列表）。平时不存在，用完 `Cmd+W`。
 
-改任何代码之前先用这一句验收：关掉刘海之后，命令面板仍能唤出，已经登记的工具还在，进程也还在。命令面板也关掉时，直接执行的快捷键和本地 MCP 仍能调用已登记的命令。做不到，就是把刘海又做成了产品本身。
+菜单栏左键打开 Popover；右键是设置、更新（有更新时）和退出。
 
-内核只装卸、维护登记表、转发事件、保存配置，不创建窗口。装卸器本身不是插件。内核只通知「登记表变了」。画不画、画在哪，每个视窗自己决定。内核源码不出现命令面板、刘海、甲板、耳翼、唤出区、岛面板类型名。
+---
 
-| 放进核心 | 放进视窗 | 放进工具 |
-| :-- | :-- | :-- |
-| 三份目录、装卸、依赖、卸载时撤回登记 | 自己的窗口、命中、动画 | 填目录的数据、调用服务钩子 |
-| 配置仓储、事件转发 | 命令面板：给人看的工具界面 | 采样、打开外部应用 |
-| 热键与权限的实现 | 菜单栏：短指标、右键 | |
-| | 设置：偏好字段、权限行 | |
-| | 刘海（可选）：短指标、一行提醒，拖放时主槽是暂存架 | |
+## AI 能力基建与编排开发（CLI / MCP / Skill）
 
-不要再做回来：把剪贴板变化做成服务（剪贴板是工具）；菜单栏图标接收拖放；插件把 SwiftUI 视图交进应用进程；把命令面板、刘海、菜单栏或设置窗口做成可下载插件；内容树；用优先级抢耳翼；用 `isEngaged` 决定看见哪一页；把工具逻辑编进应用进程；在刘海或甲板里再做一页搜索或工具页。
+人与 AI 共享同一份内核状态真相，不维护第二套逻辑。
 
-***
+- **唯一真源**：内核（`Kernel`）维护已登记状态、命令、工具、日志与后续受管服务/配置快照，统一通过本地 Unix Domain Socket 协议对外暴露（`KernelMCPBridge`）。
+- **无 UI 闭环优先（新增能力开发顺序）**：
+  1. 先定义内核能力与结构化 Socket JSON 协议。
+  2. 再接入 **CLI**（`canopy`，输出紧凑 JSON / 短文本，最省 Token，供终端 Agent 和脚本优先调用）。
+  3. 再接入 **MCP**（`CanopyMCP`，同一套 Socket 协议的薄转发）与仓库内薄 **Skill**（只写何时调用、复用与安全约束，不塞业务逻辑）。
+  4. 最后画菜单栏 Popover 或 L3 独立窗口界面。
+  无 UI 闭环没跑通之前，不算功能完成。
+- **权限边界**：哪些命令对本机助手开放由设置窗「助手」页统一开关控制；停用的工具不暴露；高危/破坏性动作默认不静默执行。
+- **进程隔离**：内置工具以独立进程运行，通过 `CanopyToolWire` 通信，单个工具退出不得拖垮宿主。
 
-## 事实唯一归属
-
-每一类事实只有一个家。其余文档只准引用，不得复制定义，不得内联数值。
-
-| 事实 | 家 |
-| :-- | :-- |
-| 架构不变量、插件契约、编码与协作纪律 | 本文件 |
-| 安装与现行安装包怎么用 | `README.md` |
-| 数值常量与阈值 | 代码里的具名常量 |
-
-引用数值时写常量名。代码里还没有具名常量，先抽常量再引名。事实没处安放或与既有文档冲突，先问用户，不要新增第二处出处。
-
-现行行为以代码为准。迁移按设计文档的顺序改代码。不要为了对齐旧文档去补已经拿掉的模型。
-
-***
+---
 
 ## 工程不变量
 
-### Fail-Fast
+### 并发与状态
 
-数据异常在源头阻断。禁止猜测性兜底、容错补丁，以及为废弃逻辑留兼容层。状态或面板未命中就返回 nil，不回退到别的屏。
-
-单例的 `init()` 里禁止同步广播全局通知。跨模块订阅系统通知时用 `.receive(on: RunLoop.main)` 切断重入。
-
-### 并发
-
-核心模型用 `@Observable`。高频路径在主线程直接读，不把状态包进要等待的 Actor。Combine 只用来桥接系统通知，业务状态不回到 `ObservableObject` / `@Published`。
+- 核心模型用 `@Observable`，高频读取留在主线程。Combine 只用于桥接系统通知，业务状态不回到 `ObservableObject` / `@Published`。
+- 异常在源头阻断（Fail-Fast），严禁擅自兜底、容错补丁或为已删逻辑留兼容层。
 
 ### 配置
 
-偏好只走 `SettingsStore`。视图层不写 `@AppStorage`。不引入 SwiftData / Core Data。
-
-`UserSettings` 每新增字段，必须在逐字段容错解码里登记，缺失字段回落默认值。每删除字段，必须在 `UserSettings.DeprecatedCodingKeys` 登记为已废弃并忽略。这只处理持久化格式的版本差，不得用来掩盖运行时错误。
-
-偏好的默认值派生自既有具名常量，不把常量改成可变字段。步进与范围引用 `SettingsLimits`。插件启用写在 `UserSettings.disabledPluginIDs`，外壳启用写在 `UserSettings.disabledShellIDs`。
-
-设置页的行以代码里的 catalog 为准，文档不复述。不适用的项必须真正 `.disabled`，不只是看起来变灰。
+- 偏好只走 `SettingsStore`，视图层不写 `@AppStorage`，不引入 SwiftData / Core Data。
+- `UserSettings` 每新增字段，必须在逐字段容错解码里登记默认值；每删除字段，必须登记进 `UserSettings.DeprecatedCodingKeys` 并在解码时读取丢弃（仅用于版本迁移，不得掩盖运行时错误）。
 
 ### 权限
 
-全局光标与碰顶监听必须先过 `PermissionManager.checkAccessibility()`。未授权就显式降级并写日志，禁止假装已经注册。
+- `PermissionType.explanation` 只写当前版本真实用途。设置窗只列 `PermissionType.presentedInSettings`，无消费点的权限不展示也不索取。
+- 当前辅助功能仅用于把剪贴板历史选中的内容粘贴回先前应用（未授权则跳过，不弹框）。
+- 访达自动化由宿主代问：命令路径上未决定才询问，已拒绝则失败并提示，不自动跳系统设置；启动时不弹。
 
-三探针：辅助功能、屏幕录制、访达自动化。系统设置跳转用 `x-apple.systempreferences:com.apple.preference.security?Privacy_*`。访达自动化由宿主代问：命令路径上还没决定才弹框，已经拒绝则只失败，不打开系统设置；设置页里点这一行，拒绝过则打开自动化隐私页。启动时不弹这个框。插件不自己向访达发 Apple Event，也不自己弹 TCC。
+### 依赖与外观
 
-`PermissionType.explanation` 只写当前版本真正在用的途。设置里只列 `PermissionType.presentedInSettings`。没有消费点的权限不展示，也不索取。
+- 唯一第三方依赖为 `Sparkle` 2（应用内更新与 `appcast.xml` EdDSA 验签）；其余保持零依赖、网络只用 `URLSession`，兼容 macOS 14.0+，不使用私有 CGS / SkyLight API。
+- 只锁各窗口/面板的 `appearance`，不改 `NSApp.appearance`。外观令牌统一用 `FluidTheme`。
+- 工具在入口先调用 `ProcessLocalization.bootstrapFromEnvironment()`，再发 `hello`。宿主通过 `CANOPY_APPLE_LANGUAGES` 传递语言偏好，工具不改写 `AppleLanguages`。
 
-### 依赖
+### 架构边界
 
-不引入第三方库。网络只用 `URLSession`。不经讨论不回退工具链或 SDK 版本。不使用私有 CGS / SkyLight API。
+- 内核与工具不创建 `NSWindow` / `NSPanel` / `NSPopover` / SwiftUI `Settings` / `WindowGroup`。窗口归菜单栏外壳拥有。
+- `CanopyDeck` 遵循 GPL-3.0。
 
-### 内核与视窗
-
-内核与工具不创建 `NSWindow` / `NSPanel` / SwiftUI `Settings` / `WindowGroup`。命令面板拥有自己的面板。菜单栏拥有状态项和设置窗口，不拥有工具页。刘海只在用户打开、并且该屏有物理刘海时建岛。此外不另开插件窗口。
-
-只锁各窗口的 `appearance`，不改 `NSApp.appearance`。外观令牌用 `FluidTheme.Ink` / `FluidTheme.Surface`。
-
-工具崩溃只停该工具。应用进程只跑内核、视窗，以及视窗用来绘制的代码。
-
-### 刘海
-
-刘海的几何、弹簧、命中、悬停、耳翼和黑带以现有代码为准。文档不再写一份。只修缺陷。主槽只在拖放暂存架时展开，除此之外不加能力，不承载工具页，不当召唤目标。内核、命令面板、菜单栏和工具不引用这些类型。
-
-没有物理刘海的屏不建岛。屏按 `displayID` 隔离，不写死屏数，未命中不借用别的屏。收起后挂起为展开准备的高频计时器。
-
-### 插件
-
-三类。外壳订阅登记表，用自己的窗口画，不产生状态和命令。服务按名字提供能力，不画界面。工具登记状态、命令、面板、拖放和偏好字段，不创建窗口，不认识当前视窗。
-
-依赖按名字声明。被依赖的服务卸掉时，依赖它的插件由内核一并卸下。插件不自己 `removeListener`。
-
-命令面板由全局快捷键唤出，出现在光标所在屏幕，盖在当前应用上。不从刘海长出，不挂在状态项下面。根屏幕只有搜索。回车执行选中命令并关闭。选中有自己界面的工具时，该界面叠在搜索上。Esc 退回一层；已经在根屏幕时再按 Esc 关闭。菜单栏左键打开同一块面板。直接执行的快捷键不打开它。
-
-工具只填这些数据：短指标、状态、命令、列表或网页或暂存架、拖放、偏好字段。命令面板画给人看的界面。菜单栏画短指标。设置窗口画偏好。刘海开着时只画短指标和一行提醒；拖到有物理刘海的屏幕顶部时，主槽展开成暂存架。某个视窗可以少画几项，不能私自增加一种只有自己认识的工具数据。
-
-`showsPage` 为真的命令只打开该工具，不先执行。为假的命令直接执行，不打开面板。`listed` 为假的命令只给工具界面里的行内动作，不进搜索、设置和本地 MCP。只有指标或面板、没有会打开页面的命令时，搜索用工具名打开这一页，不另登记一条命令。结果上的粘贴和分享由宿主做：粘贴只在辅助功能已经授权时发生，不再另弹授权；分享用隔空投送发出带回的路径。
-
-提示在命令面板开着时不再另画。刘海开着且仍是紧凑态时，把现有胶囊收成一行再缩回。刘海没在画且命令面板没开时，在屏幕底部放一行。启动时已经存在的内容不弹。
-
-拖放进屏幕顶部正中时，刘海开着并且这块屏有物理刘海，就在刘海主槽打开暂存架；否则命令面板打开。菜单栏图标不接收。文件留在拥有窗口的进程里。
-
-顺序存在 `UserSettings.pluginOrder`，只排工具。还没选中工具时停在搜索根，不自动打开第一个有页面的工具。`UserSettings.leadingStatusID` 决定菜单栏上的短指标；刘海开着时也决定左耳翼。未指定时取顺序里第一条可作指标的状态。只提醒的状态不参与。
-
-偏好字段画在设置里该工具自己的那一条下面。打开快捷键只打开该工具。召唤快捷键打开搜索根。
-
-本地 MCP 暴露已勾选的命令，并提供读日志、读已登记指标。指标只交说明和排行，不交曲线采样。插件不另开 MCP。访达路径是服务。剪贴板是工具。
-
-自己的工具用 Swift，各自独立进程，只走 `CanopyToolWire`。重新构建后生效，停用即时生效。
-
-外部工具是独立 git 仓库，协议自定，不继承本仓库的 GPL-3.0。发现靠 GitHub topic `canopydeck-plugin`。仓库根的 `canopy.json` 必填 `id`、`name`、`executable`，可选 `permissions`、`serviceDependencies`、`publishesStatus`。`permissions` 取值与 `PermissionType` 的原始值一致。`executable` 是该 commit 的 Release 资源文件名。宿主下载这个文件，不编译仓库，不运行仓库里的脚本。进程拉起后第一帧的标识必须和清单一致，否则卸掉。权限由平台探测和弹框；工具只读到允许或拒绝。自由界面交网页地址。示例仓库是 `AeroSheepZ/CanopyText`。
-
-语言由宿主写入 `CANOPY_APPLE_LANGUAGES`（取值见 `ProcessLocalization`）。Swift 工具在入口最先调用 `ProcessLocalization.bootstrapFromEnvironment()`，再发 hello。内置工具用 `ProcessLocalization.string(_:bundle:)`。外部工具只发一个可执行文件，文案表编进二进制，不依赖 `Bundle.module`。工具不改写 `AppleLanguages`。网页面板跟浅深色用网页自己的 `prefers-color-scheme`。
-
-命令面板、刘海、菜单栏、设置窗口不走外部安装。
-
-命令面板已经是入口。不要把工具页画回岛主槽或甲板，也不要改刘海几何来凑入口。刘海默认关闭。
-
-另外不要做：把装卸器做成插件；脚本文件夹，以及把 Raycast 脚本命令、SwiftBar / xbar 译成登记；在公开事件来源落实之前把隔空投送「接收」写成插件；在宿主里编译外部仓库。
-
-***
+---
 
 ## 打包与发版
 
-代码改完依次执行：
+CI 与本机共用同一份打包脚本 `.github/scripts/package.sh`：
 
 ```bash
 swift build
 swift test
-bash scripts/build_app.sh
+bash .github/scripts/package.sh
 ```
 
-`swift build` 保持 0 Error、0 Warning，兼容 macOS 14.0+。`swift test` 全部通过。
+- `swift build` 保持 0 Error、0 Warning；`swift test` 全部通过。
+- `.github/scripts/package.sh` 编译 Release、嵌入并由内向外签名 `Sparkle.framework`、输出 `build/CanopyDeck-macos.zip`、标准拖拽 `build/CanopyDeck.dmg`（含 `/Applications` 替身）与 `build/SHA256SUMS.txt`，随后删除组装用的 `.app`。
+- 正式发版只需推送 `vX.Y.Z` 注解标签，`.github/workflows/release.yml` 会自动跑测试、打包、用 `secrets.SPARKLE_ED25519_KEY` 生成 `appcast.xml` 并发布到单一公开仓库 `AeroSheepZ/CanopyDeck` 的 GitHub Releases。
+- `CFBundleVersion` 由 `git rev-list --count HEAD` 生成，单调递增。若配置 `DEVELOPER_ID_CERT_P12`、`APPLE_API_KEY_P8` 等 Secrets，工作流自动启用 Developer ID 签名与 Apple 公证。
+- 启动核对：进程在，菜单栏图标在，左键打开下拉 Popover 且失焦即收，右键可打开设置与退出。
 
-`scripts/build_app.sh` 编译 Release，组装 `.app`（`LSUIElement = true`），优先用 `CanopyDeck Development` 签名，没有证书时用 Ad-hoc。产物是 `build/CanopyDeck-macos.zip` 和 `build/CanopyDeck.dmg`。两份写好之后删掉组装用的 `.app`。
-
-营销版本是 `APP_VERSION`，写入 `CFBundleShortVersionString`，必须与 git 标签一致，允许 `v` 前缀。补丁位用于已发布版本上的缺陷修复，次版本用于一次新的可安装能力，主版本留到对外稳定之后。工具帧不另设营销版本。
-
-`APP_BUILD_VERSION` 写入 `CFBundleVersion`，单调递增，禁止回退，不为对齐次版本而改写。发版时这一加一发生在打标签的版本提交里。
-
-HEAD 不是与 `APP_VERSION` 一致的干净标签时，脚本写入 `CanopyDeckSourceRevision`。`AppVersion.fullDescription` 在构建号后附 `dev`；`AppVersion.menuTitle` 仍只显示营销版本。
-
-跑起来之后核对：进程在，状态项在，召唤按本文件「插件」打开命令面板。刘海默认关闭。设置从状态项打开。
-
-***
+---
 
 ## 编码与 Git
 
-注释用中文。类型用 `PascalCase`，方法与变量用 `camelCase`，静态常量用 `UPPER_SNAKE_CASE`。不写 Emoji。不留临时调试打印。不擅自兜底。
-
-未经明确要求不 commit、不 push。本节的版本同步提交是唯一例外。提交说明用中文，格式是 `类型: 简短描述`。允许类型：`feat` / `fix` / `refactor` / `docs` / `chore` / `style` / `perf` / `test`。
-
-用户推送之后打版本标签。看上次标签以来的改动，按上面的位数规则决定：只有缺陷修复或行为修正时升补丁位；有新的可安装能力时升次版本，同一次里两者都有取次版本；主版本仍留到对外稳定之后。纯文档、注释、测试或格式，且没有用户可感知的行为变化时，不打标签。标签名是 `v` 加新的营销版本，附注是营销版本、中文冒号、一句改动摘要。打标签的那个提交上，`APP_VERSION` 必须已经是这个版本；还不是的话，只改 `scripts/build_app.sh` 里的 `APP_VERSION`，并把 `APP_BUILD_VERSION` 加一，提交并推送，再打附注标签并推送标签。然后在该干净标签上运行 `scripts/publish_release.sh`，把 DMG、zip、`appcast.json` 和安装脚本上传到源码仓库与安装包仓库。脚本先核对远端标签剥到的提交就是当前 HEAD，再上传；两份清单的本地文件名都必须是 `appcast.json`。两份内容的校验和与签名相同，`zipURL` 各自指向自己所在的仓库，地址以 `AppUpdateFeed.LATEST_URLS` 为准。安装包仓库的 Release 说明写明源码在源码仓库的同名标签。不补发已经打过、但没有 Release 的旧标签。打包或上传失败时不升下一个版本，只重试这一版。这是已经授权的固定动作，不必再问一次。用户还没推送时不打标签，也不发版。
-
-禁止 `git push --force`、`git push --force-with-lease`、`git reset --hard`，以及对非临时目录执行 `rm -rf`。要撤销历史时，用前向提交或精准检出。
-
-重要改动先说明涉及文件、改动和理由，等用户明确确认再动代码。
+- 注释用中文。类型用 `PascalCase`，方法与变量用 `camelCase`，静态常量用 `UPPER_SNAKE_CASE`。不写 Emoji。不留临时调试打印。
+- 未经明确要求不 commit、不 push（发版标签版本同步提交例外）。提交说明用中文：`类型: 简短描述`（允许 `feat` / `fix` / `refactor` / `docs` / `chore` / `style` / `perf` / `test`）。
+- 禁止 `git push --force`、`git push --force-with-lease`、`git reset --hard`，以及对非临时目录执行 `rm -rf`。
+- 重要改动先说明涉及文件、改动和理由，等用户明确确认再动代码。

@@ -27,7 +27,7 @@ public enum PermissionType: String, Sendable, CaseIterable, Identifiable {
     public var explanation: String {
         switch self {
         case .accessibility:
-            return String(localized: "用于感知全局光标位置，驱动顶边缘碰顶与悬停唤出。", bundle: .module)
+            return String(localized: "用于把剪贴板历史里选中的内容自动粘贴回先前使用的应用。", bundle: .module)
         case .screenCapture:
             return String(localized: "当前版本尚无截图类能力，仅保留状态探针，不会索取授权。", bundle: .module)
         case .finderAutomation:

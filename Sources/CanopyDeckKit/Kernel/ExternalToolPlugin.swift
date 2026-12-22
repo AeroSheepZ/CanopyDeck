@@ -8,19 +8,10 @@ public final class ExternalToolPlugin: CanopyPlugin {
     public let displayName: String
     public let serviceDependencies: [String]
     private let executableName: String
-    /// 外部安装直接给出文件地址。为空时仍按可执行文件名在应用旁查找。
-    let executableURL: URL?
-
-    /// 文件来自外部仓库安装。应用自带的工具为假。
-    public var isRepositoryInstall: Bool { executableURL != nil }
     /// 这个工具会登记状态。进程还没送来第一条时，常驻短指标不改用后面已经先到的状态。
     private let publishesStatus: Bool
     private var session: ToolSession?
     private var kernel: Kernel?
-    /// 安装方在等第一帧标识。对上、不符或超时只恢复一次。
-    private var identityContinuation: CheckedContinuation<Void, Error>?
-    /// 安装时等待第一帧标识的上限。
-    private static let IDENTITY_WAIT_NANOSECONDS: UInt64 = 8_000_000_000
 
     var hasRunningSession: Bool { session != nil }
 
@@ -28,14 +19,12 @@ public final class ExternalToolPlugin: CanopyPlugin {
         id: String,
         displayName: String,
         executableName: String,
-        executableURL: URL? = nil,
         serviceDependencies: [String] = [],
         publishesStatus: Bool = false
     ) {
         self.id = id
         self.displayName = displayName
         self.executableName = executableName
-        self.executableURL = executableURL
         self.serviceDependencies = serviceDependencies
         self.publishesStatus = publishesStatus
     }
@@ -45,8 +34,8 @@ public final class ExternalToolPlugin: CanopyPlugin {
         if publishesStatus {
             kernel.setStatusExpected(id, expected: true)
         }
-        let resolved = executableURL ?? ToolExecutableLocator.url(named: executableName)
-        guard let url = resolved, FileManager.default.isExecutableFile(atPath: url.path) else {
+        guard let url = ToolExecutableLocator.url(named: executableName),
+              FileManager.default.isExecutableFile(atPath: url.path) else {
             kernel.setStatusExpected(id, expected: false)
             kernel.log("找不到工具进程 \(executableName)")
             return
@@ -95,10 +84,9 @@ public final class ExternalToolPlugin: CanopyPlugin {
         case .hello(let manifest):
             guard manifest.id == id else {
                 kernel.log("\(executableName) 的标识是 \(manifest.id)，与登记不符，已卸下")
-                rejectIdentity(.identityMismatch)
+                deactivate()
                 return
             }
-            finishIdentity(.success(()))
             kernel.replaceCommands(owner: id, with: manifest.commands.map { spec in
                 CommandContribution(
                     id: spec.id,
@@ -181,51 +169,11 @@ public final class ExternalToolPlugin: CanopyPlugin {
         case .log(let line):
             kernel.log(line)
         case .exited:
-            if identityContinuation != nil {
-                kernel.log("\(displayName) 在登记前退出")
-                rejectIdentity(.noHello)
-                return
-            }
             kernel.log("\(displayName) 已退出")
             kernel.setStatusExpected(id, expected: false)
             kernel.clearOwner(id)
             session = nil
         }
-    }
-
-    /// 进程已经拉起时，等第一帧标识和清单一致再把安装算成功。
-    func confirmIdentity() async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            identityContinuation = continuation
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: Self.IDENTITY_WAIT_NANOSECONDS)
-                self?.failPendingIdentity(.noHello)
-            }
-        }
-    }
-
-    private func finishIdentity(_ result: Result<Void, Error>) {
-        guard let continuation = identityContinuation else { return }
-        identityContinuation = nil
-        continuation.resume(with: result)
-    }
-
-    /// 第一帧还没到。只在安装方还在等的时候卸下。
-    private func failPendingIdentity(_ error: RemoteToolError) {
-        guard identityContinuation != nil, let kernel else { return }
-        kernel.log("\(executableName) 没有在时限内完成登记，已卸下")
-        rejectIdentity(error)
-    }
-
-    /// 停掉进程。外部安装同时删掉记录和文件，并让还在等的安装失败。
-    private func rejectIdentity(_ error: RemoteToolError) {
-        let retainedKernel = kernel
-        let discard = executableURL != nil
-        deactivate()
-        if discard, let retainedKernel {
-            retainedKernel.discardMismatchedExternalTool(id)
-        }
-        finishIdentity(.failure(error))
     }
 
     private static func preferenceField(_ field: ToolPreferenceField) -> PluginPreferenceField {

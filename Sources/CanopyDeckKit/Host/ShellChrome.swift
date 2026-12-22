@@ -1,19 +1,16 @@
 import AppKit
 
-/// 状态项右键菜单的操作。标题只在这里。关掉刘海不在这一列，去设置窗口的视图页。
+/// 状态项右键菜单的操作。标题只在这里。
 public enum ShellChromeAction: String, Hashable {
-    case resumeMenuBar
-    case update
+    case checkForUpdates
     case openSettings
     case quit
 
     @MainActor
     public var title: String {
         switch self {
-        case .resumeMenuBar:
-            return String(localized: "启用指标", bundle: .module)
-        case .update:
-            return ShellUpdateCenter.shared.buttonTitle
+        case .checkForUpdates:
+            return String(localized: "检查更新…", bundle: .module)
         case .openSettings:
             return String(localized: "设置…", bundle: .module)
         case .quit:
@@ -24,25 +21,19 @@ public enum ShellChromeAction: String, Hashable {
 
 @MainActor
 public enum ShellChromeCatalog {
-    /// 菜单栏外壳关掉时，菜单最前面多一项重新启用。
-    public static func actions(menuBarEnabled: Bool) -> [ShellChromeAction] {
-        var actions: [ShellChromeAction] = []
-        if !menuBarEnabled {
-            actions.append(.resumeMenuBar)
+    public static func actions() -> [ShellChromeAction] {
+        var actions: [ShellChromeAction] = [.openSettings]
+        if ShellUpdateCenter.shared.isAvailable {
+            actions.append(.checkForUpdates)
         }
-        if ShellUpdateCenter.shared.showsButton {
-            actions.append(.update)
-        }
-        actions.append(contentsOf: [.openSettings, .quit])
+        actions.append(.quit)
         return actions
     }
 
     public static func perform(_ action: ShellChromeAction) {
         switch action {
-        case .resumeMenuBar:
-            Kernel.shared.setEnabled(true, id: ShellID.menuBar)
-        case .update:
-            ShellUpdateCenter.shared.start()
+        case .checkForUpdates:
+            ShellUpdateCenter.shared.check()
         case .openSettings:
             if let open = Kernel.shared.onOpenSettings {
                 open()

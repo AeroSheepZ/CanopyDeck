@@ -1,27 +1,33 @@
 import AppKit
 import CanopyDeckKit
+import Observation
 import SwiftUI
 
-/// 菜单栏外壳。图标旁是短指标。左键打开命令面板，不看指标开没开。右键是设置和退出；有更新时菜单里多一项。
+/// 菜单栏面板当前选中的工具，会话期间记住上次停留页。
 @MainActor
-final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelegate, @unchecked Sendable {
+@Observable
+final class MenuBarPopoverModel {
+    var selectedOwnerID: String?
+}
+
+/// 菜单栏外壳。左键打开贴着图标的下拉面板，失焦即收；右键保留设置和退出。
+@MainActor
+final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelegate, NSPopoverDelegate, @unchecked Sendable {
     let id = ShellID.menuBar
-    let displayName = String(localized: "指标", bundle: .module)
+    let displayName = String(localized: "菜单栏", bundle: .module)
     let isViewport = true
 
     private var statusItem: NSStatusItem?
-    /// 状态项当前这张图的内容。指标数字没变就不重画。
+    private var popover: NSPopover?
+    private let popoverModel = MenuBarPopoverModel()
     private var statusIconKey = ""
-    /// 右键菜单由状态项自己跟踪。这段时间不再改图标，也不把这次点击当成打开命令面板。
     private var presentingChromeMenu = false
     private var refreshTimer: Timer?
     private var settingsWindow: NSWindow?
-    /// 本次打开设置窗时的语言草稿；关窗未重启则丢弃。
     private var languageDraft: SettingsLanguageDraft?
     private var hudPanel: NSPanel?
     private var appearanceObserver: NSObjectProtocol?
-    /// 换包重启后，设置窗口当时开着就再打开。
-    static var settingsVisible = false
+
     func activate(_ kernel: Kernel) {
         ensureItem()
         startRefresh()
@@ -30,25 +36,32 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         MessageCenter.shared.onPresentationChange = { [weak self] in
             self?.syncHUD()
         }
+        kernel.onCommandShortcut = { [weak self] ownerID in
+            self?.showPopover(ownerID: ownerID)
+        }
+        kernel.onPluginOpen = { [weak self] ownerID in
+            self?.showPopover(ownerID: ownerID)
+        }
+        kernel.onOpenSettings = { [weak self] in
+            self?.presentSettings()
+        }
         kernel.addResultHandler(id: id) { [weak self] title, message, isFailure in
             self?.presentDirectResult(title: title, message: message, isFailure: isFailure)
         }
-        ShellUpdateCenter.shared.onChange = { [weak self] in
-            self?.refreshIndicator()
-        }
         syncHUD()
-        attachPaletteLink()
     }
 
     func deactivate() {
-        if #available(macOS 27, *) {
-            statusItem?.expandedInterfaceSession?.cancel()
-        }
+        closePopover()
         closeHUD()
         MessageCenter.shared.onPresentationChange = nil
-        ShellUpdateCenter.shared.onChange = nil
         Kernel.shared.removeResultHandler(id: id)
-        ensureItem()
+        refreshTimer?.invalidate()
+        refreshTimer = nil
+        if let appearanceObserver {
+            NotificationCenter.default.removeObserver(appearanceObserver)
+            self.appearanceObserver = nil
+        }
     }
 
     func ensureItem() {
@@ -59,18 +72,13 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
                 button.image?.accessibilityDescription = "CanopyDeck"
                 button.target = self
                 button.action = #selector(statusClicked(_:))
-                button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-            }
-            if #available(macOS 27, *) {
-                item.expandedInterfaceDelegate = self
+                button.sendAction(on: [.leftMouseDown, .rightMouseUp])
             }
             statusItem = item
         }
-        attachPaletteLink()
         refreshIndicator()
     }
 
-    /// 菜单跟踪使用单独的 RunLoop 模式。默认模式要等这次点击结束才执行。
     private func performAfterMenuTracking(_ work: @escaping @MainActor () -> Void) {
         CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue) {
             MainActor.assumeIsolated(work)
@@ -91,34 +99,26 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
 
     private func refreshIndicator() {
         guard !presentingChromeMenu else { return }
-        guard let button = statusItem?.button else { return }
-        applyUpdateTitle(button)
-        guard Kernel.shared.isEnabled(id) else {
-            showMetric(systemImage: nil, indicator: "", marked: ShellUpdateCenter.shared.showsButton)
+        guard statusItem?.button != nil else { return }
+        guard SettingsStore.shared.settings.showMenuBarMetric else {
+            showMetric(systemImage: nil, indicator: "")
             return
         }
         let status = Kernel.shared.leadingStatus()
         let indicator = status?.indicator ?? ""
-        showMetric(systemImage: indicator.isEmpty ? nil : status?.systemImage, indicator: indicator, marked: ShellUpdateCenter.shared.showsButton)
+        showMetric(
+            systemImage: indicator.isEmpty ? nil : status?.systemImage,
+            indicator: indicator
+        )
     }
 
-    private func applyUpdateTitle(_ button: NSStatusBarButton) {
-        switch ShellUpdateCenter.shared.phase {
-        case .downloading(let fraction):
-            button.title = fraction >= 0 ? "\(Int((fraction * 100).rounded()))%" : "…"
-        default:
-            button.title = ""
-        }
-    }
-
-    private func showMetric(systemImage: String?, indicator: String, marked: Bool) {
-        let key = "\(systemImage ?? "")\n\(indicator)\n\(marked)"
+    private func showMetric(systemImage: String?, indicator: String) {
+        let key = "\(systemImage ?? "")\n\(indicator)"
         guard key != statusIconKey else { return }
         statusIconKey = key
-        let base = indicator.isEmpty
+        let image = indicator.isEmpty
             ? StatusItemIcon.statusImage
             : StatusItemIcon.metricImage(systemName: systemImage, text: indicator)
-        let image = marked ? base.flatMap(StatusItemIcon.withUpdateMark) : base
         statusItem?.button?.image = image
         let spoken = indicator.replacingOccurrences(of: "\n", with: " ")
         statusItem?.button?.image?.accessibilityDescription = spoken.isEmpty ? "CanopyDeck" : spoken
@@ -129,22 +129,77 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         let event = NSApp.currentEvent
         let isRight = event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true
         if isRight {
+            closePopover()
             popUpChromeMenu()
             return
         }
-        if #available(macOS 27, *) {
-            return
-        }
-        if CommandPaletteShell.shared.isVisible {
-            CommandPaletteShell.shared.close()
+        togglePopover()
+    }
+
+    private func ensurePopover() -> NSPopover {
+        if let popover { return popover }
+        let created = NSPopover()
+        created.behavior = .transient
+        created.animates = true
+        created.delegate = self
+        created.contentSize = NSSize(
+            width: FluidTheme.Dimension.POPOVER_WIDTH,
+            height: FluidTheme.Dimension.POPOVER_HEIGHT
+        )
+        let controller = NSHostingController(rootView: MenuBarPopoverView(
+            model: popoverModel,
+            onOpenSettings: { [weak self] in self?.presentSettings() },
+            onQuit: { NSApp.terminate(nil) }
+        ))
+        controller.view.wantsLayer = true
+        controller.view.layer?.backgroundColor = NSColor.clear.cgColor
+        created.contentViewController = controller
+        created.appearance = SettingsStore.shared.settings.appAppearance.windowAppearance
+        popover = created
+        return created
+    }
+
+    private func togglePopover() {
+        if popover?.isShown == true {
+            closePopover()
         } else {
-            ShellRouter.shared.userRequestedPalette()
+            showPopover(ownerID: nil)
         }
     }
 
-    /// 刘海在记结果时这里不记第二份。命令面板开着不再另画提示；都没开时在屏幕底部放一行。
+    private func showPopover(ownerID: String?) {
+        ensureItem()
+        guard let button = statusItem?.button else { return }
+        if let ownerID {
+            popoverModel.selectedOwnerID = ownerID
+            Kernel.shared.focus(ownerID: ownerID)
+        }
+        let target = ensurePopover()
+        target.appearance = SettingsStore.shared.settings.appAppearance.windowAppearance
+        if !target.isShown {
+            target.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
+        if let window = target.contentViewController?.view.window {
+            AppPresentation.applyAppearance(to: window)
+            window.makeKey()
+        }
+        MessageCenter.shared.popoverVisible = true
+    }
+
+    private func closePopover() {
+        popover?.performClose(nil)
+        MessageCenter.shared.popoverVisible = false
+    }
+
+    func popoverWillShow(_ notification: Notification) {
+        MessageCenter.shared.popoverVisible = true
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        MessageCenter.shared.popoverVisible = false
+    }
+
     private func presentDirectResult(title: String, message: String, isFailure: Bool) {
-        guard !ShellMessageRoute.notchPresents(kernel: Kernel.shared) else { return }
         ShellMessageRoute.record(kernel: Kernel.shared, title: title, message: message, isFailure: isFailure)
     }
 
@@ -154,9 +209,6 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         menu.delegate = self
         presentingChromeMenu = true
         item.menu = menu
-        if #available(macOS 27, *) {
-            item.expandedInterfaceSession?.cancel()
-        }
         button.performClick(nil)
         item.menu = nil
         presentingChromeMenu = false
@@ -166,11 +218,8 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
     private func makeChromeMenu() -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        let actions = ShellChromeCatalog.actions(menuBarEnabled: Kernel.shared.isEnabled(id))
+        let actions = ShellChromeCatalog.actions()
         for action in actions {
-            if action == .openSettings, actions.first == .resumeMenuBar {
-                menu.addItem(.separator())
-            }
             if action == .quit {
                 menu.addItem(.separator())
                 let version = NSMenuItem(title: AppVersion.menuTitle, action: nil, keyEquivalent: "")
@@ -201,7 +250,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
             return ","
         case .quit:
             return "q"
-        case .resumeMenuBar, .update:
+        case .checkForUpdates:
             return ""
         }
     }
@@ -251,16 +300,16 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
     }
 
     private func applyAppearancePreference() {
+        let appearance = SettingsStore.shared.settings.appAppearance.windowAppearance
+        popover?.appearance = appearance
+        AppPresentation.applyAppearance(to: popover?.contentViewController?.view.window)
         AppPresentation.applyAppearance(to: settingsWindow)
         AppPresentation.applyAppearance(to: hudPanel)
     }
 
-    /// 刘海不在、命令面板也没开时，在光标所在屏的底部正中放一行。不挂在状态项下面。
+    /// 面板未打开时，在光标所在屏幕底部正中短暂放一行轻提示。
     private func syncHUD() {
-        let visible = Kernel.shared.isEnabled(id)
-            && !ShellMessageRoute.notchPresents(kernel: Kernel.shared)
-            && !MessageCenter.shared.hidesLoosePrompts
-            && MessageCenter.shared.hasPrompts
+        let visible = !MessageCenter.shared.popoverVisible && MessageCenter.shared.hasPrompts
         guard visible else {
             closeHUD()
             return
@@ -286,11 +335,10 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         panel.setContentSize(NSSize(width: width, height: height))
         hudPanel = panel
         let visibleFrame = screen.visibleFrame
-        let origin = NSPoint(
+        panel.setFrameOrigin(NSPoint(
             x: visibleFrame.midX - width / 2,
             y: visibleFrame.minY + margin
-        )
-        panel.setFrameOrigin(origin)
+        ))
         panel.orderFrontRegardless()
     }
 
@@ -298,36 +346,10 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         hudPanel?.orderOut(nil)
     }
 
-    /// 状态项按钮的屏幕矩形。点在图标上时不把命令面板当成点到外面。
-    private func statusButtonContains(_ point: NSPoint) -> Bool {
-        guard let button = statusItem?.button, let buttonWindow = button.window else { return false }
-        let rect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
-        return rect.contains(point)
-    }
-
-    /// 图标还在，这两条就还在。指标开关会停掉外壳，不能把命令面板的点击协作一起撤掉。
-    private func attachPaletteLink() {
-        guard StatusItemPaletteLink.clickOnItemIsInside(itemPresent: statusItem != nil),
-              StatusItemPaletteLink.mustEndSessionOnClose(itemPresent: statusItem != nil) else {
-            return
-        }
-        CommandPaletteShell.shared.statusItemContains = { [weak self] point in
-            self?.statusButtonContains(point) ?? false
-        }
-        CommandPaletteShell.shared.onDismiss = { [weak self] in
-            guard let self else { return }
-            if #available(macOS 27, *) {
-                self.statusItem?.expandedInterfaceSession?.cancel()
-            }
-        }
-    }
-
     func presentSettings() {
-        CommandPaletteShell.shared.close()
-        // 窗未关则保持本次语言草稿；重建会把恢复默认已写入的语言当成新 baseline，关窗无法再回滚。
+        closePopover()
         if languageDraft != nil, let window = settingsWindow {
             AppActivation.setSettingsWindowVisible(true)
-            Self.settingsVisible = true
             window.makeKeyAndOrderFront(nil)
             NSApp.activate()
             return
@@ -340,7 +362,6 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
             settingsWindow = makeSettingsWindow(languageDraft: draft)
         }
         AppActivation.setSettingsWindowVisible(true)
-        Self.settingsVisible = true
         settingsWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate()
     }
@@ -350,7 +371,6 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         languageDraft?.discardIfNeeded()
         languageDraft = nil
         AppActivation.setSettingsWindowVisible(false)
-        Self.settingsVisible = false
     }
 
     private func makeSettingsWindow(languageDraft: SettingsLanguageDraft) -> NSWindow {
@@ -365,7 +385,6 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.toolbarStyle = .unified
-        // 清底 + 仅 SwiftUI glass 时标题带不涂色，红绿灯会悬空。整窗用系统材质托底。
         window.isOpaque = false
         window.backgroundColor = .clear
         AppPresentation.applyAppearance(to: window)
@@ -395,7 +414,6 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
             width: SettingsWindowMetrics.WIDTH,
             height: SettingsWindowMetrics.HEIGHT
         )
-        // 默认层不透明会盖住 NSVisualEffectView，标题带只剩悬空红绿灯。
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor.clear.cgColor
         return host
@@ -415,26 +433,177 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
     }
 }
 
-@available(macOS 27, *)
-extension MenuBarShell: @MainActor NSStatusItemExpandedInterfaceDelegate {
-    func statusItem(
-        _ statusItem: NSStatusItem,
-        didBegin session: NSStatusItemExpandedInterfaceSession
-    ) {
-        if presentingChromeMenu {
-            session.cancel()
-            return
+/// 贴着菜单栏图标下拉的面板。顶栏是轻量状态与快捷图标，下面是工具切换条与当前工具页。
+@MainActor
+private struct MenuBarPopoverView: View {
+    @Bindable var model: MenuBarPopoverModel
+    var onOpenSettings: () -> Void
+    var onQuit: () -> Void
+
+    private var kernel = Kernel.shared
+    private var settings = SettingsStore.shared
+
+    private var toolTabs: [PopoverToolTab] {
+        _ = settings.settings.pluginOrder
+        _ = settings.settings.disabledPluginIDs
+        return kernel.orderedPlugins().compactMap { plugin in
+            guard !plugin.isViewport, !plugin.isService, kernel.isEnabled(plugin.id) else { return nil }
+            let symbol = kernel.panels.first { $0.ownerID == plugin.id }?.systemImage
+                ?? kernel.statuses.first { $0.ownerID == plugin.id && StatusRole.isIndicator($0) }?.systemImage
+                ?? kernel.commands.first { $0.ownerID == plugin.id && $0.listed }?.systemImage
+                ?? "square.grid.2x2"
+            let hasContent = kernel.panels.contains { $0.ownerID == plugin.id }
+                || kernel.statuses.contains { $0.ownerID == plugin.id && StatusRole.isIndicator($0) }
+                || kernel.commands.contains { $0.ownerID == plugin.id && $0.listed }
+            guard hasContent else { return nil }
+            return PopoverToolTab(id: plugin.id, title: plugin.displayName, systemImage: symbol)
         }
-        // 指标关掉只是不画数字。左键仍打开命令面板，只要面板本身开着。
-        guard Kernel.shared.isEnabled(ShellID.palette) else {
-            session.cancel()
-            return
-        }
-        ShellRouter.shared.userRequestedPalette()
     }
 
-    func statusItemDidEndExpandedInterfaceSession(_ statusItem: NSStatusItem, animated: Bool) {
-        CommandPaletteShell.shared.close()
+    private var activeOwnerID: String? {
+        let tabs = toolTabs
+        if let selected = model.selectedOwnerID, tabs.contains(where: { $0.id == selected }) {
+            return selected
+        }
+        return tabs.first?.id
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            headerBar
+            divider
+            if toolTabs.count > 1 {
+                toolTabBar
+                divider
+            }
+            contentArea
+        }
+        .frame(
+            width: FluidTheme.Dimension.POPOVER_WIDTH,
+            height: FluidTheme.Dimension.POPOVER_HEIGHT
+        )
+        .onAppear {
+            if model.selectedOwnerID == nil {
+                model.selectedOwnerID = toolTabs.first?.id
+            }
+        }
+    }
+
+    private var headerBar: some View {
+        HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+            headerSummary
+            Spacer(minLength: 0)
+            headerIconButton(
+                systemImage: "slider.horizontal.3",
+                help: String(localized: "设置…", bundle: .module),
+                action: onOpenSettings
+            )
+            headerIconButton(
+                systemImage: "power",
+                help: String(localized: "退出 CanopyDeck", bundle: .module),
+                action: onQuit
+            )
+        }
+        .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
+        .padding(.vertical, FluidTheme.Panel.CARD_ROW_SPACING)
+    }
+
+    @ViewBuilder
+    private var headerSummary: some View {
+        if settings.settings.showMenuBarMetric,
+           let status = kernel.leadingStatus(),
+           !status.indicator.isEmpty {
+            HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+                Image(systemName: status.systemImage)
+                    .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
+                    .foregroundStyle(status.level.usesAccent ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.secondary)
+                Text(status.indicator.replacingOccurrences(of: "\n", with: " "))
+                    .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium, design: .monospaced))
+                    .foregroundStyle(FluidTheme.Ink.primary)
+                    .lineLimit(1)
+            }
+        } else {
+            Text("CanopyDeck")
+                .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .semibold))
+                .foregroundStyle(FluidTheme.Ink.primary)
+                .lineLimit(1)
+        }
+    }
+
+    private func headerIconButton(systemImage: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .medium))
+                .foregroundStyle(FluidTheme.Ink.secondary)
+                .frame(
+                    width: FluidTheme.Chrome.POPOVER_ICON_BUTTON_SIZE,
+                    height: FluidTheme.Chrome.POPOVER_ICON_BUTTON_SIZE
+                )
+                .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+        }
+        .buttonStyle(PressButtonStyle())
+        .help(help)
+        .accessibilityLabel(help)
+    }
+
+    private var toolTabBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                ForEach(toolTabs) { tab in
+                    let selected = activeOwnerID == tab.id
+                    Button {
+                        model.selectedOwnerID = tab.id
+                        kernel.focus(ownerID: tab.id)
+                    } label: {
+                        HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+                            Image(systemName: tab.systemImage)
+                                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
+                            Text(tab.title)
+                                .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: selected ? .semibold : .regular))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(selected ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
+                        .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING + 2)
+                        .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING + 2)
+                        .background {
+                            if selected {
+                                RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
+                                    .fill(FluidTheme.Surface.selected)
+                            }
+                        }
+                        .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+                    }
+                    .buttonStyle(PressButtonStyle())
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
+            .padding(.vertical, FluidTheme.Panel.SECTION_SPACING)
+        }
+    }
+
+    @ViewBuilder
+    private var contentArea: some View {
+        if let ownerID = activeOwnerID {
+            ToolPageView(kernel: kernel, ownerID: ownerID, showsTitle: false)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else {
+            Text(String(localized: "没有已启用的工具", bundle: .module))
+                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                .foregroundStyle(FluidTheme.Ink.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        }
+    }
+
+    private var divider: some View {
+        Rectangle()
+            .fill(FluidTheme.Surface.hairline)
+            .frame(height: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
     }
 }
 
+private struct PopoverToolTab: Identifiable {
+    let id: String
+    let title: String
+    let systemImage: String
+}

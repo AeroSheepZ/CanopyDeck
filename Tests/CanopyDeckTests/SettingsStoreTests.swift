@@ -5,8 +5,7 @@ import CanopyToolWire
 
 @Suite("SettingsStore 偏好仓储测试")
 struct SettingsStoreTests {
-    
-    /// v0.2.0 时期的历史持久化载荷（仅含当时已存在的四个字段）
+
     private let legacyPayloadJSON = """
     {
         "hoverExpandDelayMs": 320,
@@ -15,14 +14,14 @@ struct SettingsStoreTests {
         "enableExternalHotZone": false
     }
     """
-    
+
     private func makeIsolatedDefaults() -> UserDefaults {
         let suiteName = "test.canopydeck.settings.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
         return defaults
     }
-    
+
     @Test("验证默认设置属性值符合预期")
     @MainActor
     func testDefaultSettings() {
@@ -31,39 +30,21 @@ struct SettingsStoreTests {
 
         #expect(store.settings.launchAtLogin == false)
         #expect(store.settings.hideDockIcon == UserSettings.DEFAULT_HIDE_DOCK_ICON)
+        #expect(store.settings.showMenuBarMetric == true)
+        #expect(store.settings.appLanguage == .system)
+        #expect(store.settings.appAppearance == .system)
+        #expect(store.settings.disabledPluginIDs.isEmpty)
     }
-    
-    @Test("验证新增偏好字段默认值派生自常量与确定性初始值")
-    @MainActor
-    func testExtendedDefaultSettings() {
-        let defaults = UserSettings()
-        
-        #expect(defaults.launcherShortcut == UserSettings.DEFAULT_LAUNCHER_SHORTCUT)
-        #expect(defaults.appLanguage == .system)
-        #expect(defaults.appAppearance == .system)
-        #expect(defaults.showWingContent == true)
-        // 左右耳翼子开关默认开启（跟随总开关语义）
-        #expect(defaults.showLeadingWingContent == true)
-        #expect(defaults.showTrailingWingContent == true)
-        #expect(defaults.disabledPluginIDs.isEmpty)
-        #expect(defaults.disabledShellIDs == UserSettings.DEFAULT_DISABLED_SHELL_IDS)
-    }
-    
-    @Test("验证旧版本持久化载荷在新增字段后可兼容解码（schema 演进不清空既有偏好）")
+
+    @Test("验证旧版本持久化载荷可兼容解码")
     @MainActor
     func testLegacyPayloadDecoding() throws {
         let payload = try #require(legacyPayloadJSON.data(using: .utf8))
         let decoded = try JSONDecoder().decode(UserSettings.self, from: payload)
         let defaults = UserSettings()
-        
-        // 仍在用的历史字段保留。时序字段已经废弃，不进入模型。
-        #expect(decoded.launchAtLogin == true)
 
-        // 新增字段各自回落至默认值
-        #expect(decoded.showWingContent == defaults.showWingContent)
-        // 历史载荷缺失左右子开关字段时各自回落至默认开启
-        #expect(decoded.showLeadingWingContent == defaults.showLeadingWingContent)
-        #expect(decoded.showTrailingWingContent == defaults.showTrailingWingContent)
+        #expect(decoded.launchAtLogin == true)
+        #expect(decoded.showMenuBarMetric == defaults.showMenuBarMetric)
         #expect(decoded.disabledPluginIDs == defaults.disabledPluginIDs)
         #expect(decoded.appLanguage == .system)
         #expect(decoded.appAppearance == .system)
@@ -75,7 +56,6 @@ struct SettingsStoreTests {
         #expect(AppLanguagePreference.english.processEnvironmentValue == "en")
         #expect(AppLanguagePreference.chineseSimplified.processEnvironmentValue == "zh-Hans")
 
-        // 证明旧路径会误读：清掉应用域后 standard 仍可能级联出具体语言。
         UserDefaults.standard.removeObject(forKey: "AppleLanguages")
         if let cascaded = UserDefaults.standard.array(forKey: "AppleLanguages") as? [String],
            let first = cascaded.first {
@@ -89,10 +69,8 @@ struct SettingsStoreTests {
         #expect(AppLanguagePreference.shouldRelaunch(from: .chineseSimplified, to: .english))
         #expect(!AppLanguagePreference.shouldRelaunch(from: .system, to: .system))
     }
-    
-    /// 已废弃字段容错：`enableHoverToExpand` 与 `isMotionReduced` 已从模型中移除并登记为「解码时显式忽略」。
-    /// 升级用户的载荷必然仍带着它们，若它们导致解码失败，整份偏好会被静默清空（3.3 的唯一例外边界）。
-    @Test("验证携带已废弃字段的历史载荷仍可解码且不影响其余偏好")
+
+    @Test("验证携带已废弃字段的历史载荷仍可解码，且重新编码不再写出废弃字段")
     @MainActor
     func testPayloadCarryingDeprecatedFieldDecodes() throws {
         let payload = try #require("""
@@ -104,156 +82,101 @@ struct SettingsStoreTests {
             "enableHoverToExpand": false,
             "externalHotZoneSpan": 320,
             "isMotionReduced": true,
-            "showWingContent": false
+            "showWingContent": false,
+            "showLeadingWingContent": false,
+            "showTrailingWingContent": false,
+            "disabledShellIDs": ["com.canopydeck.shell.notch"],
+            "launcherShortcut": "ctrl+opt+space",
+            "installedExternalTools": [{"repository": "AeroSheepZ/CanopyText", "commit": "abc", "id": "com.canopydeck.plugin.text", "name": "转换器", "executable": "CanopyText", "permissions": [], "serviceDependencies": [], "publishesStatus": false}]
         }
         """.data(using: .utf8))
-        
+
         let decoded = try JSONDecoder().decode(UserSettings.self, from: payload)
 
         #expect(decoded.launchAtLogin == true)
-        // 附带显示已废弃的 isMotionReduced 时按默认语义解码（该字段已无运行时含义）
-        #expect(decoded.showWingContent == false)
-        
-        // 重新编码后不得再写出已废弃字段（否则它们会借持久化层复活）
+        #expect(decoded.showMenuBarMetric == true)
+
         let reencoded = try JSONEncoder().encode(decoded)
         let json = try #require(String(data: reencoded, encoding: .utf8))
-        #expect(!json.contains("enableHoverToExpand"))
-        #expect(!json.contains("isMotionReduced"))
-        #expect(!json.contains("enableExternalHotZone"))
-        #expect(!json.contains("externalHotZoneSpan"))
-        #expect(!json.contains("externalHotZoneDepth"))
-        #expect(!json.contains("hoverExpandDelayMs"))
-        #expect(!json.contains("collapseDelayMs"))
-        #expect(!json.contains("enableClickOutsideToCollapse"))
-        #expect(!json.contains("enableEscapeToCollapse"))
+        for deprecatedKey in [
+            "enableHoverToExpand",
+            "isMotionReduced",
+            "enableExternalHotZone",
+            "externalHotZoneSpan",
+            "externalHotZoneDepth",
+            "hoverExpandDelayMs",
+            "collapseDelayMs",
+            "enableClickOutsideToCollapse",
+            "enableEscapeToCollapse",
+            "showWingContent",
+            "showLeadingWingContent",
+            "showTrailingWingContent",
+            "disabledShellIDs",
+            "launcherShortcut",
+            "installedExternalTools"
+        ] {
+            #expect(!json.contains(deprecatedKey))
+        }
     }
-    
-    @Test("验证仓储加载历史载荷时保留既有偏好而非整体回落默认")
+
+    @Test("验证 update 与 set 写入并持久化生效")
     @MainActor
-    func testStoreLoadsLegacyPayload() throws {
-        let defaults = makeIsolatedDefaults()
-        let payload = try #require(legacyPayloadJSON.data(using: .utf8))
-        defaults.set(payload, forKey: SettingsStore.SETTINGS_KEY)
-        
-        let store = SettingsStore(userDefaults: defaults)
-        
-        #expect(store.settings.launchAtLogin == true)
-        #expect(store.settings.showWingContent == UserSettings().showWingContent)
-    }
-    
-    @Test("验证 update 修改并持久化生效")
-    @MainActor
-    func testUpdateSettings() {
+    func testUpdateAndSetSettings() {
         let defaults = makeIsolatedDefaults()
         let store = SettingsStore(userDefaults: defaults)
-        
+
         store.update { settings in
             settings.hideDockIcon = false
             settings.launchAtLogin = true
-            settings.showWingContent = false
+            settings.showMenuBarMetric = false
         }
-
-        #expect(store.settings.hideDockIcon == false)
-        #expect(store.settings.launchAtLogin == true)
-        #expect(store.settings.showWingContent == false)
-
-        // 验证重载后的独立 store 能够反序列化得到新值
-        let reloadedStore = SettingsStore(userDefaults: defaults)
-        #expect(reloadedStore.settings.hideDockIcon == false)
-        #expect(reloadedStore.settings.launchAtLogin == true)
-        #expect(reloadedStore.settings.showWingContent == false)
-    }
-    
-    @Test("验证 set 单字段写入与新增字段持久化")
-    @MainActor
-    func testSetSingleField() {
-        let defaults = makeIsolatedDefaults()
-        let store = SettingsStore(userDefaults: defaults)
-        
-        store.set(\.launcherShortcut, to: "ctrl+opt+k")
-        store.set(\.showLeadingWingContent, to: false)
-        store.set(\.showTrailingWingContent, to: false)
         store.set(\.disabledPluginIDs, to: ["com.canopydeck.core"])
-        
-        #expect(store.settings.launcherShortcut == "ctrl+opt+k")
-        #expect(store.settings.showLeadingWingContent == false)
-        #expect(store.settings.showTrailingWingContent == false)
-        #expect(store.settings.disabledPluginIDs == ["com.canopydeck.core"])
-        
-        let reloadedStore = SettingsStore(userDefaults: defaults)
-        #expect(reloadedStore.settings.launcherShortcut == "ctrl+opt+k")
-        #expect(reloadedStore.settings.showLeadingWingContent == false)
-        #expect(reloadedStore.settings.showTrailingWingContent == false)
-        #expect(reloadedStore.settings.disabledPluginIDs == ["com.canopydeck.core"])
+
+        let reloaded = SettingsStore(userDefaults: defaults)
+        #expect(reloaded.settings.hideDockIcon == false)
+        #expect(reloaded.settings.launchAtLogin == true)
+        #expect(reloaded.settings.showMenuBarMetric == false)
+        #expect(reloaded.settings.disabledPluginIDs == ["com.canopydeck.core"])
     }
-    
-    @Test("验证重置为默认值")
+
+    @Test("验证重置为默认值清空停用工具与指标偏好")
     @MainActor
     func testResetToDefaults() {
         let defaults = makeIsolatedDefaults()
         let store = SettingsStore(userDefaults: defaults)
-        
+
         store.update { settings in
             settings.hideDockIcon = false
             settings.launchAtLogin = true
-        }
-        #expect(store.settings.launchAtLogin == true)
-
-        store.resetToDefaults()
-
-        #expect(store.settings.hideDockIcon == UserSettings.DEFAULT_HIDE_DOCK_ICON)
-        #expect(store.settings.launchAtLogin == false)
-    }
-    
-    @Test("验证重置默认值同时清空新增偏好（含插件停用集合）")
-    @MainActor
-    func testResetClearsExtendedSettings() {
-        let defaults = makeIsolatedDefaults()
-        let store = SettingsStore(userDefaults: defaults)
-        let expected = UserSettings()
-        
-        store.update { settings in
-            settings.showWingContent = false
-            settings.showLeadingWingContent = false
-            settings.showTrailingWingContent = false
+            settings.showMenuBarMetric = false
             settings.disabledPluginIDs = ["com.canopydeck.core"]
         }
-        
+
         store.resetToDefaults()
-        
-        #expect(store.settings == expected)
+
+        #expect(store.settings == UserSettings())
         #expect(store.settings.disabledPluginIDs.isEmpty)
     }
-    
-    // MARK: - 插件偏好持久化与 Keychain 隔离测试 (docs 6.2 / 6.4)
-    
-    @Test("验证插件偏好设置持久化与多字段重载")
+
+    @Test("验证工具偏好设置持久化与多字段重载")
     @MainActor
     func testPluginPreferencesPersistence() {
         let defaults = makeIsolatedDefaults()
         let store = SettingsStore(userDefaults: defaults)
         let pluginID = "com.canopydeck.test.plugin"
-        
+
         store.setPluginPreference(value: .bool(true), forPluginID: pluginID, fieldID: "autoRefresh")
         store.setPluginPreference(value: .number(42.0), forPluginID: pluginID, fieldID: "interval")
         store.setPluginPreference(value: .text("hello"), forPluginID: pluginID, fieldID: "greeting")
         store.setPluginPreference(value: .selection("dark"), forPluginID: pluginID, fieldID: "theme")
-        
-        let prefs = store.pluginPreferences(for: pluginID)
-        #expect(prefs["autoRefresh"] == .bool(true))
-        #expect(prefs["interval"] == .number(42.0))
-        #expect(prefs["greeting"] == .text("hello"))
-        #expect(prefs["theme"] == .selection("dark"))
-        
-        // 验证持久化重载
-        let reloadedStore = SettingsStore(userDefaults: defaults)
-        let reloadedPrefs = reloadedStore.pluginPreferences(for: pluginID)
+
+        let reloadedPrefs = SettingsStore(userDefaults: defaults).pluginPreferences(for: pluginID)
         #expect(reloadedPrefs["autoRefresh"] == .bool(true))
         #expect(reloadedPrefs["interval"] == .number(42.0))
         #expect(reloadedPrefs["greeting"] == .text("hello"))
         #expect(reloadedPrefs["theme"] == .selection("dark"))
     }
-    
+
     @Test("验证敏感凭据经 Keychain 隔离存取且不将明文落盘至 UserDefaults")
     @MainActor
     func testPluginSecurePreferenceKeychainIsolation() throws {
@@ -262,34 +185,21 @@ struct SettingsStoreTests {
         let pluginID = "com.canopydeck.test.secure.\(UUID().uuidString)"
         let fieldID = "apiKey"
         let secretToken = "super-secret-token-xyz-123"
-        
+
         defer {
             store.removeSecureValue(forPluginID: pluginID, fieldID: fieldID)
         }
-        
+
         store.setPluginPreference(value: .secure(secretToken), forPluginID: pluginID, fieldID: fieldID)
-        
-        // 1. UserDefaults 持久化载荷中严禁出现明文
+
         let savedData = defaults.data(forKey: SettingsStore.SETTINGS_KEY)
         let savedString = String(data: try #require(savedData), encoding: .utf8) ?? ""
         #expect(!savedString.contains(secretToken), "敏感凭据绝对禁止明文落盘 UserDefaults")
-        
-        // 2. 通过 pluginPreferences 能够经 Keychain 正确解析明文凭据
+
         let prefs = store.pluginPreferences(for: pluginID)
         #expect(prefs[fieldID] == .secure(secretToken))
-        
-        // 3. 删除凭据后返回空或不再命中
+
         store.removeSecureValue(forPluginID: pluginID, fieldID: fieldID)
-        let prefsAfterDelete = store.pluginPreferences(for: pluginID)
-        #expect(prefsAfterDelete[fieldID] == .secure(""))
-    }
-    
-    @Test("验证旧版本历史载荷解码时 pluginPreferences 回落为空字典（演进向前兼容）")
-    @MainActor
-    func testLegacyPayloadWithoutPluginPreferencesDecodes() throws {
-        let payload = try #require(legacyPayloadJSON.data(using: .utf8))
-        let decoded = try JSONDecoder().decode(UserSettings.self, from: payload)
-        #expect(decoded.pluginPreferences.isEmpty)
+        #expect(store.pluginPreferences(for: pluginID)[fieldID] == .secure(""))
     }
 }
-

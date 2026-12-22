@@ -641,6 +641,22 @@
         }
       }
     },
+    "已被 %@ 占用。点快捷键可以改成别的组合": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已被 %@ 占用。点快捷键可以改成别的组合"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taken by %@. Click the shortcut to pick another combination"
+          }
+        }
+      }
+    },
     "当前版本尚无截图类能力，仅保留状态探针，不会索取授权。": {
       "localizations": {
         "zh-Hans": {
@@ -1105,6 +1121,23 @@
         }
       }
     },
+    "检查更新…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check for Updates…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查更新…"
+          }
+        }
+      }
+    },
     "正在下载": {
       "localizations": {
         "zh-Hans": {
@@ -1117,6 +1150,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Downloading"
+          }
+        }
+      }
+    },
+    "正在下载 %lld%": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在下载 %lld%"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloading %lld%"
           }
         }
       }
@@ -1217,6 +1266,38 @@
         }
       }
     },
+    "浅色": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浅色"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light"
+          }
+        }
+      }
+    },
+    "深色": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深色"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dark"
+          }
+        }
+      }
+    },
     "清单里的标识或可执行文件名不能包含路径": {
       "localizations": {
         "zh-Hans": {
@@ -1261,6 +1342,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Used to read the global cursor for top-edge and hover expand."
+          }
+        }
+      }
+    },
+    "用于把剪贴板历史里选中的内容自动粘贴回先前使用的应用。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used to paste selected clipboard history items back into the previous app."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用于把剪贴板历史里选中的内容自动粘贴回先前使用的应用。"
           }
         }
       }
@@ -1313,6 +1411,22 @@
         }
       }
     },
+    "简体中文": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "简体中文"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simplified Chinese"
+          }
+        }
+      }
+    },
     "系统分享菜单": {
       "localizations": {
         "zh-Hans": {
@@ -1341,22 +1455,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "macOS refused this hot key. The command can still be used from the command palette."
-          }
-        }
-      }
-    },
-    "系统监控": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "系统监控"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "System Monitor"
           }
         }
       }
@@ -1469,6 +1567,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Timed out reading Finder"
+          }
+        }
+      }
+    },
+    "跟随系统": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随系统"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System"
           }
         }
       }
@@ -1741,102 +1855,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quiet"
-          }
-        }
-      }
-    },
-    "已被 %@ 占用。点快捷键可以改成别的组合": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已被 %@ 占用。点快捷键可以改成别的组合"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Taken by %@. Click the shortcut to pick another combination"
-          }
-        }
-      }
-    },
-    "正在下载 %lld%": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在下载 %lld%"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Downloading %lld%"
-          }
-        }
-      }
-    },
-    "跟随系统": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "跟随系统"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "System"
-          }
-        }
-      }
-    },
-    "简体中文": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "简体中文"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Simplified Chinese"
-          }
-        }
-      }
-    },
-    "浅色": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "浅色"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Light"
-          }
-        }
-      }
-    },
-    "深色": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "深色"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dark"
           }
         }
       }

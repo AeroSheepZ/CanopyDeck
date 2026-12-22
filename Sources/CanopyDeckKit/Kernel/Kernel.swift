@@ -243,8 +243,6 @@ public struct ResultItem: Identifiable, Equatable, Sendable {
 
 /// 一条待登记的快捷键。内核只保留这张表；真正向系统注册的是热键服务。
 public struct HotKeyBinding: Equatable, Sendable {
-    public static let summonOwnerID = "com.canopydeck.summon"
-    public static let summonCommandID = "show"
     public static let openCommandID = "open"
 
     public var ownerID: String
@@ -265,10 +263,8 @@ public enum HotKeyAction: Equatable, Sendable {
     case showPage
     /// 直接执行命令。
     case perform
-    /// 只展开这个插件。
+    /// 只展开这个工具。
     case openPlugin
-    /// 召唤当前这一面。不切换插件。
-    case summon
 }
 
 /// 装进内核的插件。外壳、服务、工具都是这一个协议。
@@ -356,18 +352,14 @@ public final class Kernel {
 
     /// 偏好写入、绑定表更新之后通知外壳。
     public var onSettingsSaved: (@MainActor () -> Void)?
-    /// 要看页面的命令快捷键。由应用把这个插件展开到当前这一面，不执行命令。
+    /// 要看页面的命令快捷键。由菜单栏外壳打开对应工具页，不执行命令。
     public var onCommandShortcut: (@MainActor (_ ownerID: String) -> Void)?
-    /// 插件的打开快捷键。只展开，不执行命令。
+    /// 工具的打开快捷键。只打开，不执行命令。
     public var onPluginOpen: (@MainActor (_ ownerID: String) -> Void)?
-    /// 召唤快捷键。不切换插件。
-    public var onSummon: (@MainActor () -> Void)?
     /// 当前应该登记的快捷键。热键服务据此向系统注册。
     public private(set) var hotKeyBindings: [HotKeyBinding] = []
-    /// 实况页底栏和状态项菜单里的「设置…」。窗口属于菜单栏外壳，内核只转发。
+    /// 「设置…」。窗口属于菜单栏外壳，内核只转发。
     public var onOpenSettings: (@MainActor () -> Void)?
-    /// 某个插件的面板刚被替换。宿主用来给暂存架接上自己的拖放。
-    public var onPanelsReplaced: (@MainActor (_ owner: String, _ panels: [PanelContribution]) -> Void)?
     /// 条目或结果更新时加一。外壳读这个值来刷新列表，登记表本身不带窗口。
     public private(set) var resultGeneration = 0
     private var resultHandlers: [String: @MainActor (String, String, Bool) -> Void] = [:]
@@ -402,76 +394,6 @@ public final class Kernel {
         publishHotKeyBindings()
     }
 
-    /// 按已保存的外部工具再装一次。文件要已经在支持目录里，这里不下载，也不弹权限。
-    public func installSavedExternalTools() {
-        for tool in SettingsStore.shared.settings.installedExternalTools {
-            installExternal(tool)
-        }
-    }
-
-    /// 用落盘后的可执行文件装上外部工具。标识若已被内置插件占用，则跳过，不替换它。
-    public func installExternal(_ tool: InstalledExternalTool) {
-        guard RemoteToolInstaller.isSafeComponent(tool.id),
-              RemoteToolInstaller.isSafeComponent(tool.executable) else {
-            log("外部工具名称不安全，已跳过")
-            return
-        }
-        if let existing = plugins.first(where: { $0.id == tool.id }) {
-            guard (existing as? ExternalToolPlugin)?.executableURL != nil else {
-                log("外部工具标识与已有插件冲突 \(tool.id)")
-                return
-            }
-            removeInstalled(tool.id)
-        }
-        install(ExternalToolPlugin(
-            id: tool.id,
-            displayName: tool.name,
-            executableName: tool.executable,
-            executableURL: RemoteToolInstaller.localExecutable(id: tool.id, executable: tool.executable),
-            serviceDependencies: tool.serviceDependencies,
-            publishesStatus: tool.publishesStatus
-        ))
-    }
-
-    /// 第一帧标识和清单不一致。停掉进程，删掉安装记录和文件，下次启动不再拉起。
-    func discardMismatchedExternalTool(_ id: String) {
-        uninstallExternal(id: id)
-    }
-
-    /// 卸掉外部工具：停掉进程，删掉安装记录和文件。内置插件不受影响。
-    public func uninstallExternal(id: String) {
-        guard RemoteToolInstaller.isSafeComponent(id) else {
-            log("外部工具名称不安全，未卸下")
-            return
-        }
-        let recorded = SettingsStore.shared.settings.installedExternalTools.contains { $0.id == id }
-        let runningExternal = (plugins.first(where: { $0.id == id }) as? ExternalToolPlugin)?.executableURL != nil
-        guard recorded || runningExternal else { return }
-        SettingsStore.shared.update { settings in
-            settings.installedExternalTools.removeAll { $0.id == id }
-            settings.disabledPluginIDs.remove(id)
-        }
-        if runningExternal {
-            removeInstalled(id)
-        }
-        try? FileManager.default.removeItem(at: RemoteToolInstaller.directory(id: id))
-    }
-
-    /// 卸掉一个已经用文件地址装上的外部工具。内置插件不受影响。
-    public func retireExternal(id: String) {
-        guard (plugins.first(where: { $0.id == id }) as? ExternalToolPlugin)?.executableURL != nil else { return }
-        removeInstalled(id)
-    }
-
-    private func removeInstalled(_ id: String) {
-        if let existing = plugins.first(where: { $0.id == id }) {
-            existing.deactivate()
-        }
-        plugins.removeAll { $0.id == id }
-        heldForService.remove(id)
-        clearContributions(owner: id)
-    }
-
     public func refreshToolPreferences() {
         for plugin in plugins {
             (plugin as? ExternalToolPlugin)?.pushPreferences()
@@ -502,15 +424,9 @@ public final class Kernel {
     }
 
     public func setEnabled(_ enabled: Bool, id: String) {
-        let viewport = isViewport(id)
+        guard !isViewport(id) else { return }
         SettingsStore.shared.update { settings in
-            if viewport {
-                if enabled {
-                    settings.disabledShellIDs.remove(id)
-                } else {
-                    settings.disabledShellIDs.insert(id)
-                }
-            } else if enabled {
+            if enabled {
                 settings.disabledPluginIDs.remove(id)
             } else {
                 settings.disabledPluginIDs.insert(id)
@@ -644,8 +560,7 @@ public final class Kernel {
         return pageSlots().first?.ownerID
     }
 
-    /// 这条快捷键是否已经被召唤、插件打开或其他命令占用。没有冲突时返回 nil。
-    /// 改召唤时两个忽略参数都留空，避免和自己冲突。改打开时传入该插件标识。改命令时传入该命令标识。
+    /// 这条快捷键是否已经被其他工具打开或命令占用。没有冲突时返回 nil。
     public func shortcutConflict(
         raw: String,
         ignoringCommandID: String? = nil,
@@ -653,12 +568,6 @@ public final class Kernel {
     ) -> String? {
         guard let hotKey = GlobalHotKey(shortcut: raw) else { return String(localized: "格式无效", bundle: .module) }
         let settings = settingsProvider()
-        let editingLauncher = ignoringCommandID == nil && ignoringPluginOpenID == nil
-        if !editingLauncher,
-           let launcher = GlobalHotKey(shortcut: settings.launcherShortcut),
-           launcher.rawRepresentation == hotKey.rawRepresentation {
-            return String(localized: "召唤", bundle: .module)
-        }
         for (pluginID, shortcut) in settings.pluginOpenShortcuts {
             if pluginID == ignoringPluginOpenID { continue }
             guard !shortcut.isEmpty,
@@ -703,7 +612,6 @@ public final class Kernel {
         if !didChooseFocus {
             followPluginOrder()
         }
-        onPanelsReplaced?(owner, next)
     }
 
     public func replaceDrops(owner: String, with next: [DropContribution]) {
@@ -873,29 +781,6 @@ public final class Kernel {
         resultGeneration += 1
     }
 
-    /// 拖近屏幕顶部时转交的拖放。取登记时标明的那一条。
-    public func preferredDropID() -> String? {
-        drops.first { $0.approach }?.id
-    }
-
-    /// 当前优先拖放属于哪一个插件。没有拖放时为 nil。
-    public func preferredDropOwnerID() -> String? {
-        guard let id = preferredDropID() else { return nil }
-        return drops.first { $0.id == id }?.ownerID
-    }
-
-    /// 把文件交给已登记的拖放，不另外发提示。
-    public func deliverDrop(_ id: String, urls: [URL]) async {
-        guard let drop = drops.first(where: { $0.id == id }) else { return }
-        _ = await drop.handle(urls)
-    }
-
-    public func performDrop(_ id: String, urls: [URL]) async {
-        guard let drop = drops.first(where: { $0.id == id }) else { return }
-        let message = await drop.handle(urls)
-        publishResult(title: drop.title, message: message, isFailure: false, commandID: id, items: nil)
-    }
-
     public func log(_ line: String) {
         logs.append(line)
         if logs.count > 200 {
@@ -944,7 +829,7 @@ public final class Kernel {
         publishHotKeyBindings()
     }
 
-    /// 按当前命令、打开快捷键和召唤快捷键重写绑定表，并交给热键服务。
+    /// 按当前命令和打开快捷键重写绑定表，并交给热键服务。
     private func publishHotKeyBindings() {
         publishHotKeyBindings(using: settingsProvider())
     }
@@ -966,14 +851,6 @@ public final class Kernel {
         for owner in strayOwners where seenOwners.insert(owner).inserted {
             appendCommandBindings(owner: owner, settings: settings, to: &bindings)
         }
-        if let hotKey = GlobalHotKey(shortcut: settings.launcherShortcut) {
-            bindings.append(HotKeyBinding(
-                ownerID: HotKeyBinding.summonOwnerID,
-                commandID: HotKeyBinding.summonCommandID,
-                shortcut: hotKey.rawRepresentation,
-                action: .summon
-            ))
-        }
         return bindings
     }
 
@@ -986,8 +863,6 @@ public final class Kernel {
             _ = await performCommand(binding.commandID)
         case .openPlugin:
             onPluginOpen?(binding.ownerID)
-        case .summon:
-            onSummon?()
         }
     }
 
@@ -1023,7 +898,7 @@ public final class Kernel {
 
     private func isEnabled(_ id: String, in settings: UserSettings) -> Bool {
         if isViewport(id) {
-            return !settings.disabledShellIDs.contains(id)
+            return true
         }
         return !settings.disabledPluginIDs.contains(id)
     }

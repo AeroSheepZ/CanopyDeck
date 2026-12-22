@@ -1,5 +1,6 @@
 import AppKit
 import CanopyDeckKit
+import Darwin
 
 /// 启动与设置变更时应用语言、外观。
 @MainActor
@@ -12,7 +13,7 @@ enum AppPresentation {
         window?.appearance = SettingsStore.shared.settings.appAppearance.windowAppearance
     }
 
-    /// 通知外壳与刘海调度按仓储重刷各窗口外观。
+    /// 通知菜单栏外壳按仓储重刷各窗口外观。
     static func notifyAppearanceDidChange() {
         NotificationCenter.default.post(name: .canopyDeckAppearanceDidChange, object: nil)
     }
@@ -23,8 +24,6 @@ enum AppPresentation {
     }
 
     /// 语言变更后需要重开进程，工具登记与 Bundle 偏好才会整页换上。
-    /// 必须先挂「等本进程退出再 open」的守护，再 terminate。
-    /// 若用 `openApplication` 激活当前实例再退出，看起来就是闪退且不会真正换语言。
     static func relaunchForLanguageChange() {
         do {
             try AppRelaunch.spawn(app: Bundle.main.bundleURL, arguments: [])
@@ -35,13 +34,46 @@ enum AppPresentation {
     }
 }
 
-/// 设置窗口打开期间的语言草稿（Mole 式）：可先改选择，点「重启」才写入并重开；关窗未重启则恢复打开时的语言。
+/// 等当前进程退出后重新打开应用（用于切换界面语言）。
+enum AppRelaunch {
+    static func spawn(app: URL, arguments: [String]) throws {
+        let appQuoted = shellQuote(app.path)
+        let open: String
+        if arguments.isEmpty {
+            open = "open \(appQuoted)"
+        } else {
+            let args = arguments.map(shellQuote).joined(separator: " ")
+            open = "open \(appQuoted) --args \(args)"
+        }
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let script = "while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done; \(open)"
+        var pidOut: pid_t = 0
+        let argv0 = strdup("/bin/sh")
+        let argv1 = strdup("-c")
+        let argv2 = strdup(script)
+        defer {
+            free(argv0)
+            free(argv1)
+            free(argv2)
+        }
+        var argv: [UnsafeMutablePointer<CChar>?] = [argv0, argv1, argv2, nil]
+        var attr: posix_spawnattr_t?
+        guard posix_spawnattr_init(&attr) == 0 else { return }
+        defer { posix_spawnattr_destroy(&attr) }
+        guard posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSID)) == 0 else { return }
+        _ = posix_spawn(&pidOut, "/bin/sh", nil, &attr, &argv, environ)
+    }
+
+    private static func shellQuote(_ text: String) -> String {
+        "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+}
+
+/// 设置窗口打开期间的语言草稿：可先改选择，点「重启」才写入并重开；关窗未重启则恢复打开时的语言。
 @MainActor
 @Observable
 final class SettingsLanguageDraft {
-    /// 打开设置窗时的已生效语言。
     private(set) var baseline: AppLanguagePreference
-    /// 窗内当前选择；未点重启前不写进进程 AppleLanguages。
     var selection: AppLanguagePreference
     private var didRequestRelaunch = false
 
@@ -52,12 +84,10 @@ final class SettingsLanguageDraft {
         self.selection = baseline
     }
 
-    /// 与仓储对齐（例如恢复默认已改写 `appLanguage` 之后）。
     func syncSelectionFromStore() {
         selection = SettingsStore.shared.settings.appLanguage
     }
 
-    /// 把草稿写入仓储并重开。关窗回调里见 `didRequestRelaunch` 则不再回滚。
     func commitAndRelaunch() {
         guard needsRelaunch else { return }
         didRequestRelaunch = true
@@ -66,7 +96,6 @@ final class SettingsLanguageDraft {
         AppPresentation.relaunchForLanguageChange()
     }
 
-    /// 关设置窗且未重启：若恢复默认等已把语言写进仓储，滚回打开时的语言；纯草稿选择直接丢弃。
     func discardIfNeeded() {
         guard !didRequestRelaunch else { return }
         if SettingsStore.shared.settings.appLanguage != baseline {

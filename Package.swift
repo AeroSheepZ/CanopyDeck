@@ -20,23 +20,18 @@ let package = Package(
             name: "CanopyToolWire",
             targets: ["CanopyToolWire"]
         ),
-        .executable(name: "CanopySysPulse", targets: ["CanopySysPulse"]),
         .executable(name: "CanopyOpenInTerminal", targets: ["CanopyOpenInTerminal"]),
         .executable(name: "CanopyClipboard", targets: ["CanopyClipboard"]),
         .executable(name: "CanopyAirDrop", targets: ["CanopyAirDrop"]),
         .executable(name: "CanopyMCP", targets: ["CanopyMCP"])
     ],
-    dependencies: [],
+    dependencies: [
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.11.0")
+    ],
     targets: [
         .target(
             name: "CanopyToolWire",
             path: "Sources/CanopyToolWire"
-        ),
-        .executableTarget(
-            name: "CanopySysPulse",
-            dependencies: ["CanopyToolWire"],
-            path: "Sources/Tools/SysPulse",
-            resources: [.process("Resources")]
         ),
         .executableTarget(
             name: "CanopyOpenInTerminal",
@@ -74,7 +69,10 @@ let package = Package(
         ),
         .executableTarget(
             name: "CanopyDeck",
-            dependencies: ["CanopyDeckKit"],
+            dependencies: [
+                "CanopyDeckKit",
+                .product(name: "Sparkle", package: "Sparkle")
+            ],
             path: "Sources/CanopyDeck",
             resources: [.process("Resources")]
         ),

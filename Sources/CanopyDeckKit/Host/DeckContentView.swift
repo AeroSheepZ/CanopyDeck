@@ -6,12 +6,16 @@ public struct DeckContentView: View {
     var kernel: Kernel
     /// 指定后只画这一个工具，不跟着当前焦点走。
     var pinnedOwnerID: String?
+    /// 外层标签栏已经标明当前工具时关闭标题，避免重复。
+    var showsTitle: Bool
+
     @State private var selectedPanelID: String?
     @State private var finderPreview = FinderTargetPreview()
 
-    public init(kernel: Kernel = .shared, pinnedOwnerID: String? = nil) {
+    public init(kernel: Kernel = .shared, pinnedOwnerID: String? = nil, showsTitle: Bool = true) {
         self.kernel = kernel
         self.pinnedOwnerID = pinnedOwnerID
+        self.showsTitle = showsTitle
     }
 
     private var ownerID: String? {
@@ -50,16 +54,23 @@ public struct DeckContentView: View {
     }
 
     private func pageTitle(_ ownerID: String) -> some View {
-        VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-            Text(ownerName(ownerID))
-                .font(.system(size: FluidTheme.Chrome.FACE_CARD_TITLE_FONT_SIZE, weight: .semibold))
-                .foregroundStyle(FluidTheme.Ink.primary)
-                .lineLimit(1)
-            if isAwaitingSample(selectedStatus) {
-                Text("正在采样", bundle: .module)
-                    .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
-                    .foregroundStyle(FluidTheme.Ink.caption)
-                    .lineLimit(1)
+        let awaiting = isAwaitingSample(selectedStatus)
+        return Group {
+            if showsTitle || awaiting {
+                VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                    if showsTitle {
+                        Text(ownerName(ownerID))
+                            .font(.system(size: FluidTheme.Chrome.FACE_CARD_TITLE_FONT_SIZE, weight: .semibold))
+                            .foregroundStyle(FluidTheme.Ink.primary)
+                            .lineLimit(1)
+                    }
+                    if awaiting {
+                        Text("正在采样", bundle: .module)
+                            .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
+                            .foregroundStyle(FluidTheme.Ink.caption)
+                            .lineLimit(1)
+                    }
+                }
             }
         }
     }

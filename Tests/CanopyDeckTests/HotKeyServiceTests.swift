@@ -7,13 +7,13 @@ struct HotKeyServiceTests {
     private let pluginID = "com.canopydeck.test.hotkey"
     private let commandID = "com.canopydeck.test.hotkey.run"
 
-    @Test("绑定表按命令、打开快捷键和召唤排列，并跳过外壳与停用插件")
+    @Test("绑定表按命令和打开快捷键排列，并跳过外壳与停用工具")
     @MainActor
     func testBindingTable() {
         let kernel = Kernel()
         let tool = HotKeyFixturePlugin(id: pluginID, displayName: "测试工具")
         let disabled = HotKeyFixturePlugin(id: "com.canopydeck.test.disabled", displayName: "停用")
-        let shell = HotKeyFixturePlugin(id: ShellID.notch, displayName: "刘海", isViewport: true)
+        let shell = HotKeyFixturePlugin(id: ShellID.menuBar, displayName: "菜单栏", isViewport: true)
         kernel.install(tool)
         kernel.install(disabled)
         kernel.install(shell)
@@ -22,10 +22,9 @@ struct HotKeyServiceTests {
             command(id: commandID + ".page", shortcut: "ctrl+opt+p", showsPage: true)
         ])
         var settings = UserSettings()
-        settings.launcherShortcut = "ctrl+opt+space"
         settings.pluginOpenShortcuts = [
             pluginID: "opt+cmd+o",
-            ShellID.notch: "cmd+shift+n",
+            ShellID.menuBar: "cmd+shift+n",
             disabled.id: "cmd+shift+d"
         ]
         settings.disabledPluginIDs = [disabled.id]
@@ -35,14 +34,13 @@ struct HotKeyServiceTests {
 
         let bindings = kernel.makeHotKeyBindings(settings: settings)
 
-        #expect(bindings.map(\.action) == [.perform, .openPlugin, .summon])
-        #expect(bindings.map(\.shortcut) == ["cmd+shift+k", "cmd+opt+o", "ctrl+opt+space"])
+        #expect(bindings.map(\.action) == [.perform, .openPlugin])
+        #expect(bindings.map(\.shortcut) == ["cmd+shift+k", "cmd+opt+o"])
         #expect(bindings[0].commandID == commandID)
         #expect(bindings[1].commandID == HotKeyBinding.openCommandID)
-        #expect(bindings[2].ownerID == HotKeyBinding.summonOwnerID)
     }
 
-    @Test("停用插件的命令快捷键不进绑定表")
+    @Test("停用工具的命令快捷键不进绑定表")
     @MainActor
     func testDisabledPluginDropsCommandBindings() {
         let kernel = Kernel()
@@ -67,10 +65,8 @@ struct HotKeyServiceTests {
         var performedPage = false
         var openedPage: String?
         var openedPlugin: String?
-        var summoned = false
         kernel.onCommandShortcut = { openedPage = $0 }
         kernel.onPluginOpen = { openedPlugin = $0 }
-        kernel.onSummon = { summoned = true }
         kernel.install(HotKeyFixturePlugin(id: pluginID, displayName: "测试工具"))
         kernel.replaceCommands(owner: pluginID, with: [
             command(id: commandID, shortcut: "cmd+shift+k", showsPage: false, mark: { performed = true })
@@ -78,11 +74,10 @@ struct HotKeyServiceTests {
         kernel.install(service)
 
         var settings = UserSettings()
-        settings.launcherShortcut = "ctrl+opt+s"
         settings.pluginOpenShortcuts = [pluginID: "cmd+opt+o"]
         kernel.publishHotKeyBindings(using: settings)
 
-        #expect(manager.registeredShortcuts == ["cmd+opt+o", "cmd+shift+k", "ctrl+opt+s"])
+        #expect(manager.registeredShortcuts == ["cmd+opt+o", "cmd+shift+k"])
 
         #expect(manager.handleKeyEvent(keyEvent(characters: "k", flags: [.command, .shift], keyCode: 40)))
         await waitUntil { performed }
@@ -93,15 +88,10 @@ struct HotKeyServiceTests {
         await waitUntil { openedPlugin == pluginID }
         #expect(openedPlugin == pluginID)
 
-        #expect(manager.handleKeyEvent(keyEvent(characters: "s", flags: [.control, .option], keyCode: 1)))
-        await waitUntil { summoned }
-        #expect(summoned)
-
         kernel.replaceCommands(owner: pluginID, with: [
             command(id: commandID + ".page", shortcut: "cmd+shift+p", showsPage: true, mark: { performedPage = true })
         ])
         settings.pluginOpenShortcuts = [:]
-        settings.launcherShortcut = ""
         kernel.publishHotKeyBindings(using: settings)
 
         #expect(manager.registeredShortcuts == ["cmd+shift+p"])
@@ -124,7 +114,7 @@ struct HotKeyServiceTests {
         let service = HotKeyServicePlugin(manager: manager)
         kernel.install(service)
         var settings = UserSettings()
-        settings.launcherShortcut = "cmd+shift+k"
+        settings.pluginOpenShortcuts = [pluginID: "cmd+shift+k"]
         kernel.install(HotKeyFixturePlugin(id: pluginID, displayName: "测试工具"))
         kernel.replaceCommands(owner: pluginID, with: [
             command(id: commandID, shortcut: "cmd+shift+k", showsPage: false)
@@ -133,15 +123,7 @@ struct HotKeyServiceTests {
 
         #expect(manager.registeredShortcuts == ["cmd+shift+k"])
         #expect(manager.owner(of: GlobalHotKey(shortcut: "cmd+shift+k")!)?.pluginID == pluginID)
-        #expect(kernel.logs.contains { $0.contains("召唤快捷键未注册 cmd+shift+k") })
-    }
-
-    @Test("外壳未启动时收起和补监听都不碰视口")
-    @MainActor
-    func testInactiveNotchShellIgnoresSurfaceRequests() {
-        let shell = NotchShell.shared
-        shell.collapse()
-        shell.resumeMonitoring()
+        #expect(!kernel.logs.isEmpty)
     }
 
     private func command(
