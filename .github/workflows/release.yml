@@ -11,40 +11,53 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - name: 检出仓库
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
+      - name: 检查工具链
+        run: |
+          swift --version
+          xcodebuild -version
+
       - name: 运行单元测试
         run: swift test
 
       - name: 导入 Developer ID 证书（可选）
-        if: ${{ env.HAS_CERT == 'true' }}
         env:
-          HAS_CERT: ${{ secrets.DEVELOPER_ID_CERT_P12 != '' }}
           CERT_P12: ${{ secrets.DEVELOPER_ID_CERT_P12 }}
           CERT_PASSWORD: ${{ secrets.DEVELOPER_ID_CERT_PASSWORD }}
-          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD || 'ci-temp-keychain' }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
         run: |
+          if [[ -z "${CERT_P12}" ]]; then
+            echo "未配置 DEVELOPER_ID_CERT_P12，跳过证书导入（将使用 Ad-hoc 签名）。"
+            exit 0
+          fi
+          KEYCHAIN_PASS="${KEYCHAIN_PASSWORD:-ci-temp-keychain}"
           KEYCHAIN_PATH="${RUNNER_TEMP}/signing.keychain-db"
           CERT_PATH="${RUNNER_TEMP}/cert.p12"
           echo "${CERT_P12}" | base64 -d > "${CERT_PATH}"
-          security create-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
+          security create-keychain -p "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
           security set-keychain-settings -lut 21600 "${KEYCHAIN_PATH}"
-          security unlock-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
+          security unlock-keychain -p "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
           security import "${CERT_PATH}" -P "${CERT_PASSWORD}" -A -t cert -f pkcs12 -k "${KEYCHAIN_PATH}"
           security list-keychains -d user -s "${KEYCHAIN_PATH}"
-          security set-key-partition-list -S apple-tool:,apple: -s -k "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
           rm -f "${CERT_PATH}"
 
       - name: 准备公证密钥（可选）
-        if: ${{ secrets.APPLE_API_KEY_P8 != '' && secrets.APPLE_API_KEY_ID != '' && secrets.APPLE_API_ISSUER_ID != '' }}
         env:
           API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
         run: |
+          if [[ -z "${API_KEY_P8}" || -z "${API_KEY_ID}" || -z "${API_ISSUER_ID}" ]]; then
+            echo "未完整配置 Apple 公证 Secrets，跳过公证。"
+            exit 0
+          fi
           API_KEY_PATH="${RUNNER_TEMP}/AuthKey.p8"
           echo "${API_KEY_P8}" > "${API_KEY_PATH}"
           echo "APPLE_API_KEY_PATH=${API_KEY_PATH}" >> "${GITHUB_ENV}"
