@@ -16,7 +16,7 @@ struct ShelfPage: View {
         let _ = store.items
         let _ = share.providers
         let _ = share.selectedID
-        HStack(alignment: .top, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
+        HStack(alignment: .top, spacing: FluidTheme.Panel.SECTION_SPACING) {
             shareWell
                 .frame(maxHeight: .infinity)
             tray
@@ -31,25 +31,25 @@ struct ShelfPage: View {
         wellFace(
             title: share.selectedTitle,
             symbol: "square.and.arrow.up",
-            targeted: shareTargeted,
-            caption: String(localized: "选中一项后从这里分享", bundle: .module)
+            targeted: shareTargeted
         )
         .frame(width: ShelfMetric.WELL_WIDTH, alignment: .center)
         .overlay {
             ShareWellInteraction(anchor: anchor, targeted: $shareTargeted)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .help(String(localized: "选中一项后从这里分享", bundle: .module))
     }
 
     private var tray: some View {
-        wellChrome(targeted: trayTargeted) {
+        wellChrome(targeted: trayTargeted, dashed: store.items.isEmpty) {
             if store.items.isEmpty {
-                VStack(spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                VStack(spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING + 2) {
                     Image(systemName: "tray.and.arrow.down")
                         .font(.system(size: ShelfMetric.ICON_SIDE * 0.6, weight: .regular))
                         .foregroundStyle(FluidTheme.Ink.secondary)
                     Text("把文件拖到这里", bundle: .module)
-                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                        .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE))
                         .foregroundStyle(FluidTheme.Ink.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -59,22 +59,24 @@ struct ShelfPage: View {
                         LazyVGrid(
                             columns: [GridItem(
                                 .adaptive(minimum: ShelfMetric.ITEM_WIDTH),
-                                spacing: FluidTheme.Panel.CARD_ROW_SPACING,
+                                spacing: FluidTheme.Panel.SECTION_SPACING,
                                 alignment: .top
                             )],
                             alignment: .leading,
-                            spacing: FluidTheme.Panel.CARD_ROW_SPACING
+                            spacing: FluidTheme.Panel.SECTION_SPACING
                         ) {
                             ForEach(store.items) { item in
                                 itemView(item)
                             }
                         }
+                        .padding(FluidTheme.Panel.SECTION_SPACING)
                         .frame(minWidth: proxy.size.width, minHeight: proxy.size.height, alignment: .topLeading)
                     }
                 }
             }
         }
         .onDrop(of: [.fileURL, .url, .utf8PlainText, .plainText, .image], isTargeted: $trayTargeted) { providers in
+            ShelfEvents.onDropLanded?()
             store.add(providers: providers)
             return true
         }
@@ -95,9 +97,9 @@ struct ShelfPage: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity, minHeight: FluidTheme.Panel.ROW_HINT_FONT_SIZE * 2, alignment: .top)
         }
-        .padding(FluidTheme.Panel.CARD_ROW_SPACING)
+        .padding(FluidTheme.Panel.SECTION_SPACING)
         .background(
-            RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
+            RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
                 .fill(selected ? FluidTheme.Surface.switchWell : Color.clear)
         )
         .contentShape(Rectangle())
@@ -145,39 +147,44 @@ struct ShelfPage: View {
         }
     }
 
-    private func wellFace(title: String, symbol: String, targeted: Bool, caption: String) -> some View {
-        wellChrome(targeted: targeted) {
-            VStack(spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+    private func wellFace(title: String, symbol: String, targeted: Bool) -> some View {
+        wellChrome(targeted: targeted, dashed: true) {
+            VStack(spacing: FluidTheme.Panel.SECTION_SPACING) {
                 Image(systemName: symbol)
-                    .font(.system(size: ShelfMetric.ICON_SIDE * 0.55, weight: .semibold))
-                    .foregroundStyle(targeted ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary)
+                    .font(.system(size: ShelfMetric.ICON_SIDE * 0.5, weight: .medium))
+                    .foregroundStyle(targeted ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.secondary)
                 Text(title)
-                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
-                    .foregroundStyle(FluidTheme.Ink.primary)
+                    .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
+                    .foregroundStyle(targeted ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
-                Text(caption)
-                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                    .foregroundStyle(FluidTheme.Ink.secondary)
-                    .lineLimit(1)
             }
-            .padding(FluidTheme.Panel.CARD_PADDING)
+            .padding(FluidTheme.Panel.SECTION_SPACING)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
-    private func wellChrome<Content: View>(targeted: Bool, @ViewBuilder content: () -> Content) -> some View {
-        content()
+    private func wellChrome<Content: View>(targeted: Bool, dashed: Bool, @ViewBuilder content: () -> Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: FluidTheme.Panel.CARD_CORNER_RADIUS, style: .continuous)
+        return content()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(FluidTheme.Surface.faceCard)
-            .overlay(
-                RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                    .stroke(
-                        targeted ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.secondary,
-                        style: StrokeStyle(lineWidth: targeted ? 2 : 1, dash: ShelfMetric.DASH)
+            .overlay {
+                if targeted {
+                    shape.stroke(
+                        FluidTheme.ColorPalette.ACCENT,
+                        style: StrokeStyle(lineWidth: 1.5, dash: ShelfMetric.DASH)
                     )
-            )
-            .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+                } else if dashed {
+                    shape.stroke(
+                        FluidTheme.Ink.disabled,
+                        style: StrokeStyle(lineWidth: 1, dash: ShelfMetric.DASH)
+                    )
+                } else {
+                    shape.stroke(FluidTheme.Surface.hairline, lineWidth: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
+                }
+            }
+            .clipShape(shape)
     }
 }
 
@@ -259,6 +266,9 @@ private final class ShareWellNSView: NSView {
         setTargeted(false)
         let urls = Self.fileURLs(from: sender)
         guard !urls.isEmpty else { return false }
+        MainActor.assumeIsolated {
+            ShelfEvents.onDropLanded?()
+        }
         let view = self
         // 拖放会话还没结束时弹出分享，系统会把面板丢掉。等这一轮事件结束再发。
         DispatchQueue.main.async {

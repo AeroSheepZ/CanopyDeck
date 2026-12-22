@@ -195,17 +195,37 @@ private final class ShelfShareDelegate: NSObject, NSSharingServiceDelegate, NSSh
     }
 }
 
+/// 暂存架拖放与分享事件桥接，供菜单栏外壳管理浮动暂存架生命周期。
+@MainActor
+public enum ShelfEvents {
+    public static var onDropLanded: (@MainActor () -> Void)?
+    public static var onSharePresentationChanged: (@MainActor (Bool) -> Void)?
+}
+
 enum ShelfPlugin {
-    static let ownerID = "com.canopydeck.plugin.airdrop"
+    public static let ownerID = "com.canopydeck.plugin.airdrop"
     static let dropID = "com.canopydeck.plugin.airdrop.keep"
+}
+
+/// 暴露给宿主外壳的暂存架插件标识。
+public enum ShelfIdentifier {
+    public static let ownerID = ShelfPlugin.ownerID
 }
 
 /// 把暂存架分享能力接到内核。分享面板由拥有窗口的宿主弹出。
 @MainActor
 public enum ShelfHost {
+    /// 供菜单栏外壳读取暂存架条目数以动态贴合面板高度。
+    public static var itemCount: Int {
+        ShelfStore.shared.items.count
+    }
+
     public static func install(_ kernel: Kernel) {
         kernel.hooks.share = { urls in
             ShelfShare.shared.sendAirDrop(urls)
+        }
+        ShelfShare.shared.onPresentationChange = { presenting in
+            ShelfEvents.onSharePresentationChanged?(presenting)
         }
     }
 }

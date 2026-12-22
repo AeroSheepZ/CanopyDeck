@@ -271,6 +271,7 @@ private struct CommandRunButton: View {
     @State private var note: String?
     @State private var noteIsFailure = false
     @State private var noteToken = 0
+    @State private var hovering = false
 
     var body: some View {
         let _ = kernel.lastResultToken
@@ -306,13 +307,22 @@ private struct CommandRunButton: View {
                     CommandKeycaps(symbols: hotKey.keycapSymbols)
                 }
             }
-            .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE, weight: .medium))
+            .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
             .foregroundStyle(enabled ? FluidTheme.Ink.primary : FluidTheme.Ink.disabled)
+            .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
+            .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                if enabled && hovering {
+                    RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                        .fill(FluidTheme.Surface.card)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(PressButtonStyle())
         .disabled(!enabled)
+        .onHover { hovering = $0 }
         .onChange(of: kernel.lastResultToken) { _, _ in
             guard !spinning else { return }
             guard kernel.lastResultCommandID == command.id else { return }
@@ -344,14 +354,14 @@ private struct FinderCommandCard: View {
     }
 
     var body: some View {
-        let rows = VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
+        let rows = VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_SPACING) {
             targetHeader
             if !commands.isEmpty {
                 Rectangle()
                     .fill(FluidTheme.Surface.hairline)
                     .frame(height: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
             }
-            VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
+            VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
                 ForEach(commands) { command in
                     CommandRunButton(
                         kernel: kernel,

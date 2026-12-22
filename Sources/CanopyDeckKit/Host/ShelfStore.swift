@@ -314,9 +314,9 @@ private struct StoredShelfItem: Codable {
 }
 
 enum ShelfMetric {
-    /// 分享区宽度。高度跟整页走，不收成方块。
-    static let WELL_WIDTH: CGFloat = 96
-    static let ITEM_WIDTH: CGFloat = 92
-    static let ICON_SIDE: CGFloat = 48
-    static let DASH: [CGFloat] = [8, 6]
+    /// 分享区宽度。高度跟整页走，紧凑克制不抢视觉重心。
+    static let WELL_WIDTH: CGFloat = 76
+    static let ITEM_WIDTH: CGFloat = 70
+    static let ICON_SIDE: CGFloat = 34
+    static let DASH: [CGFloat] = [4, 4]
 }

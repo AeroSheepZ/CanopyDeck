@@ -13,10 +13,36 @@ public enum FluidTheme {
 
     /// 核心尺寸
     public enum Dimension {
-        /// 菜单栏下拉面板宽度
-        public static let POPOVER_WIDTH: CGFloat = 400.0
-        /// 菜单栏下拉面板高度
-        public static let POPOVER_HEIGHT: CGFloat = 420.0
+        /// 菜单栏下拉面板宽度（紧凑低侵入宽度，兼顾中英文标签不截断）
+        public static let POPOVER_WIDTH: CGFloat = 348.0
+        /// 菜单栏下拉面板最大高度（内容超出时内部滚动）
+        public static let POPOVER_HEIGHT: CGFloat = 340.0
+        /// 菜单栏下拉面板最小高度
+        public static let POPOVER_MIN_HEIGHT: CGFloat = 136.0
+        /// 剪贴板为空或搜索区紧凑展开时的基础高度
+        public static let POPOVER_CLIPBOARD_BASE_HEIGHT: CGFloat = 96.0
+        /// 剪贴板分类条额外高度
+        public static let POPOVER_CLIPBOARD_CATEGORIES_HEIGHT: CGFloat = 26.0
+        /// 剪贴板单条记录估算行高（用于内容贴合高度）
+        public static let POPOVER_CLIPBOARD_ROW_HEIGHT: CGFloat = 44.0
+        /// 剪贴板有条目时的最小高度，避免搜索过滤时面板塌缩跳动
+        public static let POPOVER_CLIPBOARD_MIN_WITH_ITEMS: CGFloat = 180.0
+        /// 暂存架为空时的紧凑高度
+        public static let POPOVER_SHELF_EMPTY_HEIGHT: CGFloat = 160.0
+        /// 暂存架基础高度（含顶栏与上下留白）
+        public static let POPOVER_SHELF_BASE_HEIGHT: CGFloat = 92.0
+        /// 暂存架单行网格估算高度
+        public static let POPOVER_SHELF_ROW_HEIGHT: CGFloat = 78.0
+        /// 暂存架每行可容纳条目数（按 340pt 宽度与 76pt 分享区估算）
+        public static let POPOVER_SHELF_COLUMNS: Int = 3
+        /// 暂存架最大高度
+        public static let POPOVER_SHELF_MAX_HEIGHT: CGFloat = 280.0
+        /// 访达命令页基础高度（含顶栏、目标摘要与分隔线）
+        public static let POPOVER_COMMANDS_BASE_HEIGHT: CGFloat = 108.0
+        /// 访达命令页单条命令估算行高
+        public static let POPOVER_COMMANDS_ROW_HEIGHT: CGFloat = 36.0
+        /// 访达命令页最大高度
+        public static let POPOVER_COMMANDS_MAX_HEIGHT: CGFloat = 248.0
         /// 网页内嵌面板默认高度
         public static let LAUNCHER_EXPANDED_HEIGHT: CGFloat = 320.0
         /// 轻提示最大宽度
@@ -80,7 +106,7 @@ public enum FluidTheme {
         public static let FACE_CARD_PADDING: CGFloat = 8.0
         public static let CHIP_TITLE_MAX_WIDTH: CGFloat = 88.0
         public static let CHIP_METRIC_SLOT_WIDTH: CGFloat = 64.0
-        public static let FINDER_TARGET_ICON_SIZE: CGFloat = 28.0
+        public static let FINDER_TARGET_ICON_SIZE: CGFloat = 24.0
         public static let FINDER_TARGET_ROW_ICON_SIZE: CGFloat = 16.0
         public static let FINDER_TARGET_MAX_VISIBLE: Int = 4
         public static let BRAND_LOGO_DEFAULT_SIZE: CGFloat = 24.0
@@ -97,6 +123,8 @@ public enum FluidTheme {
         public static let FINDER_TARGET_REFRESH_INTERVAL: TimeInterval = 2.0
         /// 按下反馈时长
         public static let PRESS_ACK_DURATION: TimeInterval = 0.12
+        /// 拖离浮动暂存架且未放下时的延迟收起时间
+        public static let SHELF_CLOSE_DELAY: TimeInterval = 0.45
     }
 
     /// 面板与设置页通用视觉度量
@@ -108,9 +136,10 @@ public enum FluidTheme {
         public static let SECTION_GAP: CGFloat = 10.0
         public static let NAVIGATION_SPACING: CGFloat = 8.0
         public static let ROW_DIVIDER_HEIGHT: CGFloat = 1.0
-        public static let LIST_THUMB_SIZE: CGFloat = 36.0
+        public static let LIST_THUMB_SIZE: CGFloat = 28.0
         public static let ROW_HORIZONTAL_SPACING: CGFloat = 6.0
         public static let ROW_LABEL_SUB_SPACING: CGFloat = 3.0
+        public static let CONTROL_CORNER_RADIUS: CGFloat = 6.0
         public static let ACTION_HORIZONTAL_PADDING: CGFloat = 6.0
         public static let ACTION_VERTICAL_PADDING: CGFloat = 2.0
         public static let KEYCAP_SPACING: CGFloat = 2.0

@@ -20,6 +20,8 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private let popoverModel = MenuBarPopoverModel()
+    private let shelfDrop = ShelfDropShell()
+    private var popoverDefaultLevel: NSWindow.Level?
     private var statusIconKey = ""
     private var presentingChromeMenu = false
     private var refreshTimer: Timer?
@@ -48,10 +50,28 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         kernel.addResultHandler(id: id) { [weak self] title, message, isFailure in
             self?.presentDirectResult(title: title, message: message, isFailure: isFailure)
         }
+        shelfDrop.statusItemFrame = { [weak self] in
+            self?.statusButtonScreenFrame()
+        }
+        shelfDrop.popoverFrame = { [weak self] in
+            guard let popover = self?.popover, popover.isShown else { return nil }
+            return popover.contentViewController?.view.window?.frame
+        }
+        shelfDrop.onPresentShelf = { [weak self] in
+            self?.showPopover(ownerID: ShelfIdentifier.ownerID, focusWindow: false, forDrag: true)
+        }
+        shelfDrop.onDismissShelf = { [weak self] in
+            self?.closePopover()
+        }
+        shelfDrop.onSharePresentationChanged = { [weak self] presenting in
+            self?.updatePopoverShareLevel(presenting)
+        }
+        shelfDrop.start()
         syncHUD()
     }
 
     func deactivate() {
+        shelfDrop.stop()
         closePopover()
         closeHUD()
         MessageCenter.shared.onPresentationChange = nil
@@ -142,21 +162,33 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         created.behavior = .transient
         created.animates = true
         created.delegate = self
-        created.contentSize = NSSize(
+        let initialHeight = PopoverLayout.height(ownerID: popoverModel.selectedOwnerID, kernel: Kernel.shared)
+        let initialSize = NSSize(
             width: FluidTheme.Dimension.POPOVER_WIDTH,
-            height: FluidTheme.Dimension.POPOVER_HEIGHT
+            height: initialHeight
         )
+        created.contentSize = initialSize
         let controller = NSHostingController(rootView: MenuBarPopoverView(
             model: popoverModel,
             onOpenSettings: { [weak self] in self?.presentSettings() },
-            onQuit: { NSApp.terminate(nil) }
+            onQuit: { NSApp.terminate(nil) },
+            onHeightChange: { [weak self] height in self?.updatePopoverHeight(height) }
         ))
+        controller.preferredContentSize = initialSize
         controller.view.wantsLayer = true
         controller.view.layer?.backgroundColor = NSColor.clear.cgColor
         created.contentViewController = controller
         created.appearance = SettingsStore.shared.settings.appAppearance.windowAppearance
         popover = created
         return created
+    }
+
+    private func updatePopoverHeight(_ height: CGFloat) {
+        guard let popover else { return }
+        let target = NSSize(width: FluidTheme.Dimension.POPOVER_WIDTH, height: height)
+        guard abs(popover.contentSize.height - target.height) > 0.5 else { return }
+        popover.contentSize = target
+        popover.contentViewController?.preferredContentSize = target
     }
 
     private func togglePopover() {
@@ -167,7 +199,12 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         }
     }
 
-    private func showPopover(ownerID: String?) {
+    private func statusButtonScreenFrame() -> NSRect? {
+        guard let button = statusItem?.button, let buttonWindow = button.window else { return nil }
+        return buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
+    }
+
+    private func showPopover(ownerID: String?, focusWindow: Bool = true, forDrag: Bool = false) {
         ensureItem()
         guard let button = statusItem?.button else { return }
         if let ownerID {
@@ -175,18 +212,41 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
             Kernel.shared.focus(ownerID: ownerID)
         }
         let target = ensurePopover()
+        let activeID = ownerID ?? popoverModel.selectedOwnerID ?? PopoverLayout.firstToolID(kernel: Kernel.shared, settings: SettingsStore.shared)
+        updatePopoverHeight(PopoverLayout.height(ownerID: activeID, kernel: Kernel.shared))
         target.appearance = SettingsStore.shared.settings.appAppearance.windowAppearance
+        if forDrag {
+            target.behavior = .applicationDefined
+        } else {
+            shelfDrop.resetSession()
+            target.behavior = .transient
+        }
         if !target.isShown {
             target.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }
         if let window = target.contentViewController?.view.window {
+            if popoverDefaultLevel == nil {
+                popoverDefaultLevel = window.level
+            }
             AppPresentation.applyAppearance(to: window)
-            window.makeKey()
+            if focusWindow {
+                window.makeKey()
+            }
         }
         MessageCenter.shared.popoverVisible = true
     }
 
+    private func updatePopoverShareLevel(_ presenting: Bool) {
+        guard let window = popover?.contentViewController?.view.window else { return }
+        if popoverDefaultLevel == nil {
+            popoverDefaultLevel = window.level
+        }
+        window.level = presenting ? .floating : (popoverDefaultLevel ?? .popUpMenu)
+    }
+
     private func closePopover() {
+        shelfDrop.resetSession()
+        popover?.behavior = .transient
         popover?.performClose(nil)
         MessageCenter.shared.popoverVisible = false
     }
@@ -196,6 +256,11 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
     }
 
     func popoverDidClose(_ notification: Notification) {
+        shelfDrop.resetSession()
+        popover?.behavior = .transient
+        if let window = popover?.contentViewController?.view.window, let popoverDefaultLevel {
+            window.level = popoverDefaultLevel
+        }
         MessageCenter.shared.popoverVisible = false
     }
 
@@ -433,17 +498,10 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
     }
 }
 
-/// 贴着菜单栏图标下拉的面板。顶栏是轻量状态与快捷图标，下面是工具切换条与当前工具页。
+/// 菜单栏面板工具列表与动态贴合高度计算，避免固定大窗留白。
 @MainActor
-private struct MenuBarPopoverView: View {
-    @Bindable var model: MenuBarPopoverModel
-    var onOpenSettings: () -> Void
-    var onQuit: () -> Void
-
-    var kernel = Kernel.shared
-    var settings = SettingsStore.shared
-
-    private var toolTabs: [PopoverToolTab] {
+private enum PopoverLayout {
+    static func toolTabs(kernel: Kernel, settings: SettingsStore) -> [PopoverToolTab] {
         _ = settings.settings.pluginOrder
         _ = settings.settings.disabledPluginIDs
         return kernel.orderedPlugins().compactMap { plugin in
@@ -460,6 +518,54 @@ private struct MenuBarPopoverView: View {
         }
     }
 
+    static func firstToolID(kernel: Kernel, settings: SettingsStore) -> String? {
+        toolTabs(kernel: kernel, settings: settings).first?.id
+    }
+
+    static func height(ownerID: String?, kernel: Kernel) -> CGFloat {
+        guard let ownerID else { return FluidTheme.Dimension.POPOVER_MIN_HEIGHT }
+        let panels = kernel.panels.filter { $0.ownerID == ownerID }
+        if panels.contains(where: \.shelf) {
+            let count = ShelfHost.itemCount
+            guard count > 0 else { return FluidTheme.Dimension.POPOVER_SHELF_EMPTY_HEIGHT }
+            let cols = max(1, FluidTheme.Dimension.POPOVER_SHELF_COLUMNS)
+            let rows = (count + cols - 1) / cols
+            let raw = FluidTheme.Dimension.POPOVER_SHELF_BASE_HEIGHT
+                + CGFloat(rows) * FluidTheme.Dimension.POPOVER_SHELF_ROW_HEIGHT
+            return min(FluidTheme.Dimension.POPOVER_SHELF_MAX_HEIGHT, max(FluidTheme.Dimension.POPOVER_SHELF_EMPTY_HEIGHT, raw))
+        }
+        if let listPanel = panels.first {
+            let items = kernel.items(for: listPanel.id)
+            guard !items.isEmpty else { return FluidTheme.Dimension.POPOVER_MIN_HEIGHT }
+            let distinctCategories = Set(items.map { $0.category.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+            let categoryHeight = distinctCategories.count > 1 ? FluidTheme.Dimension.POPOVER_CLIPBOARD_CATEGORIES_HEIGHT : 0
+            let raw = FluidTheme.Dimension.POPOVER_CLIPBOARD_BASE_HEIGHT
+                + categoryHeight
+                + CGFloat(items.count) * FluidTheme.Dimension.POPOVER_CLIPBOARD_ROW_HEIGHT
+            return min(FluidTheme.Dimension.POPOVER_HEIGHT, max(FluidTheme.Dimension.POPOVER_CLIPBOARD_MIN_WITH_ITEMS, raw))
+        }
+        let commandCount = kernel.commands.filter { $0.ownerID == ownerID && $0.listed && !$0.showsPage }.count
+        let raw = FluidTheme.Dimension.POPOVER_COMMANDS_BASE_HEIGHT
+            + CGFloat(commandCount) * FluidTheme.Dimension.POPOVER_COMMANDS_ROW_HEIGHT
+        return min(FluidTheme.Dimension.POPOVER_COMMANDS_MAX_HEIGHT, max(FluidTheme.Dimension.POPOVER_MIN_HEIGHT, raw))
+    }
+}
+
+/// 贴着菜单栏图标下拉的紧凑面板。单行顶栏集成工具切换与设置/退出，高度随当前页内容贴合。
+@MainActor
+private struct MenuBarPopoverView: View {
+    @Bindable var model: MenuBarPopoverModel
+    var onOpenSettings: () -> Void
+    var onQuit: () -> Void
+    var onHeightChange: (CGFloat) -> Void
+
+    var kernel = Kernel.shared
+    var settings = SettingsStore.shared
+
+    private var toolTabs: [PopoverToolTab] {
+        PopoverLayout.toolTabs(kernel: kernel, settings: settings)
+    }
+
     private var activeOwnerID: String? {
         let tabs = toolTabs
         if let selected = model.selectedOwnerID, tabs.contains(where: { $0.id == selected }) {
@@ -469,86 +575,84 @@ private struct MenuBarPopoverView: View {
     }
 
     var body: some View {
+        let _ = kernel.resultGeneration
+        let _ = ShelfHost.itemCount
+        let targetHeight = PopoverLayout.height(ownerID: activeOwnerID, kernel: kernel)
         VStack(spacing: 0) {
-            headerBar
+            topBar
             divider
-            if toolTabs.count > 1 {
-                toolTabBar
-                divider
-            }
             contentArea
         }
         .frame(
             width: FluidTheme.Dimension.POPOVER_WIDTH,
-            height: FluidTheme.Dimension.POPOVER_HEIGHT
+            height: targetHeight
         )
         .onAppear {
             if model.selectedOwnerID == nil {
                 model.selectedOwnerID = toolTabs.first?.id
             }
+            onHeightChange(targetHeight)
+        }
+        .onChange(of: targetHeight) { _, next in
+            onHeightChange(next)
         }
     }
 
-    private var headerBar: some View {
+    private var topBar: some View {
         HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
-            headerSummary
-            Spacer(minLength: 0)
-            headerIconButton(
-                systemImage: "slider.horizontal.3",
-                help: String(localized: "设置…", bundle: .module),
-                action: onOpenSettings
-            )
-            headerIconButton(
-                systemImage: "power",
-                help: String(localized: "退出 CanopyDeck", bundle: .module),
-                action: onQuit
-            )
-        }
-        .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
-        .padding(.vertical, FluidTheme.Panel.CARD_ROW_SPACING)
-    }
-
-    @ViewBuilder
-    private var headerSummary: some View {
-        if settings.settings.showMenuBarMetric,
-           let status = kernel.leadingStatus(),
-           !status.indicator.isEmpty {
-            HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
-                Image(systemName: status.systemImage)
-                    .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
-                    .foregroundStyle(status.level.usesAccent ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.secondary)
-                Text(status.indicator.replacingOccurrences(of: "\n", with: " "))
-                    .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium, design: .monospaced))
+            if toolTabs.count > 1 {
+                toolTabStrip
+            } else if let sole = toolTabs.first {
+                HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+                    Image(systemName: sole.systemImage)
+                        .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
+                        .foregroundStyle(FluidTheme.Ink.secondary)
+                    Text(sole.title)
+                        .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .semibold))
+                        .foregroundStyle(FluidTheme.Ink.primary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            } else {
+                Text("CanopyDeck")
+                    .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .semibold))
                     .foregroundStyle(FluidTheme.Ink.primary)
                     .lineLimit(1)
+                Spacer(minLength: 0)
             }
-        } else {
-            Text("CanopyDeck")
-                .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .semibold))
-                .foregroundStyle(FluidTheme.Ink.primary)
-                .lineLimit(1)
-        }
-    }
-
-    private func headerIconButton(systemImage: String, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .medium))
-                .foregroundStyle(FluidTheme.Ink.secondary)
-                .frame(
-                    width: FluidTheme.Chrome.POPOVER_ICON_BUTTON_SIZE,
-                    height: FluidTheme.Chrome.POPOVER_ICON_BUTTON_SIZE
+            if settings.settings.showMenuBarMetric,
+               let status = kernel.leadingStatus(),
+               !status.indicator.isEmpty {
+                HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+                    Image(systemName: status.systemImage)
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
+                        .foregroundStyle(status.level.usesAccent ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.secondary)
+                    Text(status.indicator.replacingOccurrences(of: "\n", with: " "))
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium, design: .monospaced))
+                        .foregroundStyle(FluidTheme.Ink.secondary)
+                        .lineLimit(1)
+                }
+            }
+            HStack(spacing: FluidTheme.Panel.KEYCAP_SPACING) {
+                headerIconButton(
+                    systemImage: "slider.horizontal.3",
+                    help: String(localized: "设置…", bundle: .module),
+                    action: onOpenSettings
                 )
-                .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+                headerIconButton(
+                    systemImage: "power",
+                    help: String(localized: "退出 CanopyDeck", bundle: .module),
+                    action: onQuit
+                )
+            }
         }
-        .buttonStyle(PressButtonStyle())
-        .help(help)
-        .accessibilityLabel(help)
+        .padding(.horizontal, FluidTheme.Chrome.FACE_CARD_PADDING)
+        .padding(.vertical, FluidTheme.Panel.SECTION_SPACING)
     }
 
-    private var toolTabBar: some View {
+    private var toolTabStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+            HStack(spacing: FluidTheme.Panel.KEYCAP_SPACING) {
                 ForEach(toolTabs) { tab in
                     let selected = activeOwnerID == tab.id
                     Button {
@@ -563,23 +667,27 @@ private struct MenuBarPopoverView: View {
                                 .lineLimit(1)
                         }
                         .foregroundStyle(selected ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
-                        .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING + 2)
-                        .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING + 2)
+                        .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
+                        .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
                         .background {
                             if selected {
-                                RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
+                                RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
                                     .fill(FluidTheme.Surface.selected)
                             }
                         }
-                        .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
                     }
                     .buttonStyle(PressButtonStyle())
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
-            .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
-            .padding(.vertical, FluidTheme.Panel.SECTION_SPACING)
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func headerIconButton(systemImage: String, help: String, action: @escaping () -> Void) -> some View {
+        PopoverHeaderIconButton(systemImage: systemImage, help: help, action: action)
     }
 
     @ViewBuilder
@@ -589,7 +697,7 @@ private struct MenuBarPopoverView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
             Text(String(localized: "没有已启用的工具", bundle: .module))
-                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE))
                 .foregroundStyle(FluidTheme.Ink.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         }
@@ -599,6 +707,36 @@ private struct MenuBarPopoverView: View {
         Rectangle()
             .fill(FluidTheme.Surface.hairline)
             .frame(height: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
+    }
+}
+
+private struct PopoverHeaderIconButton: View {
+    let systemImage: String
+    let help: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .medium))
+                .foregroundStyle(hovering ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
+                .frame(
+                    width: FluidTheme.Chrome.POPOVER_ICON_BUTTON_SIZE,
+                    height: FluidTheme.Chrome.POPOVER_ICON_BUTTON_SIZE
+                )
+                .background {
+                    if hovering {
+                        RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                            .fill(FluidTheme.Surface.card)
+                    }
+                }
+                .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+        }
+        .buttonStyle(PressButtonStyle())
+        .onHover { hovering = $0 }
+        .help(help)
+        .accessibilityLabel(help)
     }
 }
 

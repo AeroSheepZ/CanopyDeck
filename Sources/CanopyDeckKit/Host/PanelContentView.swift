@@ -57,7 +57,7 @@ private struct PanelItemList: View {
         let shown = filtered(items)
         let showsSearch = panel.searchable && !items.isEmpty
         let toolbar = toolbarCommand
-        VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
+        VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_SPACING) {
             if showsSearch || toolbar != nil && !items.isEmpty {
                 HStack(alignment: .center, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                     if showsSearch {
@@ -71,20 +71,22 @@ private struct PanelItemList: View {
             if categories.count > 1 {
                 categoryChips(categories)
             }
-            ScrollView(.vertical, showsIndicators: false) {
-                if items.isEmpty {
-                    hint(String(localized: "复制后会出现在这里", bundle: .module))
-                } else if shown.isEmpty {
-                    hint(String(localized: "没有匹配的条目", bundle: .module))
-                } else {
-                    VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
+            if items.isEmpty {
+                hint(String(localized: "复制后会出现在这里", bundle: .module))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            } else if shown.isEmpty {
+                hint(String(localized: "没有匹配的条目", bundle: .module))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
                         ForEach(shown) { item in
                             itemRow(item)
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onChange(of: categories) { _, names in
@@ -101,7 +103,7 @@ private struct PanelItemList: View {
         )
         .frame(maxWidth: .infinity, minHeight: FluidTheme.Panel.ROW_LABEL_FONT_SIZE + FluidTheme.Panel.INPUT_VERTICAL_PADDING * 2)
         .background(FluidTheme.Surface.card)
-        .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture {
             searchFocusGeneration += 1
@@ -120,9 +122,9 @@ private struct PanelItemList: View {
                 Text(command.title)
                     .lineLimit(1)
             }
-            .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
+            .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
             .foregroundStyle(FluidTheme.Ink.secondary)
-            .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
+            .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
             .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
         }
         .fixedSize(horizontal: true, vertical: false)
@@ -167,7 +169,7 @@ private struct PanelItemList: View {
 
     private func hint(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+            .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE))
             .foregroundStyle(FluidTheme.Ink.secondary)
     }
 
@@ -213,6 +215,7 @@ private struct PanelItemRow: View {
     @State private var noteIsFailure = false
     @State private var noteToken = 0
     @State private var spinningID: String?
+    @State private var hovering = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
@@ -264,13 +267,12 @@ private struct PanelItemRow: View {
             }
         }
         .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
-        .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
+        .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
         .background {
-            if item.pinned {
-                RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                    .fill(FluidTheme.Surface.action)
-            }
+            RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                .fill(item.pinned ? FluidTheme.Surface.action : (hovering ? FluidTheme.Surface.card : Color.clear))
         }
+        .onHover { hovering = $0 }
     }
 
     private func actionButton(commandID: String, systemImage: String, help: String, accent: Bool) -> some View {
@@ -278,9 +280,10 @@ private struct PanelItemRow: View {
             run(commandID)
         } label: {
             ActiveSymbol(systemName: systemImage, active: spinningID == commandID)
-                .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
+                .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .medium))
                 .foregroundStyle(accent ? FluidTheme.Panel.ACCENT_COLOR : FluidTheme.Ink.secondary)
-                .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
+                .opacity(hovering || accent || spinningID == commandID ? 1 : 0.45)
+                .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING - 2)
                 .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
                 .contentShape(Rectangle())
         }
@@ -360,16 +363,18 @@ public struct ResultItemRow: View {
                     .resizable()
                     .scaledToFit()
                     .frame(width: FluidTheme.Panel.LIST_THUMB_SIZE, height: FluidTheme.Panel.LIST_THUMB_SIZE)
-                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
             }
-            VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+            VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING - 1) {
                 Text(item.title)
+                    .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .regular))
                     .foregroundStyle(FluidTheme.Ink.primary)
                     .lineLimit(1)
                 if !item.subtitle.isEmpty, item.subtitle != item.title {
                     Text(item.subtitle)
-                        .foregroundStyle(FluidTheme.Ink.secondary)
-                        .lineLimit(2)
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                        .foregroundStyle(FluidTheme.Ink.caption)
+                        .lineLimit(1)
                 }
             }
         }
