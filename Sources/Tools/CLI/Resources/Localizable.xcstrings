@@ -1,0 +1,230 @@
+{
+  "sourceLanguage": "zh-Hans",
+  "strings": {
+    "--limit 必须是非负整数": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "--limit 必须是非负整数"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "--limit must be a non-negative integer"
+          }
+        }
+      }
+    },
+    "--path 缺少路径值": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "--path 缺少路径值"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "--path requires a path value"
+          }
+        }
+      }
+    },
+    "commands 不接受额外参数": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "commands 不接受额外参数"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "commands does not accept extra arguments"
+          }
+        }
+      }
+    },
+    "ping 不接受额外参数": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ping 不接受额外参数"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ping does not accept extra arguments"
+          }
+        }
+      }
+    },
+    "plugins 不接受额外参数": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "plugins 不接受额外参数"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "plugins does not accept extra arguments"
+          }
+        }
+      }
+    },
+    "未知参数：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知参数：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown option: %@"
+          }
+        }
+      }
+    },
+    "未知子命令：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知子命令：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown subcommand: %@"
+          }
+        }
+      }
+    },
+    "未知错误": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知错误"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown error"
+          }
+        }
+      }
+    },
+    "没有已安装插件": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有已安装插件"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No installed plugins"
+          }
+        }
+      }
+    },
+    "没有对本机助手开放的命令": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有对本机助手开放的命令"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No commands exposed to local assistants"
+          }
+        }
+      }
+    },
+    "没有日志": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有日志"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No logs"
+          }
+        }
+      }
+    },
+    "没有正在登记的状态": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有正在登记的状态"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No registered statuses"
+          }
+        }
+      }
+    },
+    "用法：canopy <ping|plugins|commands|call|status|logs> [--json]\n  ping                         检查运行状态与协议版本\n  plugins                      列出插件与启用状态\n  commands                     列出对本机助手开放的命令\n  call <commandID> [--path p]  执行已开放命令\n  status [--no-alerts]         读取状态摘要\n  logs [--limit n]             读取最近日志": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用法：canopy <ping|plugins|commands|call|status|logs> [--json]\n  ping                         检查运行状态与协议版本\n  plugins                      列出插件与启用状态\n  commands                     列出对本机助手开放的命令\n  call <commandID> [--path p]  执行已开放命令\n  status [--no-alerts]         读取状态摘要\n  logs [--limit n]             读取最近日志"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usage: canopy <ping|plugins|commands|call|status|logs> [--json]\n  ping                         Check host status and protocol version\n  plugins                      List plugins and enabled state\n  commands                     List commands exposed to local assistants\n  call <commandID> [--path p]  Run an exposed command\n  status [--no-alerts]         Read status summaries\n  logs [--limit n]             Read recent logs"
+          }
+        }
+      }
+    },
+    "用法：canopy call <commandID> [--path <path> ...]": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用法：canopy call <commandID> [--path <path> ...]"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usage: canopy call <commandID> [--path <path> ...]"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

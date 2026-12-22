@@ -1691,35 +1691,50 @@
         }
       }
     },
-    "本机助手通过 MCP 连接后，只能列出并执行这里打开的命令。关掉不影响刘海、甲板和快捷键。": {
+    "本地助手": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "本机助手通过 MCP 连接后，只能列出并执行这里打开的命令。关掉不影响刘海、甲板和快捷键。"
+            "value": "本地助手"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "After a local assistant connects over MCP, it can only list and run commands enabled here. Turning one off does not affect the notch, deck, or shortcuts."
+            "value": "Local Assistant"
           }
         }
       }
     },
-    "本机助手通过 MCP 连接后，只能列出并执行这里打开的命令。关掉只影响助手，不影响菜单栏面板和快捷键。工具页里停用的工具不会出现在这里。": {
-      "extractionState": "manual",
+    "命令行": {
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Local assistants connected via MCP can only list and run commands enabled here. Turning one off does not affect the popover or shortcuts. Disabled tools are hidden."
-          }
-        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "本机助手通过 MCP 连接后，只能列出并执行这里打开的命令。关掉只影响助手，不影响菜单栏面板和快捷键。工具页里停用的工具不会出现在这里。"
+            "value": "命令行"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CLI"
+          }
+        }
+      }
+    },
+    "这里同时控制 canopy CLI 与 CanopyMCP 可见并可执行的命令。关掉只影响本机助手，不影响菜单栏面板和快捷键。工具页里停用的工具不会出现在这里。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这里同时控制 canopy CLI 与 CanopyMCP 可见并可执行的命令。关掉只影响本机助手，不影响菜单栏面板和快捷键。工具页里停用的工具不会出现在这里。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controls which commands are visible and runnable from both canopy CLI and CanopyMCP. Turning one off only affects local assistants, not the popover or shortcuts. Disabled tools are hidden."
           }
         }
       }

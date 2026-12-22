@@ -36,7 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         kernel.install(menuBar)
         menuBar.ensureItem()
 
-        KernelMCPBridge.start()
+        KernelControlServer.start(appVersion: AppVersion.fullDescription)
         AppUpdater.shared.configure()
 
         if PermissionOnboardingSession.shared.shows {
@@ -60,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        KernelControlServer.stop()
         Kernel.shared.stopAll()
     }
 }

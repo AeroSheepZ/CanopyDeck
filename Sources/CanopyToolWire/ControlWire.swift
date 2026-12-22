@@ -1,0 +1,503 @@
+import Darwin
+import Foundation
+
+/// 控制面协议版本号。宿主、CLI 与 MCP 严格校验一致。
+public let CONTROL_PROTOCOL_VERSION = 1
+
+/// 控制面单帧字节上限，与工具管道保持一致。
+public let CONTROL_MAX_FRAME_BYTES = ToolFraming.maxFrameBytes
+
+/// 服务端读取客户端请求超时（秒）。防止空连接占用工作线程。
+public let CONTROL_SERVER_READ_TIMEOUT_SECONDS = 5
+
+/// 服务端回写响应超时（秒）。
+public let CONTROL_SERVER_WRITE_TIMEOUT_SECONDS = 10
+
+/// 客户端等待服务端响应超时（秒）。留足空间给访达授权弹窗等耗时命令。
+public let CONTROL_CLIENT_READ_TIMEOUT_SECONDS = 30
+
+/// 本地控制面套接字权限：仅限当前用户读写。
+public let CONTROL_SOCKET_FILE_MODE: mode_t = 0o600
+
+/// 本地控制面请求操作。CLI 与 MCP 均与本枚举 1:1 对齐。
+public enum ControlOperation: Codable, Sendable, Equatable {
+    case ping
+    case listPlugins
+    case listCommands
+    case callCommand(commandID: String, paths: [String]?)
+    case readStatus(includeAlertsOnly: Bool)
+    case readLogs(limit: Int?)
+}
+
+/// 控制面请求信封。
+public struct ControlRequest: Codable, Sendable, Equatable {
+    public var protocolVersion: Int
+    public var id: String
+    public var op: ControlOperation
+
+    public init(
+        protocolVersion: Int = CONTROL_PROTOCOL_VERSION,
+        id: String = UUID().uuidString,
+        op: ControlOperation
+    ) {
+        self.protocolVersion = protocolVersion
+        self.id = id
+        self.op = op
+    }
+}
+
+/// 稳定错误码，供 CLI 退出码与 MCP `isError` 判定使用。
+public enum ControlErrorCode: String, Codable, Sendable, Equatable {
+    case invalidRequest = "invalid_request"
+    case protocolMismatch = "protocol_mismatch"
+    case notRunning = "not_running"
+    case transportError = "transport_error"
+    case commandNotFound = "command_not_found"
+    case commandNotAllowed = "command_not_allowed"
+    case commandFailed = "command_failed"
+}
+
+public struct ControlError: Codable, Sendable, Equatable {
+    public var code: ControlErrorCode
+    public var message: String
+
+    public init(code: ControlErrorCode, message: String) {
+        self.code = code
+        self.message = message
+    }
+}
+
+public struct ControlPingInfo: Codable, Sendable, Equatable {
+    public var appVersion: String
+    public var protocolVersion: Int
+    public var pluginCount: Int
+    public var openCommandCount: Int
+
+    public init(appVersion: String, protocolVersion: Int, pluginCount: Int, openCommandCount: Int) {
+        self.appVersion = appVersion
+        self.protocolVersion = protocolVersion
+        self.pluginCount = pluginCount
+        self.openCommandCount = openCommandCount
+    }
+}
+
+public enum ControlPluginGroup: String, Codable, Sendable, Equatable {
+    case tool
+    case service
+    case viewport
+}
+
+public struct ControlPluginSummary: Codable, Sendable, Equatable {
+    public var id: String
+    public var displayName: String
+    public var group: ControlPluginGroup
+    public var enabled: Bool
+    public var dependenciesMet: Bool
+
+    public init(
+        id: String,
+        displayName: String,
+        group: ControlPluginGroup,
+        enabled: Bool,
+        dependenciesMet: Bool
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.group = group
+        self.enabled = enabled
+        self.dependenciesMet = dependenciesMet
+    }
+}
+
+public struct ControlCommandSummary: Codable, Sendable, Equatable {
+    public var id: String
+    public var ownerID: String
+    public var ownerName: String
+    public var title: String
+    public var needsFinderTargets: Bool
+    public var showsPage: Bool
+    public var finderPathUse: FinderPathUse?
+    public var shortcut: String?
+
+    public init(
+        id: String,
+        ownerID: String,
+        ownerName: String,
+        title: String,
+        needsFinderTargets: Bool,
+        showsPage: Bool,
+        finderPathUse: FinderPathUse?,
+        shortcut: String?
+    ) {
+        self.id = id
+        self.ownerID = ownerID
+        self.ownerName = ownerName
+        self.title = title
+        self.needsFinderTargets = needsFinderTargets
+        self.showsPage = showsPage
+        self.finderPathUse = finderPathUse
+        self.shortcut = shortcut
+    }
+}
+
+public struct ControlCommandResult: Codable, Sendable, Equatable {
+    public var commandID: String
+    public var title: String
+    public var message: String
+    public var isFailure: Bool
+    public var items: [ToolListItem]
+
+    public init(
+        commandID: String,
+        title: String,
+        message: String,
+        isFailure: Bool,
+        items: [ToolListItem] = []
+    ) {
+        self.commandID = commandID
+        self.title = title
+        self.message = message
+        self.isFailure = isFailure
+        self.items = items
+    }
+}
+
+public struct ControlRankRow: Codable, Sendable, Equatable {
+    public var name: String
+    public var value: String
+
+    public init(name: String, value: String) {
+        self.name = name
+        self.value = value
+    }
+}
+
+/// 剥离曲线采样点后的紧凑图表摘要，控制 Token 开销。
+public struct ControlFigureSummary: Codable, Sendable, Equatable {
+    public var label: String
+    public var detail: String
+    public var rows: [ControlRankRow]
+
+    public init(label: String, detail: String = "", rows: [ControlRankRow] = []) {
+        self.label = label
+        self.detail = detail
+        self.rows = rows
+    }
+}
+
+public struct ControlStatusSummary: Codable, Sendable, Equatable {
+    public var id: String
+    public var ownerID: String
+    public var ownerName: String
+    public var text: String
+    public var indicator: String
+    public var level: StatusLevel
+    public var alertOnly: Bool
+    public var detail: String
+    public var readings: [ToolReading]
+    public var figures: [ControlFigureSummary]
+
+    public init(
+        id: String,
+        ownerID: String,
+        ownerName: String,
+        text: String,
+        indicator: String,
+        level: StatusLevel,
+        alertOnly: Bool,
+        detail: String,
+        readings: [ToolReading] = [],
+        figures: [ControlFigureSummary] = []
+    ) {
+        self.id = id
+        self.ownerID = ownerID
+        self.ownerName = ownerName
+        self.text = text
+        self.indicator = indicator
+        self.level = level
+        self.alertOnly = alertOnly
+        self.detail = detail
+        self.readings = readings
+        self.figures = figures
+    }
+}
+
+public struct ControlLogsSummary: Codable, Sendable, Equatable {
+    public var totalCount: Int
+    public var lines: [String]
+
+    public init(totalCount: Int, lines: [String]) {
+        self.totalCount = totalCount
+        self.lines = lines
+    }
+}
+
+public enum ControlPayload: Codable, Sendable, Equatable {
+    case ping(ControlPingInfo)
+    case plugins([ControlPluginSummary])
+    case commands([ControlCommandSummary])
+    case commandResult(ControlCommandResult)
+    case status([ControlStatusSummary])
+    case logs(ControlLogsSummary)
+
+    private enum CodingKeys: String, CodingKey {
+        case ping
+        case plugins
+        case commands
+        case commandResult
+        case status
+        case logs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        guard container.allKeys.count == 1, let key = container.allKeys.first else {
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "ControlPayload must contain exactly one key")
+            )
+        }
+        switch key {
+        case .ping:
+            self = .ping(try container.decode(ControlPingInfo.self, forKey: .ping))
+        case .plugins:
+            self = .plugins(try container.decode([ControlPluginSummary].self, forKey: .plugins))
+        case .commands:
+            self = .commands(try container.decode([ControlCommandSummary].self, forKey: .commands))
+        case .commandResult:
+            self = .commandResult(try container.decode(ControlCommandResult.self, forKey: .commandResult))
+        case .status:
+            self = .status(try container.decode([ControlStatusSummary].self, forKey: .status))
+        case .logs:
+            self = .logs(try container.decode(ControlLogsSummary.self, forKey: .logs))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .ping(let value):
+            try container.encode(value, forKey: .ping)
+        case .plugins(let value):
+            try container.encode(value, forKey: .plugins)
+        case .commands(let value):
+            try container.encode(value, forKey: .commands)
+        case .commandResult(let value):
+            try container.encode(value, forKey: .commandResult)
+        case .status(let value):
+            try container.encode(value, forKey: .status)
+        case .logs(let value):
+            try container.encode(value, forKey: .logs)
+        }
+    }
+}
+
+/// 控制面响应信封。
+public struct ControlResponse: Codable, Sendable, Equatable {
+    public var protocolVersion: Int
+    public var id: String
+    public var ok: Bool
+    public var payload: ControlPayload?
+    public var error: ControlError?
+
+    public init(
+        protocolVersion: Int = CONTROL_PROTOCOL_VERSION,
+        id: String,
+        ok: Bool,
+        payload: ControlPayload? = nil,
+        error: ControlError? = nil
+    ) {
+        self.protocolVersion = protocolVersion
+        self.id = id
+        self.ok = ok
+        self.payload = payload
+        self.error = error
+    }
+
+    public static func success(id: String, payload: ControlPayload) -> ControlResponse {
+        ControlResponse(id: id, ok: true, payload: payload, error: nil)
+    }
+
+    public static func failure(
+        id: String,
+        code: ControlErrorCode,
+        message: String,
+        payload: ControlPayload? = nil
+    ) -> ControlResponse {
+        ControlResponse(id: id, ok: false, payload: payload, error: ControlError(code: code, message: message))
+    }
+}
+
+public enum ControlTransportError: Error, LocalizedError, Sendable {
+    case socketPathTooLong(path: String)
+    case systemCallFailed(operation: String, code: Int32)
+    case invalidFrame(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .socketPathTooLong(let path):
+            return "socket path exceeds sun_path limit: \(path)"
+        case .systemCallFailed(let operation, let code):
+            return "\(operation) failed: \(String(cString: strerror(code))) (errno \(code))"
+        case .invalidFrame(let reason):
+            return "invalid control frame: \(reason)"
+        }
+    }
+}
+
+/// POSIX Unix Domain Socket 上的长度前缀 JSON 帧收发。
+public enum ControlFraming {
+    public static func disableSigPipe(on fd: Int32) {
+        var value: Int32 = 1
+        _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &value, socklen_t(MemoryLayout<Int32>.size))
+    }
+
+    public static func setTimeout(fd: Int32, option: Int32, seconds: Int) {
+        var timeout = timeval(tv_sec: seconds, tv_usec: 0)
+        _ = setsockopt(fd, SOL_SOCKET, option, &timeout, socklen_t(MemoryLayout<timeval>.size))
+    }
+
+    public static func writeJSON<T: Encodable>(_ value: T, to fd: Int32) throws {
+        let packet = try ToolFraming.encodePacket(value, maxBytes: CONTROL_MAX_FRAME_BYTES)
+        try writeAll(packet, to: fd)
+    }
+
+    public static func readJSON<T: Decodable>(_ type: T.Type, from fd: Int32) throws -> T {
+        let header = try readExact(from: fd, count: MemoryLayout<UInt32>.size)
+        let length = try ToolFraming.decodeLengthPrefix(header, maxBytes: CONTROL_MAX_FRAME_BYTES)
+        let body = try readExact(from: fd, count: length)
+        return try JSONDecoder().decode(type, from: body)
+    }
+
+    public static func makeSocketAddress(path: String) throws -> sockaddr_un {
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        let capacity = MemoryLayout.size(ofValue: address.sun_path)
+        guard path.utf8.count < capacity else {
+            throw ControlTransportError.socketPathTooLong(path: path)
+        }
+        withUnsafeMutablePointer(to: &address.sun_path) { pointer in
+            path.withCString { source in
+                _ = strncpy(
+                    UnsafeMutableRawPointer(pointer).assumingMemoryBound(to: CChar.self),
+                    source,
+                    capacity - 1
+                )
+            }
+        }
+        return address
+    }
+
+    private static func writeAll(_ data: Data, to fd: Int32) throws {
+        try data.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else { return }
+            var written = 0
+            while written < raw.count {
+                let result = Darwin.write(fd, base.advanced(by: written), raw.count - written)
+                if result < 0 {
+                    if errno == EINTR { continue }
+                    throw ControlTransportError.systemCallFailed(operation: "write", code: errno)
+                }
+                if result == 0 {
+                    throw ControlTransportError.invalidFrame("short write returned 0 bytes")
+                }
+                written += result
+            }
+        }
+    }
+
+    private static func readExact(from fd: Int32, count: Int) throws -> Data {
+        var buffer = Data(count: count)
+        var offset = 0
+        try buffer.withUnsafeMutableBytes { raw in
+            guard let base = raw.baseAddress else { return }
+            while offset < count {
+                let result = Darwin.read(fd, base.advanced(by: offset), count - offset)
+                if result < 0 {
+                    if errno == EINTR { continue }
+                    throw ControlTransportError.systemCallFailed(operation: "read", code: errno)
+                }
+                if result == 0 {
+                    throw ControlTransportError.invalidFrame("unexpected EOF at \(offset)/\(count)")
+                }
+                offset += result
+            }
+        }
+        return buffer
+    }
+}
+
+/// CLI 与 MCP 共用的本地控制面客户端。
+public enum ControlClient {
+    public static func send(
+        _ op: ControlOperation,
+        socketURL: URL = CanopySupportPaths.controlSocketFile(),
+        id: String = UUID().uuidString,
+        readTimeoutSeconds: Int = CONTROL_CLIENT_READ_TIMEOUT_SECONDS
+    ) -> ControlResponse {
+        let path = socketURL.path
+        var address: sockaddr_un
+        do {
+            address = try ControlFraming.makeSocketAddress(path: path)
+        } catch {
+            return .failure(id: id, code: .transportError, message: error.localizedDescription)
+        }
+
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else {
+            return .failure(
+                id: id,
+                code: .transportError,
+                message: ControlTransportError.systemCallFailed(operation: "socket", code: errno).localizedDescription
+            )
+        }
+        defer { close(fd) }
+
+        ControlFraming.disableSigPipe(on: fd)
+        ControlFraming.setTimeout(fd: fd, option: SO_SNDTIMEO, seconds: CONTROL_SERVER_WRITE_TIMEOUT_SECONDS)
+        ControlFraming.setTimeout(fd: fd, option: SO_RCVTIMEO, seconds: readTimeoutSeconds)
+
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        guard connected == 0 else {
+            let err = errno
+            if err == ENOENT || err == ECONNREFUSED {
+                return .failure(id: id, code: .notRunning, message: "CanopyDeck is not running")
+            }
+            return .failure(
+                id: id,
+                code: .transportError,
+                message: ControlTransportError.systemCallFailed(operation: "connect", code: err).localizedDescription
+            )
+        }
+
+        let request = ControlRequest(id: id, op: op)
+        do {
+            try ControlFraming.writeJSON(request, to: fd)
+            let response = try ControlFraming.readJSON(ControlResponse.self, from: fd)
+            guard response.protocolVersion == CONTROL_PROTOCOL_VERSION else {
+                return .failure(
+                    id: id,
+                    code: .protocolMismatch,
+                    message: "expected protocol \(CONTROL_PROTOCOL_VERSION), got \(response.protocolVersion)"
+                )
+            }
+            return response
+        } catch {
+            return .failure(id: id, code: .transportError, message: error.localizedDescription)
+        }
+    }
+
+    /// 序列化为单行紧凑 JSON，适用于 CLI `--json` 与 MCP 文本响应。
+    public static func encodeCompactJSON<T: Encodable>(_ value: T) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(value),
+              let text = String(data: data, encoding: .utf8) else {
+            return "{\"ok\":false,\"error\":{\"code\":\"transport_error\",\"message\":\"failed to encode JSON\"}}"
+        }
+        return text
+    }
+}

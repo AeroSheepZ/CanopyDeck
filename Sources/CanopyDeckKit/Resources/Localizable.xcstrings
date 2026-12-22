@@ -1651,18 +1651,34 @@
         }
       }
     },
-    "这条命令没有对 MCP 开放": {
+    "未找到命令：%@": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这条命令没有对 MCP 开放"
+            "value": "未找到命令：%@"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This command is not open to MCP"
+            "value": "Command not found: %@"
+          }
+        }
+      }
+    },
+    "这条命令没有对本机助手开放": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这条命令没有对本机助手开放"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This command is not open to local assistants"
           }
         }
       }

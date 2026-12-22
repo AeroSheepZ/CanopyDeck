@@ -22,8 +22,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
     public var commandShortcutOverrides: [String: String]
     /// 每个工具的打开快捷键。键是工具标识。缺席表示没有。空字符串表示用户关掉了。
     public var pluginOpenShortcuts: [String: String]
-    /// 不对本地助手开放的命令。空集合表示全部开放。
-    public var mcpHiddenCommandIDs: Set<String>
+    /// 不对本机助手（CLI / MCP）开放的命令。空集合表示全部开放。
+    public var assistantHiddenCommandIDs: Set<String>
     /// 权限引导是否已经走完或跳过。
     public var hasFinishedPermissionOnboarding: Bool
     /// 界面语言。默认跟随系统。
@@ -49,7 +49,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         pluginPreferences: [String: PluginPreferenceValues] = [:],
         commandShortcutOverrides: [String: String] = [:],
         pluginOpenShortcuts: [String: String] = [:],
-        mcpHiddenCommandIDs: Set<String> = [],
+        assistantHiddenCommandIDs: Set<String> = [],
         hasFinishedPermissionOnboarding: Bool = false,
         appLanguage: AppLanguagePreference = .system,
         appAppearance: AppAppearancePreference = .system
@@ -63,7 +63,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.pluginPreferences = pluginPreferences
         self.commandShortcutOverrides = commandShortcutOverrides
         self.pluginOpenShortcuts = pluginOpenShortcuts
-        self.mcpHiddenCommandIDs = mcpHiddenCommandIDs
+        self.assistantHiddenCommandIDs = assistantHiddenCommandIDs
         self.hasFinishedPermissionOnboarding = hasFinishedPermissionOnboarding
         self.appLanguage = appLanguage
         self.appAppearance = appAppearance
@@ -79,14 +79,15 @@ public struct UserSettings: Codable, Sendable, Equatable {
         case pluginPreferences
         case commandShortcutOverrides
         case pluginOpenShortcuts
-        case mcpHiddenCommandIDs
+        case assistantHiddenCommandIDs
         case hasFinishedPermissionOnboarding
         case appLanguage
         case appAppearance
     }
 
-    /// 已废弃字段登记：仅供历史持久化载荷识别，解码时显式读取并丢弃，不参与任何运行时语义。
-    /// 收敛为单一菜单栏壳后，刘海耳翼、热区、时序、命令面板召唤与外部工具安装记录均在此忽略。
+    /// 已废弃字段登记：仅供历史持久化载荷识别。
+    /// 收敛为单一菜单栏壳后，刘海耳翼、热区、时序、命令面板召唤与外部工具安装记录解码后直接丢弃；
+    /// `mcpHiddenCommandIDs` 仅用于版本迁移，新键 `assistantHiddenCommandIDs` 缺席时继承其值，写回时不再写出旧键。
     private enum DeprecatedCodingKeys: String, CodingKey {
         case enableHoverToExpand
         case isMotionReduced
@@ -105,6 +106,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         case disabledShellIDs
         case launcherShortcut
         case installedExternalTools
+        case mcpHiddenCommandIDs
     }
 
     /// 逐字段容错解码：旧版本 JSON 缺失新字段时回落默认值，废弃字段显式忽略。
@@ -122,7 +124,10 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.pluginPreferences = try container.decodeIfPresent([String: PluginPreferenceValues].self, forKey: .pluginPreferences) ?? defaults.pluginPreferences
         self.commandShortcutOverrides = try container.decodeIfPresent([String: String].self, forKey: .commandShortcutOverrides) ?? defaults.commandShortcutOverrides
         self.pluginOpenShortcuts = try container.decodeIfPresent([String: String].self, forKey: .pluginOpenShortcuts) ?? defaults.pluginOpenShortcuts
-        self.mcpHiddenCommandIDs = try container.decodeIfPresent(Set<String>.self, forKey: .mcpHiddenCommandIDs) ?? defaults.mcpHiddenCommandIDs
+        let legacyAssistantHidden = try deprecated.decodeIfPresent(Set<String>.self, forKey: .mcpHiddenCommandIDs)
+        self.assistantHiddenCommandIDs = try container.decodeIfPresent(Set<String>.self, forKey: .assistantHiddenCommandIDs)
+            ?? legacyAssistantHidden
+            ?? defaults.assistantHiddenCommandIDs
         self.hasFinishedPermissionOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasFinishedPermissionOnboarding) ?? defaults.hasFinishedPermissionOnboarding
         self.appLanguage = try container.decodeIfPresent(AppLanguagePreference.self, forKey: .appLanguage) ?? defaults.appLanguage
         self.appAppearance = try container.decodeIfPresent(AppAppearancePreference.self, forKey: .appAppearance) ?? defaults.appAppearance
@@ -157,7 +162,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         try container.encode(pluginPreferences, forKey: .pluginPreferences)
         try container.encode(commandShortcutOverrides, forKey: .commandShortcutOverrides)
         try container.encode(pluginOpenShortcuts, forKey: .pluginOpenShortcuts)
-        try container.encode(mcpHiddenCommandIDs, forKey: .mcpHiddenCommandIDs)
+        try container.encode(assistantHiddenCommandIDs, forKey: .assistantHiddenCommandIDs)
         try container.encode(hasFinishedPermissionOnboarding, forKey: .hasFinishedPermissionOnboarding)
         try container.encode(appLanguage, forKey: .appLanguage)
         try container.encode(appAppearance, forKey: .appAppearance)

@@ -27,11 +27,11 @@ CanopyDeck 是 macOS **菜单栏状态控制面 + 低侵入高频小工具箱**�
 
 人与 AI 共享同一份内核状态真相，不维护第二套逻辑。
 
-- **唯一真源**：内核（`Kernel`）维护已登记状态、命令、工具、日志与后续受管服务/配置快照，统一通过本地 Unix Domain Socket 协议对外暴露（`KernelMCPBridge`）。
+- **唯一真源**：内核（`Kernel`）维护已登记状态、命令、工具、日志与后续受管服务/配置快照，统一通过本地 Unix Domain Socket 协议对外暴露（`KernelControlServer`，协议定义于 `CanopyToolWire/ControlWire.swift`，套接字位于 `~/Library/Application Support/CanopyDeck/canopy.sock`）。
 - **无 UI 闭环优先（新增能力开发顺序）**：
   1. 先定义内核能力与结构化 Socket JSON 协议。
-  2. 再接入 **CLI**（`canopy`，输出紧凑 JSON / 短文本，最省 Token，供终端 Agent 和脚本优先调用）。
-  3. 再接入 **MCP**（`CanopyMCP`，同一套 Socket 协议的薄转发）与仓库内薄 **Skill**（只写何时调用、复用与安全约束，不塞业务逻辑）。
+  2. 再接入 **CLI**（`canopy`，随包分发于 `Contents/MacOS/canopy`，输出紧凑 JSON / 短文本，最省 Token，供终端 Agent 和脚本优先调用）。
+  3. 再接入 **MCP**（`CanopyMCP`，同一套 Socket 协议的薄转发，标准 NDJSON JSON-RPC 2.0）与仓库内薄 **Skill**（`skills/canopy/SKILL.md`，只写何时调用、复用与安全约束，不塞业务逻辑）。
   4. 最后画菜单栏 Popover 或 L3 独立窗口界面。
   无 UI 闭环没跑通之前，不算功能完成。
 - **权限边界**：哪些命令对本机助手开放由设置窗「助手」页统一开关控制；停用的工具不暴露；高危/破坏性动作默认不静默执行。
@@ -49,7 +49,7 @@ CanopyDeck 是 macOS **菜单栏状态控制面 + 低侵入高频小工具箱**�
 ### 配置
 
 - 偏好只走 `SettingsStore`，视图层不写 `@AppStorage`，不引入 SwiftData / Core Data。
-- `UserSettings` 每新增字段，必须在逐字段容错解码里登记默认值；每删除字段，必须登记进 `UserSettings.DeprecatedCodingKeys` 并在解码时读取丢弃（仅用于版本迁移，不得掩盖运行时错误）。
+- `UserSettings` 每新增字段，必须在逐字段容错解码里登记默认值；每删除字段，必须登记进 `UserSettings.DeprecatedCodingKeys` 并在解码时读取丢弃（仅用于版本迁移，如 `mcpHiddenCommandIDs` 迁入 `assistantHiddenCommandIDs` 时继承旧值且不再写回旧键，不得掩盖运行时错误）。
 
 ### 权限
 

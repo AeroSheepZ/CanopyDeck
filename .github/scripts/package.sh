@@ -88,8 +88,8 @@ fi
 # 使用 ditto 拷贝 Sparkle.framework 以保留内部符号链接结构
 ditto "${SPARKLE_FRAMEWORK_SRC}" "${FRAMEWORKS_DIR}/Sparkle.framework"
 
-# 拷贝独立工具进程，与主程序并排
-TOOLS=(CanopyOpenInTerminal CanopyClipboard CanopyAirDrop CanopyMCP)
+# 拷贝独立工具进程与控制面命令行工具，与主程序并排
+TOOLS=(CanopyOpenInTerminal CanopyClipboard CanopyAirDrop CanopyMCP canopy)
 for tool in "${TOOLS[@]}"; do
     cp "${BIN_DIR}/${tool}" "${MACOS_DIR}/${tool}"
 done

@@ -1,18 +1,66 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
-    "CanopyDeck 没有在运行": {
+    "commandID 必须是非空字符串": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "CanopyDeck 没有在运行"
+            "value": "commandID 必须是非空字符串"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "CanopyDeck is not running"
+            "value": "commandID must be a non-empty string"
+          }
+        }
+      }
+    },
+    "includeAlertsOnly 必须是布尔值": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "includeAlertsOnly 必须是布尔值"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "includeAlertsOnly must be a boolean"
+          }
+        }
+      }
+    },
+    "limit 必须是非负整数": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "limit 必须是非负整数"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "limit must be a non-negative integer"
+          }
+        }
+      }
+    },
+    "paths 必须是字符串数组": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "paths 必须是字符串数组"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "paths must be an array of strings"
           }
         }
       }
@@ -33,98 +81,98 @@
         }
       }
     },
-    "列出设置里对 MCP 开放的命令": {
+    "列出已安装插件、启用状态与依赖状态": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "列出设置里对 MCP 开放的命令"
+            "value": "列出已安装插件、启用状态与依赖状态"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "List commands opened to MCP in Settings"
+            "value": "List installed plugins with enabled and dependency state"
           }
         }
       }
     },
-    "套接字路径过长": {
+    "列出设置里对本机助手开放的命令": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "套接字路径过长"
+            "value": "列出设置里对本机助手开放的命令"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Socket path is too long"
+            "value": "List commands exposed to local assistants in Settings"
           }
         }
       }
     },
-    "执行一条命令": {
+    "单条消息超过大小上限": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "执行一条命令"
+            "value": "单条消息超过大小上限"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Run a command"
+            "value": "Message exceeds size limit"
           }
         }
       }
     },
-    "无法写入": {
+    "执行一条对本机助手开放的命令": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法写入"
+            "value": "执行一条对本机助手开放的命令"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Could not write"
+            "value": "Run a command exposed to local assistants"
           }
         }
       }
     },
-    "无法编码": {
+    "无效的 JSON-RPC 请求": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法编码"
+            "value": "无效的 JSON-RPC 请求"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Could not encode"
+            "value": "Invalid JSON-RPC request"
           }
         }
       }
     },
-    "无法连接": {
+    "无法解析 JSON": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法连接"
+            "value": "无法解析 JSON"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Could not connect"
+            "value": "Could not parse JSON"
           }
         }
       }
@@ -145,50 +193,66 @@
         }
       }
     },
-    "没有回应": {
+    "检查 CanopyDeck 运行状态与协议版本": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没有回应"
+            "value": "检查 CanopyDeck 运行状态与协议版本"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No response"
+            "value": "Check CanopyDeck runtime status and protocol version"
           }
         }
       }
     },
-    "读取已登记的指标": {
+    "缺少工具名称": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "读取已登记的指标"
+            "value": "缺少工具名称"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Read registered indicators"
+            "value": "Missing tool name"
           }
         }
       }
     },
-    "读取插件日志": {
+    "读取已登记状态摘要": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "读取插件日志"
+            "value": "读取已登记状态摘要"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Read plugin logs"
+            "value": "Read registered status summaries"
+          }
+        }
+      }
+    },
+    "读取最近日志": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取最近日志"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read recent logs"
           }
         }
       }

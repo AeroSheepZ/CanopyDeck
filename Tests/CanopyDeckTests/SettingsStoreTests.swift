@@ -202,4 +202,34 @@ struct SettingsStoreTests {
         store.removeSecureValue(forPluginID: pluginID, fieldID: fieldID)
         #expect(store.pluginPreferences(for: pluginID)[fieldID] == .secure(""))
     }
+
+    @Test("迁移：旧键 mcpHiddenCommandIDs 继承至 assistantHiddenCommandIDs 且重编码不再写出旧键")
+    func testMigrateLegacyMcpHiddenCommandIDs() throws {
+        let payload = try #require("""
+        {
+            "mcpHiddenCommandIDs": ["com.example.cmd.a", "com.example.cmd.b"]
+        }
+        """.data(using: .utf8))
+
+        let decoded = try JSONDecoder().decode(UserSettings.self, from: payload)
+        #expect(decoded.assistantHiddenCommandIDs == ["com.example.cmd.a", "com.example.cmd.b"])
+
+        let reencoded = try JSONEncoder().encode(decoded)
+        let text = String(data: reencoded, encoding: .utf8) ?? ""
+        #expect(!text.contains("mcpHiddenCommandIDs"))
+        #expect(text.contains("assistantHiddenCommandIDs"))
+    }
+
+    @Test("迁移：新旧隐藏命令键同时存在时以 assistantHiddenCommandIDs 为准")
+    func testAssistantHiddenCommandIDsTakesPrecedence() throws {
+        let payload = try #require("""
+        {
+            "mcpHiddenCommandIDs": ["com.example.old"],
+            "assistantHiddenCommandIDs": ["com.example.new"]
+        }
+        """.data(using: .utf8))
+
+        let decoded = try JSONDecoder().decode(UserSettings.self, from: payload)
+        #expect(decoded.assistantHiddenCommandIDs == ["com.example.new"])
+    }
 }

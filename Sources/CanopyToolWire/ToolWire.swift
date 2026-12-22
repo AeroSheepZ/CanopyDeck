@@ -506,12 +506,27 @@ public enum ToolWireError: Error {
 public enum ToolFraming {
     public static let maxFrameBytes = 8_000_000
 
-    public static func write(_ message: ToolEnvelope, to handle: FileHandle, lock: NSLock) throws {
-        let payload = try JSONEncoder().encode(message)
-        guard payload.count <= maxFrameBytes else { throw ToolWireError.tooLarge }
+    /// 编解码 4 字节大端长度前缀 JSON 帧，供管道与本地控制套接字共用。
+    public static func encodePacket<T: Encodable>(_ value: T, maxBytes: Int = maxFrameBytes) throws -> Data {
+        let payload = try JSONEncoder().encode(value)
+        guard payload.count <= maxBytes else { throw ToolWireError.tooLarge }
         var length = UInt32(payload.count).bigEndian
         var packet = Data(bytes: &length, count: MemoryLayout<UInt32>.size)
         packet.append(payload)
+        return packet
+    }
+
+    public static func decodeLengthPrefix(_ header: Data, maxBytes: Int = maxFrameBytes) throws -> Int {
+        guard header.count == MemoryLayout<UInt32>.size else { throw ToolWireError.truncated }
+        let length = header.withUnsafeBytes { raw in
+            raw.load(as: UInt32.self).bigEndian
+        }
+        guard length > 0, Int(length) <= maxBytes else { throw ToolWireError.tooLarge }
+        return Int(length)
+    }
+
+    public static func write(_ message: ToolEnvelope, to handle: FileHandle, lock: NSLock) throws {
+        let packet = try encodePacket(message)
         lock.lock()
         defer { lock.unlock() }
         try handle.write(contentsOf: packet)
@@ -520,14 +535,10 @@ public enum ToolFraming {
     public static func read(from handle: FileHandle) throws -> ToolEnvelope? {
         let header = try handle.read(upToCount: MemoryLayout<UInt32>.size) ?? Data()
         if header.isEmpty { return nil }
-        guard header.count == MemoryLayout<UInt32>.size else { throw ToolWireError.truncated }
-        let length = header.withUnsafeBytes { raw in
-            raw.load(as: UInt32.self).bigEndian
-        }
-        guard length > 0, Int(length) <= maxFrameBytes else { throw ToolWireError.tooLarge }
+        let length = try decodeLengthPrefix(header)
         var body = Data()
-        while body.count < Int(length) {
-            let chunk = try handle.read(upToCount: Int(length) - body.count) ?? Data()
+        while body.count < length {
+            let chunk = try handle.read(upToCount: length - body.count) ?? Data()
             if chunk.isEmpty { throw ToolWireError.truncated }
             body.append(chunk)
         }
@@ -559,7 +570,7 @@ public final class ToolPeer: @unchecked Sendable {
     }
 }
 
-/// 应用支持目录。宿主和本地 MCP 桥用同一路径。
+/// 应用支持目录。宿主、CLI 与 MCP 共用同一控制套接字路径。
 public enum CanopySupportPaths {
     public static func root() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -567,7 +578,7 @@ public enum CanopySupportPaths {
         return base.appendingPathComponent("CanopyDeck", isDirectory: true)
     }
 
-    public static func socketFile() -> URL {
-        root().appendingPathComponent("mcp.sock")
+    public static func controlSocketFile() -> URL {
+        root().appendingPathComponent("canopy.sock")
     }
 }

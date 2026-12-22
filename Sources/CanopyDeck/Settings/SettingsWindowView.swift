@@ -357,10 +357,41 @@ private struct SettingsAssistantForm: View {
         }
     }
 
+    private var cliPath: String {
+        executablePath(named: "canopy")
+    }
+
+    private var mcpPath: String {
+        executablePath(named: "CanopyMCP")
+    }
+
+    private func executablePath(named name: String) -> String {
+        Bundle.main.executableURL?
+            .deletingLastPathComponent()
+            .appendingPathComponent(name)
+            .path ?? "/Applications/CanopyDeck.app/Contents/MacOS/\(name)"
+    }
+
     var body: some View {
         SettingsPage {
-            SettingsCard("MCP") {
-                SettingsFootnote(text: String(localized: "本机助手通过 MCP 连接后，只能列出并执行这里打开的命令。关掉只影响助手，不影响菜单栏面板和快捷键。工具页里停用的工具不会出现在这里。", bundle: .module))
+            SettingsCard(String(localized: "本地助手", bundle: .module)) {
+                SettingsFootnote(text: String(localized: "这里同时控制 canopy CLI 与 CanopyMCP 可见并可执行的命令。关掉只影响本机助手，不影响菜单栏面板和快捷键。工具页里停用的工具不会出现在这里。", bundle: .module))
+                SettingsRow(String(localized: "命令行", bundle: .module)) {
+                    Text(cliPath)
+                        .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, design: .monospaced))
+                        .foregroundStyle(FluidTheme.Ink.caption)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                }
+                SettingsRow("MCP") {
+                    Text(mcpPath)
+                        .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, design: .monospaced))
+                        .foregroundStyle(FluidTheme.Ink.caption)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                }
                 if groups.isEmpty {
                     SettingsFootnote(text: String(localized: "没有可以交给助手的命令", bundle: .module))
                 } else {
@@ -381,13 +412,13 @@ private struct SettingsAssistantForm: View {
 
     private func agentBinding(_ id: String) -> Binding<Bool> {
         Binding(
-            get: { !settingsStore.settings.mcpHiddenCommandIDs.contains(id) },
+            get: { !settingsStore.settings.assistantHiddenCommandIDs.contains(id) },
             set: { visible in
                 settingsStore.update { settings in
                     if visible {
-                        settings.mcpHiddenCommandIDs.remove(id)
+                        settings.assistantHiddenCommandIDs.remove(id)
                     } else {
-                        settings.mcpHiddenCommandIDs.insert(id)
+                        settings.assistantHiddenCommandIDs.insert(id)
                     }
                 }
             }

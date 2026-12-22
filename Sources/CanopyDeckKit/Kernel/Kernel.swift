@@ -408,15 +408,34 @@ public final class Kernel {
         }
     }
 
-    /// 对本地助手开放的命令。行内动作不开放。停用的工具不开放。隐藏集合为空时，其余命令全部开放。
+    /// 本机助手（CLI / MCP）访问某条命令的校验结果。
+    public enum AgentCommandAccess {
+        case allowed(CommandContribution)
+        case notAllowed(CommandContribution)
+        case notFound
+    }
+
+    /// 对本机助手（CLI / MCP）开放的命令。行内动作不开放。停用的工具不开放。隐藏集合为空时，其余命令全部开放。
     public func commandsForLocalAgent() -> [CommandContribution] {
-        let settings = SettingsStore.shared.settings
-        let hidden = settings.mcpHiddenCommandIDs
+        let settings = settingsProvider()
+        let hidden = settings.assistantHiddenCommandIDs
         return commands.filter { command in
             command.listed
                 && !hidden.contains(command.id)
                 && isEnabled(command.ownerID, in: settings)
         }
+    }
+
+    /// 校验命令对本机助手是否可见，区分「不存在」与「未开放」。
+    public func agentCommandAccess(for commandID: String) -> AgentCommandAccess {
+        guard let command = commands.first(where: { $0.id == commandID }) else {
+            return .notFound
+        }
+        let settings = settingsProvider()
+        let allowed = command.listed
+            && !settings.assistantHiddenCommandIDs.contains(command.id)
+            && isEnabled(command.ownerID, in: settings)
+        return allowed ? .allowed(command) : .notAllowed(command)
     }
 
     public func isEnabled(_ id: String) -> Bool {
@@ -447,7 +466,7 @@ public final class Kernel {
         }
     }
 
-    private func dependenciesMet(_ plugin: any CanopyPlugin) -> Bool {
+    func dependenciesMet(_ plugin: any CanopyPlugin) -> Bool {
         plugin.serviceDependencies.allSatisfy { serviceID in
             isEnabled(serviceID) && plugins.contains { $0.id == serviceID }
         }
