@@ -132,10 +132,20 @@ public struct DeckContentView: View {
             .padding(.vertical, FluidTheme.Panel.CARD_ROW_SPACING)
     }
 
+    private func claimedPanelCommandIDs(_ ownerID: String) -> Set<String> {
+        var claimed = Set<String>()
+        for panel in kernel.panels where panel.ownerID == ownerID {
+            for id in [panel.toolbarCommandID, panel.deleteCommandID, panel.openCommandID, panel.itemCommandID, panel.pinCommandID] {
+                if let id { claimed.insert(id) }
+            }
+        }
+        return claimed
+    }
+
     private func hasLooseCommands(_ ownerID: String) -> Bool {
-        let claimed = Set(kernel.panels.filter { $0.ownerID == ownerID }.compactMap(\.toolbarCommandID))
+        let claimed = claimedPanelCommandIDs(ownerID)
         return kernel.commands.contains {
-            $0.ownerID == ownerID && $0.listed && !$0.showsPage && !claimed.contains($0.id)
+            $0.ownerID == ownerID && $0.listed && !$0.showsPage && !$0.requiresParameters && !claimed.contains($0.id)
         }
     }
 
@@ -174,9 +184,9 @@ public struct DeckContentView: View {
 
     @ViewBuilder
     private func commandBlock(ownerID: String, fills: Bool) -> some View {
-        let claimed = Set(kernel.panels.filter { $0.ownerID == ownerID }.compactMap(\.toolbarCommandID))
+        let claimed = claimedPanelCommandIDs(ownerID)
         let commands = kernel.commands.filter {
-            $0.ownerID == ownerID && $0.listed && !$0.showsPage && !claimed.contains($0.id)
+            $0.ownerID == ownerID && $0.listed && !$0.showsPage && !$0.requiresParameters && !claimed.contains($0.id)
         }
         if !commands.isEmpty {
             let rows = VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {

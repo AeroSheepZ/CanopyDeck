@@ -7,7 +7,10 @@ public enum ToolEnvelope: Codable, Sendable, Equatable {
     case panelItems(panelID: String, items: [ToolListItem])
     /// `paste` 为真时，宿主在辅助功能已经授权的前提下，把当前剪贴板粘进先前的应用。缺省不粘贴。
     /// `share` 为真时，宿主用隔空投送发送这次命令带回的路径。缺省不分享。
-    case result(requestID: String, message: String, items: [ToolListItem], paste: Bool = false, share: Bool = false)
+    /// `isFailure` 为真时表示命令执行失败，内核与控制面据此原样透传。
+    /// `ports` 非空时随本次结果同步更新内核监听端口快照，消除与 `.ports` 帧的竞态。
+    case result(requestID: String, message: String, items: [ToolListItem], paste: Bool = false, share: Bool = false, isFailure: Bool = false, ports: [ListeningPort]? = nil)
+    case ports([ListeningPort])
     case log(String)
     case perform(requestID: String, commandID: String, paths: [String])
     case dropFiles(requestID: String, dropID: String, paths: [String])
@@ -62,6 +65,10 @@ public struct ToolCommandSpec: Codable, Sendable, Equatable {
     public var finderPathUse: FinderPathUse?
     /// 为假时只给面板行内动作用，不进页面、设置和本地 MCP。旧帧缺这个字段时照常列入。
     public var listed: Bool
+    /// 为真时属于高危动作，默认不对本机助手开放，需在设置窗「助手」页显式开启。
+    public var requiresExplicitAssistantOptIn: Bool
+    /// 为真时命令需要参数，仅通过面板行内动作或 CLI/MCP 调用，不作为无参按钮或快捷键展示。
+    public var requiresParameters: Bool
 
     public init(
         id: String,
@@ -71,7 +78,9 @@ public struct ToolCommandSpec: Codable, Sendable, Equatable {
         needsFinderTargets: Bool = false,
         showsPage: Bool = false,
         finderPathUse: FinderPathUse? = nil,
-        listed: Bool = true
+        listed: Bool = true,
+        requiresExplicitAssistantOptIn: Bool = false,
+        requiresParameters: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -81,6 +90,8 @@ public struct ToolCommandSpec: Codable, Sendable, Equatable {
         self.showsPage = showsPage
         self.finderPathUse = finderPathUse
         self.listed = listed
+        self.requiresExplicitAssistantOptIn = requiresExplicitAssistantOptIn
+        self.requiresParameters = requiresParameters
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -92,6 +103,8 @@ public struct ToolCommandSpec: Codable, Sendable, Equatable {
         case showsPage
         case finderPathUse
         case listed
+        case requiresExplicitAssistantOptIn
+        case requiresParameters
     }
 
     public init(from decoder: Decoder) throws {
@@ -104,6 +117,8 @@ public struct ToolCommandSpec: Codable, Sendable, Equatable {
         showsPage = try container.decodeIfPresent(Bool.self, forKey: .showsPage) ?? false
         finderPathUse = try container.decodeIfPresent(FinderPathUse.self, forKey: .finderPathUse)
         listed = try container.decodeIfPresent(Bool.self, forKey: .listed) ?? true
+        requiresExplicitAssistantOptIn = try container.decodeIfPresent(Bool.self, forKey: .requiresExplicitAssistantOptIn) ?? false
+        requiresParameters = try container.decodeIfPresent(Bool.self, forKey: .requiresParameters) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -116,6 +131,12 @@ public struct ToolCommandSpec: Codable, Sendable, Equatable {
         try container.encode(showsPage, forKey: .showsPage)
         try container.encodeIfPresent(finderPathUse, forKey: .finderPathUse)
         try container.encode(listed, forKey: .listed)
+        if requiresExplicitAssistantOptIn {
+            try container.encode(requiresExplicitAssistantOptIn, forKey: .requiresExplicitAssistantOptIn)
+        }
+        if requiresParameters {
+            try container.encode(requiresParameters, forKey: .requiresParameters)
+        }
     }
 }
 
@@ -150,6 +171,16 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
     public var openCommandID: String?
     /// 为真时外壳把这一页画成暂存架：左侧分享区，右侧留下拖进来的文件。
     public var shelf: Bool
+    /// 列表为空时显示的提示文案。缺省由外壳回落通用空提示。
+    public var emptyHint: String?
+    /// 行尾删除/停止动作的图标名。缺省为 `trash`。
+    public var deleteIcon: String?
+    /// 行尾删除/停止动作的悬停说明。缺省为「删除」。
+    public var deleteHelp: String?
+    /// 为真时列表为空也保留工具栏按钮（例如「刷新端口」）。
+    public var showToolbarWhenEmpty: Bool
+    /// 为真时行尾删除/停止动作启用两段式确认。
+    public var confirmsDelete: Bool
 
     public init(
         id: String,
@@ -163,7 +194,12 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         deleteCommandID: String? = nil,
         toolbarCommandID: String? = nil,
         openCommandID: String? = nil,
-        shelf: Bool = false
+        shelf: Bool = false,
+        emptyHint: String? = nil,
+        deleteIcon: String? = nil,
+        deleteHelp: String? = nil,
+        showToolbarWhenEmpty: Bool = false,
+        confirmsDelete: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -177,6 +213,11 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         self.toolbarCommandID = toolbarCommandID
         self.openCommandID = openCommandID
         self.shelf = shelf
+        self.emptyHint = emptyHint
+        self.deleteIcon = deleteIcon
+        self.deleteHelp = deleteHelp
+        self.showToolbarWhenEmpty = showToolbarWhenEmpty
+        self.confirmsDelete = confirmsDelete
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -192,6 +233,11 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         case toolbarCommandID
         case openCommandID
         case shelf
+        case emptyHint
+        case deleteIcon
+        case deleteHelp
+        case showToolbarWhenEmpty
+        case confirmsDelete
     }
 
     public init(from decoder: Decoder) throws {
@@ -208,6 +254,11 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         toolbarCommandID = try container.decodeIfPresent(String.self, forKey: .toolbarCommandID)
         openCommandID = try container.decodeIfPresent(String.self, forKey: .openCommandID)
         shelf = try container.decodeIfPresent(Bool.self, forKey: .shelf) ?? false
+        emptyHint = try container.decodeIfPresent(String.self, forKey: .emptyHint)
+        deleteIcon = try container.decodeIfPresent(String.self, forKey: .deleteIcon)
+        deleteHelp = try container.decodeIfPresent(String.self, forKey: .deleteHelp)
+        showToolbarWhenEmpty = try container.decodeIfPresent(Bool.self, forKey: .showToolbarWhenEmpty) ?? false
+        confirmsDelete = try container.decodeIfPresent(Bool.self, forKey: .confirmsDelete) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -225,6 +276,15 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         try container.encodeIfPresent(openCommandID, forKey: .openCommandID)
         if shelf {
             try container.encode(shelf, forKey: .shelf)
+        }
+        try container.encodeIfPresent(emptyHint, forKey: .emptyHint)
+        try container.encodeIfPresent(deleteIcon, forKey: .deleteIcon)
+        try container.encodeIfPresent(deleteHelp, forKey: .deleteHelp)
+        if showToolbarWhenEmpty {
+            try container.encode(showToolbarWhenEmpty, forKey: .showToolbarWhenEmpty)
+        }
+        if confirmsDelete {
+            try container.encode(confirmsDelete, forKey: .confirmsDelete)
         }
     }
 }
@@ -419,6 +479,8 @@ public struct ToolListItem: Codable, Sendable, Equatable {
     public var pinned: Bool
     /// 为真且面板声明了打开命令时，外壳在行内放打开按钮。外壳不自己打开地址。
     public var opens: Bool
+    /// 为假时隐藏行尾删除/停止动作（例如受保护的系统进程）。缺省为真。
+    public var deletable: Bool
 
     public init(
         id: String,
@@ -427,7 +489,8 @@ public struct ToolListItem: Codable, Sendable, Equatable {
         imagePath: String? = nil,
         category: String = "",
         pinned: Bool = false,
-        opens: Bool = false
+        opens: Bool = false,
+        deletable: Bool = true
     ) {
         self.id = id
         self.title = title
@@ -436,6 +499,7 @@ public struct ToolListItem: Codable, Sendable, Equatable {
         self.category = category
         self.pinned = pinned
         self.opens = opens
+        self.deletable = deletable
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -446,6 +510,7 @@ public struct ToolListItem: Codable, Sendable, Equatable {
         case category
         case pinned
         case opens
+        case deletable
     }
 
     public init(from decoder: Decoder) throws {
@@ -457,6 +522,7 @@ public struct ToolListItem: Codable, Sendable, Equatable {
         category = try container.decodeIfPresent(String.self, forKey: .category) ?? ""
         pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
         opens = try container.decodeIfPresent(Bool.self, forKey: .opens) ?? false
+        deletable = try container.decodeIfPresent(Bool.self, forKey: .deletable) ?? true
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -468,6 +534,9 @@ public struct ToolListItem: Codable, Sendable, Equatable {
         try container.encode(category, forKey: .category)
         try container.encode(pinned, forKey: .pinned)
         try container.encode(opens, forKey: .opens)
+        if !deletable {
+            try container.encode(deletable, forKey: .deletable)
+        }
     }
 }
 
@@ -561,8 +630,15 @@ public final class ToolPeer: @unchecked Sendable {
         ToolPeer(input: .standardInput, output: .standardOutput)
     }
 
-    public func send(_ message: ToolEnvelope) {
-        try? ToolFraming.write(message, to: output, lock: writeLock)
+    @discardableResult
+    public func send(_ message: ToolEnvelope) -> Bool {
+        do {
+            try ToolFraming.write(message, to: output, lock: writeLock)
+            return true
+        } catch {
+            FileHandle.standardError.write(Data("[CanopyTool] send failed: \(error)\n".utf8))
+            return false
+        }
     }
 
     public func next() -> ToolEnvelope? {

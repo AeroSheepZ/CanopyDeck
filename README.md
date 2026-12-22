@@ -14,13 +14,13 @@
 
 CanopyDeck 常驻菜单栏：
 
-- **左键**：打开紧贴图标的下拉面板，失焦即收。顶部显示应用状态与设置/退出入口，下方切换已启用的工具页（剪贴板、暂存架、在终端打开），并记住上次停留页。
+- **左键**：打开紧贴图标的下拉面板，失焦即收。顶部显示应用状态与设置/退出入口，下方切换已启用的工具页（剪贴板、暂存架、在终端打开、端口），并记住上次停留页。
 - **暂存架拖放**：拖动文件、链接或文本时轻轻摇晃鼠标（或拖到菜单栏图标上），展开菜单栏下拉面板并切到暂存架页（不抢焦点）；放下后留在原地供分享或拖出，未放下松手自动收起。
 - **右键**：打开设置、检查更新（正式版）或退出。
 - **设置窗口**：分为「通用」「工具」「助手」「系统」四页。语言更改后需点击「重启 Canopy」生效，直接关窗恢复原语言。
 - **权限说明**：辅助功能仅用于把剪贴板历史中选中的内容自动粘贴回先前使用的应用；访达自动化在使用「在终端打开」时按需询问。
-- **内置工具隔离**：在终端打开、剪贴板和暂存架各自独立进程运行，单个工具退出不会拖垮主应用。
-- **本地助手（CLI / MCP）**：通过 `~/Library/Application Support/CanopyDeck/canopy.sock` 共享同一套结构化控制协议。终端和脚本优先调用 `CanopyDeck.app/Contents/MacOS/canopy`（支持 `ping` / `plugins` / `commands` / `call` / `status` / `logs`，加 `--json` 输出单行 JSON）；MCP 客户端接入 `CanopyDeck.app/Contents/MacOS/CanopyMCP`（换行分隔 JSON-RPC 2.0）。两者共用设置窗「助手」页开关；仓库内薄 Skill 位于 [skills/canopy/SKILL.md](skills/canopy/SKILL.md)。
+- **内置工具隔离**：在终端打开、剪贴板、暂存架和端口各自独立进程运行，单个工具退出不会拖垮主应用。
+- **本地助手（CLI / MCP）**：通过 `~/Library/Application Support/CanopyDeck/canopy.sock` 共享同一套结构化控制协议。终端和脚本优先调用 `CanopyDeck.app/Contents/MacOS/canopy`（支持 `ping` / `plugins` / `commands` / `call` / `status` / `logs` / `ports` / `port-stop`，加 `--json` 输出单行 JSON）；MCP 客户端接入 `CanopyDeck.app/Contents/MacOS/CanopyMCP`（换行分隔 JSON-RPC 2.0）。两者共用设置窗「助手」页开关（高危操作如 `port-stop` 默认关闭，需显式开启）；仓库内薄 Skill 位于 [skills/canopy/SKILL.md](skills/canopy/SKILL.md)。
 
 ## 安装与更新
 

@@ -12,6 +12,7 @@ public final class ExternalToolPlugin: CanopyPlugin {
     private let publishesStatus: Bool
     private var session: ToolSession?
     private var kernel: Kernel?
+    private var appliedPortsVersion: UInt64 = 0
 
     var hasRunningSession: Bool { session != nil }
 
@@ -31,6 +32,7 @@ public final class ExternalToolPlugin: CanopyPlugin {
 
     public func activate(_ kernel: Kernel) {
         self.kernel = kernel
+        appliedPortsVersion = 0
         if publishesStatus {
             kernel.setStatusExpected(id, expected: true)
         }
@@ -44,9 +46,10 @@ public final class ExternalToolPlugin: CanopyPlugin {
         self.session = session
         // 语言只从仓储偏好推导，禁止读级联后的 AppleLanguages（跟随系统时会误钉死具体 code）。
         let languageEnv = SettingsStore.shared.settings.appLanguage.processEnvironmentValue
-        session.start(languageEnvironmentValue: languageEnv) { [weak self] event in
+        session.start(languageEnvironmentValue: languageEnv) { [weak self, weak session] event in
             Task { @MainActor in
-                self?.receive(event)
+                guard let self, let session else { return }
+                self.receive(event, from: session)
             }
         }
     }
@@ -54,6 +57,7 @@ public final class ExternalToolPlugin: CanopyPlugin {
     public func deactivate() {
         session?.stop()
         session = nil
+        appliedPortsVersion = 0
         kernel?.setStatusExpected(id, expected: false)
         kernel?.clearOwner(id)
         kernel = nil
@@ -78,8 +82,9 @@ public final class ExternalToolPlugin: CanopyPlugin {
         session?.send(.preferences(values))
     }
 
-    private func receive(_ event: ToolSessionEvent) {
-        guard let kernel else { return }
+    private func receive(_ event: ToolSessionEvent, from source: ToolSession) {
+        // 丢弃已停用旧会话的迟到事件，防止重启用后误清当前会话状态。
+        guard session === source, let kernel else { return }
         switch event {
         case .hello(let manifest):
             guard manifest.id == id else {
@@ -97,25 +102,36 @@ public final class ExternalToolPlugin: CanopyPlugin {
                     needsFinderTargets: spec.needsFinderTargets,
                     showsPage: spec.showsPage,
                     finderPathUse: Self.registryPathUse(spec.finderPathUse),
-                    listed: spec.listed
+                    listed: spec.listed,
+                    requiresExplicitAssistantOptIn: spec.requiresExplicitAssistantOptIn,
+                    requiresParameters: spec.requiresParameters
                 ) { [weak self] context in
-                    guard let self, let kernel = self.kernel else { return String(localized: "工具无响应", bundle: .module) }
-                    let response = await self.session?.perform(commandID: spec.id, paths: context.paths)
-                    if let response {
-                        kernel.storeItems(response.items.map(Self.item), for: spec.id)
-                        if response.paste, let paste = kernel.hooks.paste, await paste() {
-                            return FrontAppPaste.pastedMessage
-                        }
-                        if response.share {
-                            let urls = context.paths.map { URL(fileURLWithPath: $0) }
-                            if kernel.hooks.share?(urls) == true {
-                                return String(localized: "已打开分享", bundle: .module)
-                            }
-                            return String(localized: "无法打开分享", bundle: .module)
-                        }
-                        return response.message
+                    guard let self, let originSession = self.session, self.kernel != nil else {
+                        return CommandRunResult(message: String(localized: "工具无响应", bundle: .module), isFailure: true)
                     }
-                    return String(localized: "工具无响应", bundle: .module)
+                    let response = await originSession.perform(commandID: spec.id, paths: context.paths)
+                    // 挂起期间若已停用或重建会话，丢弃旧会话返回，避免脏写回内核。
+                    guard self.session === originSession, let kernel = self.kernel else {
+                        return CommandRunResult(message: String(localized: "工具已退出", bundle: .module), isFailure: true)
+                    }
+                    if let ports = response.ports, response.portsVersion > self.appliedPortsVersion {
+                        self.appliedPortsVersion = response.portsVersion
+                        kernel.replacePorts(owner: id, with: ports)
+                    }
+                    if !response.items.isEmpty {
+                        kernel.storeItems(response.items.map(Self.item), for: spec.id)
+                    }
+                    if response.paste, let paste = kernel.hooks.paste, await paste() {
+                        return CommandRunResult(message: FrontAppPaste.pastedMessage, isFailure: false)
+                    }
+                    if response.share {
+                        let urls = context.paths.map { URL(fileURLWithPath: $0) }
+                        if kernel.hooks.share?(urls) == true {
+                            return CommandRunResult(message: String(localized: "已打开分享", bundle: .module), isFailure: false)
+                        }
+                        return CommandRunResult(message: String(localized: "无法打开分享", bundle: .module), isFailure: true)
+                    }
+                    return CommandRunResult(message: response.message, isFailure: response.isFailure)
                 }
             })
             kernel.replaceDrops(owner: id, with: manifest.drops.map { spec in
@@ -138,7 +154,12 @@ public final class ExternalToolPlugin: CanopyPlugin {
                     deleteCommandID: spec.deleteCommandID,
                     toolbarCommandID: spec.toolbarCommandID,
                     openCommandID: spec.openCommandID,
-                    shelf: spec.shelf
+                    shelf: spec.shelf,
+                    emptyHint: spec.emptyHint,
+                    deleteIcon: spec.deleteIcon,
+                    deleteHelp: spec.deleteHelp,
+                    showToolbarWhenEmpty: spec.showToolbarWhenEmpty,
+                    confirmsDelete: spec.confirmsDelete
                 )
             })
             kernel.replacePreferenceFields(
@@ -166,6 +187,11 @@ public final class ExternalToolPlugin: CanopyPlugin {
             ])
         case .panelItems(let panelID, let items):
             kernel.storeItems(items.map(Self.item), for: panelID)
+        case .ports(let ports, let version):
+            if version > appliedPortsVersion {
+                appliedPortsVersion = version
+                kernel.replacePorts(owner: id, with: ports)
+            }
         case .log(let line):
             kernel.log(line)
         case .exited:
@@ -245,7 +271,8 @@ public final class ExternalToolPlugin: CanopyPlugin {
             imagePath: raw.imagePath,
             category: raw.category,
             pinned: raw.pinned,
-            opens: raw.opens
+            opens: raw.opens,
+            deletable: raw.deletable
         )
     }
 }
@@ -254,6 +281,7 @@ enum ToolSessionEvent {
     case hello(ToolManifest)
     case status(ToolStatusLine)
     case panelItems(panelID: String, items: [ToolListItem])
+    case ports([ListeningPort], version: UInt64)
     case log(String)
     case exited
 }
@@ -268,6 +296,7 @@ final class ToolSession: @unchecked Sendable {
     private let waiterLock = NSLock()
     private var waiters: [String: (ToolCallResult) -> Void] = [:]
     private var started = false
+    private var portsVersionCounter: UInt64 = 0
 
     init(executable: URL) {
         self.executable = executable
@@ -299,21 +328,30 @@ final class ToolSession: @unchecked Sendable {
         }
         let handle = outputPipe.fileHandleForReading
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            while let envelope = try? ToolFraming.read(from: handle) {
-                switch envelope {
-                case .hello(let manifest):
-                    onEvent(.hello(manifest))
-                case .status(let line):
-                    onEvent(.status(line))
-                case .panelItems(let panelID, let items):
-                    onEvent(.panelItems(panelID: panelID, items: items))
-                case .log(let line):
-                    onEvent(.log(line))
-                case .result(let requestID, let message, let items, let paste, let share):
-                    self?.finish(requestID: requestID, result: ToolCallResult(message: message, items: items, paste: paste, share: share))
-                case .perform, .dropFiles, .preferences, .shutdown:
-                    break
+            do {
+                while let envelope = try ToolFraming.read(from: handle) {
+                    switch envelope {
+                    case .hello(let manifest):
+                        onEvent(.hello(manifest))
+                    case .status(let line):
+                        onEvent(.status(line))
+                    case .panelItems(let panelID, let items):
+                        onEvent(.panelItems(panelID: panelID, items: items))
+                    case .ports(let ports):
+                        let version = self?.nextPortsVersion() ?? 0
+                        onEvent(.ports(ports, version: version))
+                    case .log(let line):
+                        onEvent(.log(line))
+                    case .result(let requestID, let message, let items, let paste, let share, let isFailure, let ports):
+                        let version = ports == nil ? 0 : (self?.nextPortsVersion() ?? 0)
+                        self?.finish(requestID: requestID, result: ToolCallResult(message: message, items: items, paste: paste, share: share, isFailure: isFailure, ports: ports, portsVersion: version))
+                    case .perform, .dropFiles, .preferences, .shutdown:
+                        break
+                    }
                 }
+            } catch {
+                onEvent(.log("工具帧解码失败：\(error)"))
+                self?.process.terminate()
             }
             self?.failWaiters()
             onEvent(.exited)
@@ -332,9 +370,27 @@ final class ToolSession: @unchecked Sendable {
         await request { id in .dropFiles(requestID: id, dropID: dropID, paths: paths) }
     }
 
+    private static let GRACEFUL_STOP_POLL_INTERVAL: TimeInterval = 0.02
+    private static let GRACEFUL_STOP_MAX_WAIT: TimeInterval = 0.25
+
     func stop() {
         send(.shutdown)
-        process.terminate()
+        let proc = process
+        // 不在主线程同步 sleep，后台给予 250ms 优雅退出窗口，超时再 terminate。
+        DispatchQueue.global(qos: .utility).async {
+            let deadline = Date().addingTimeInterval(Self.GRACEFUL_STOP_MAX_WAIT)
+            while proc.isRunning && Date() < deadline {
+                Thread.sleep(forTimeInterval: Self.GRACEFUL_STOP_POLL_INTERVAL)
+            }
+            if proc.isRunning {
+                proc.terminate()
+            }
+        }
+    }
+
+    private func nextPortsVersion() -> UInt64 {
+        portsVersionCounter += 1
+        return portsVersionCounter
     }
 
     private static let RESPONSE_TIMEOUT_NANOSECONDS: UInt64 = 8_000_000_000
@@ -350,7 +406,7 @@ final class ToolSession: @unchecked Sendable {
             send(make(requestID))
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: Self.RESPONSE_TIMEOUT_NANOSECONDS)
-                self?.finish(requestID: requestID, result: ToolCallResult(message: String(localized: "工具无响应", bundle: .module), items: []))
+                self?.finish(requestID: requestID, result: ToolCallResult(message: String(localized: "工具无响应", bundle: .module), items: [], isFailure: true))
             }
         }
     }
@@ -368,7 +424,7 @@ final class ToolSession: @unchecked Sendable {
         waiters.removeAll()
         waiterLock.unlock()
         for waiter in pending.values {
-            waiter(ToolCallResult(message: String(localized: "工具已退出", bundle: .module), items: []))
+            waiter(ToolCallResult(message: String(localized: "工具已退出", bundle: .module), items: [], isFailure: true))
         }
     }
 }
@@ -378,6 +434,9 @@ struct ToolCallResult: Sendable {
     var items: [ToolListItem]
     var paste: Bool = false
     var share: Bool = false
+    var isFailure: Bool = false
+    var ports: [ListeningPort]? = nil
+    var portsVersion: UInt64 = 0
 }
 
 enum ToolExecutableLocator {

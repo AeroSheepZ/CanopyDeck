@@ -81,15 +81,30 @@ mkdir -p "${MACOS_DIR}" "${FRAMEWORKS_DIR}" "${RESOURCES_DIR}"
 
 cp "${BIN_PATH}" "${MACOS_DIR}/${APP_NAME}"
 
-if compgen -G "${BIN_DIR}/*.bundle" > /dev/null; then
-    cp -R "${BIN_DIR}"/*.bundle "${RESOURCES_DIR}/"
-fi
+# 显式拷贝当前目标的资源 bundle，避免增量构建目录里的历史废弃 bundle 混入。
+RESOURCE_BUNDLES=(
+    CanopyDeck_CanopyDeck.bundle
+    CanopyDeck_CanopyDeckKit.bundle
+    CanopyDeck_CanopyOpenInTerminal.bundle
+    CanopyDeck_CanopyClipboard.bundle
+    CanopyDeck_CanopyAirDrop.bundle
+    CanopyDeck_CanopyPorts.bundle
+    CanopyDeck_CanopyMCP.bundle
+    CanopyDeck_canopy.bundle
+)
+for bundle_name in "${RESOURCE_BUNDLES[@]}"; do
+    if [[ ! -d "${BIN_DIR}/${bundle_name}" ]]; then
+        echo "错误：缺少资源包 ${bundle_name}（${BIN_DIR}/${bundle_name}）" >&2
+        exit 1
+    fi
+    cp -R "${BIN_DIR}/${bundle_name}" "${RESOURCES_DIR}/${bundle_name}"
+done
 
 # 使用 ditto 拷贝 Sparkle.framework 以保留内部符号链接结构
 ditto "${SPARKLE_FRAMEWORK_SRC}" "${FRAMEWORKS_DIR}/Sparkle.framework"
 
 # 拷贝独立工具进程与控制面命令行工具，与主程序并排
-TOOLS=(CanopyOpenInTerminal CanopyClipboard CanopyAirDrop CanopyMCP canopy)
+TOOLS=(CanopyOpenInTerminal CanopyClipboard CanopyAirDrop CanopyPorts CanopyMCP canopy)
 for tool in "${TOOLS[@]}"; do
     cp "${BIN_DIR}/${tool}" "${MACOS_DIR}/${tool}"
 done
@@ -243,7 +258,7 @@ DMG_PATH="${BUILD_DIR}/${APP_NAME}.dmg"
 SUMS_PATH="${BUILD_DIR}/SHA256SUMS.txt"
 rm -f "${ZIP_PATH}" "${DMG_PATH}" "${SUMS_PATH}"
 
-ditto -c -k --keepParent "${APP_BUNDLE}" "${ZIP_PATH}"
+ditto -c -k --keepParent --norsrc --noextattr "${APP_BUNDLE}" "${ZIP_PATH}"
 
 # 标准 macOS 拖拽安装 DMG：CanopyDeck.app + /Applications 替身，纯无头创建，兼容 CI 与本机。
 DMG_STAGE="$(mktemp -d)"

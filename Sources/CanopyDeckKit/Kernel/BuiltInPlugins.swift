@@ -22,5 +22,10 @@ extension Kernel {
             displayName: String(localized: "暂存架", bundle: .module),
             executableName: "CanopyAirDrop"
         ))
+        install(ExternalToolPlugin(
+            id: "com.canopydeck.plugin.ports",
+            displayName: String(localized: "端口", bundle: .module),
+            executableName: "CanopyPorts"
+        ))
     }
 }

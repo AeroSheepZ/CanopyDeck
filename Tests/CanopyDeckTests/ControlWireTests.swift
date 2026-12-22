@@ -99,13 +99,13 @@ struct ControlWireTests {
         }
         kernel.replaceCommands(owner: "com.test.tool", with: [
             CommandContribution(id: "com.test.tool.allowed", ownerID: "com.test.tool", title: "允许", systemImage: "terminal") { ctx in
-                "paths=\(ctx.paths.count)"
+                CommandRunResult(message: "paths=\(ctx.paths.count)", isFailure: false)
             },
             CommandContribution(id: "com.test.tool.hidden", ownerID: "com.test.tool", title: "隐藏", systemImage: "eye.slash") { _ in
-                "hidden"
+                CommandRunResult(message: "hidden", isFailure: false)
             },
             CommandContribution(id: "com.test.tool.unlisted", ownerID: "com.test.tool", title: "行内", systemImage: "pin", listed: false) { _ in
-                "unlisted"
+                CommandRunResult(message: "unlisted", isFailure: false)
             }
         ])
         kernel.replaceStatuses(owner: "com.test.tool", with: [

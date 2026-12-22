@@ -7,6 +7,8 @@ enum CanopyMCPMain {
     static let SUPPORTED_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
     static let DEFAULT_PROTOCOL_VERSION = "2025-11-25"
     static let READ_CHUNK_SIZE = 16_384
+    /// `tools/list` 探测宿主开放命令的短超时（秒），防止宿主繁忙时卡死 MCP 循环。
+    static let TOOL_LIST_TIMEOUT_SECONDS = 2
 
     static func main() {
         ProcessLocalization.bootstrapFromEnvironment()
@@ -17,7 +19,11 @@ enum CanopyMCPMain {
                 if line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     continue
                 }
-                if let reply = handleMessage(line, send: { ControlClient.send($0) }) {
+                if let reply = handleMessage(
+                    line,
+                    send: { ControlClient.send($0) },
+                    probeCommands: { ControlClient.send($0, readTimeoutSeconds: TOOL_LIST_TIMEOUT_SECONDS) }
+                ) {
                     writeLine(reply)
                 }
             case .tooLarge:
@@ -87,7 +93,11 @@ enum CanopyMCPMain {
     }
 
     /// 处理一条 JSON-RPC 2.0 文本消息；通知消息返回 nil。
-    static func handleMessage(_ line: String, send: (ControlOperation) -> ControlResponse) -> [String: Any]? {
+    static func handleMessage(
+        _ line: String,
+        send: (ControlOperation) -> ControlResponse,
+        probeCommands: ((ControlOperation) -> ControlResponse)? = nil
+    ) -> [String: Any]? {
         guard let data = line.data(using: .utf8),
               let parsed = try? JSONSerialization.jsonObject(with: data) else {
             return errorObject(
@@ -134,7 +144,13 @@ enum CanopyMCPMain {
             return resultObject(id: id, result: [:])
 
         case "tools/list":
-            return resultObject(id: id, result: ["tools": toolList()])
+            let tools: [[String: Any]]
+            if let probeCommands {
+                tools = toolList(send: probeCommands)
+            } else {
+                tools = toolList(send: send)
+            }
+            return resultObject(id: id, result: ["tools": tools])
 
         case "tools/call":
             guard let name = params["name"] as? String, !name.isEmpty else {
@@ -216,22 +232,108 @@ enum CanopyMCPMain {
         case "read_logs":
             let limit: Int?
             if let raw = arguments["limit"] {
-                guard CFGetTypeID(raw as CFTypeRef) == CFNumberGetTypeID(),
-                      let number = raw as? NSNumber,
-                      !CFNumberIsFloatType(number),
-                      number.intValue >= 0,
-                      Double(number.intValue) == number.doubleValue else {
+                guard let number = parseNonNegativeInt(raw) else {
                     return errorObject(
                         id: id,
                         code: -32602,
                         message: ProcessLocalization.string("limit 必须是非负整数", bundle: .module)
                     )
                 }
-                limit = number.intValue
+                limit = number
             } else {
                 limit = nil
             }
             operation = .readLogs(limit: limit)
+
+        case "list_ports":
+            let loopbackOnly: Bool
+            if let raw = arguments["loopbackOnly"] {
+                guard CFGetTypeID(raw as CFTypeRef) == CFBooleanGetTypeID(),
+                      let flag = raw as? Bool else {
+                    return errorObject(
+                        id: id,
+                        code: -32602,
+                        message: ProcessLocalization.string("loopbackOnly 必须是布尔值", bundle: .module)
+                    )
+                }
+                loopbackOnly = flag
+            } else {
+                loopbackOnly = false
+            }
+            operation = .listPorts(loopbackOnly: loopbackOnly)
+
+        case "stop_port":
+            guard let pidValue = arguments["pid"].flatMap(parseNonNegativeInt),
+                  pidValue > 0,
+                  let pid = Int32(exactly: pidValue) else {
+                return errorObject(
+                    id: id,
+                    code: -32602,
+                    message: ProcessLocalization.string("pid 必须是正整数", bundle: .module)
+                )
+            }
+            guard let port = arguments["port"].flatMap(parseNonNegativeInt),
+                  (1...65535).contains(port) else {
+                return errorObject(
+                    id: id,
+                    code: -32602,
+                    message: ProcessLocalization.string("port 必须是 1 到 65535 的整数", bundle: .module)
+                )
+            }
+            let force: Bool
+            if let raw = arguments["force"] {
+                guard CFGetTypeID(raw as CFTypeRef) == CFBooleanGetTypeID(),
+                      let flag = raw as? Bool else {
+                    return errorObject(
+                        id: id,
+                        code: -32602,
+                        message: ProcessLocalization.string("force 必须是布尔值", bundle: .module)
+                    )
+                }
+                force = flag
+            } else {
+                force = false
+            }
+            let expectedStartTimeSec: UInt64?
+            if let raw = arguments["expectedStartTimeSec"] {
+                guard let value = parseUInt64(raw) else {
+                    return errorObject(
+                        id: id,
+                        code: -32602,
+                        message: ProcessLocalization.string("expectedStartTimeSec 必须是非负整数", bundle: .module)
+                    )
+                }
+                expectedStartTimeSec = value
+            } else {
+                expectedStartTimeSec = nil
+            }
+            let expectedStartTimeUsec: UInt64?
+            if let raw = arguments["expectedStartTimeUsec"] {
+                guard let value = parseUInt64(raw) else {
+                    return errorObject(
+                        id: id,
+                        code: -32602,
+                        message: ProcessLocalization.string("expectedStartTimeUsec 必须是非负整数", bundle: .module)
+                    )
+                }
+                expectedStartTimeUsec = value
+            } else {
+                expectedStartTimeUsec = nil
+            }
+            guard (expectedStartTimeSec == nil) == (expectedStartTimeUsec == nil) else {
+                return errorObject(
+                    id: id,
+                    code: -32602,
+                    message: ProcessLocalization.string("expectedStartTimeSec 与 expectedStartTimeUsec 必须同时提供", bundle: .module)
+                )
+            }
+            operation = .stopPort(
+                pid: pid,
+                port: port,
+                force: force,
+                expectedStartTimeSec: expectedStartTimeSec,
+                expectedStartTimeUsec: expectedStartTimeUsec
+            )
 
         default:
             return errorObject(
@@ -252,8 +354,9 @@ enum CanopyMCPMain {
         return resultObject(id: id, result: result)
     }
 
-    static func toolList() -> [[String: Any]] {
-        [
+    /// 动态查询宿主当前已开放命令，仅暴露实际可用的端口工具（未开启或已停用时不暴露）。
+    static func toolList(send: (ControlOperation) -> ControlResponse) -> [[String: Any]] {
+        var tools: [[String: Any]] = [
             tool("ping", ProcessLocalization.string("检查 CanopyDeck 运行状态与协议版本", bundle: .module), [:]),
             tool("list_plugins", ProcessLocalization.string("列出已安装插件、启用状态与依赖状态", bundle: .module), [:]),
             tool("list_commands", ProcessLocalization.string("列出设置里对本机助手开放的命令", bundle: .module), [:]),
@@ -268,6 +371,59 @@ enum CanopyMCPMain {
                 "limit": ["type": "integer", "minimum": 0]
             ])
         ]
+
+        let response = send(.listCommands)
+        guard response.ok, case .commands(let commands) = response.payload else {
+            return tools
+        }
+        let openIDs = Set(commands.map(\.id))
+        if openIDs.contains("com.canopydeck.plugin.ports.refresh") {
+            tools.append(tool("list_ports", ProcessLocalization.string("列出当前用户正在监听的 TCP 端口", bundle: .module), [
+                "loopbackOnly": ["type": "boolean"]
+            ]))
+        }
+        let allowsStop = openIDs.contains("com.canopydeck.plugin.ports.stop")
+        let allowsKill = openIDs.contains("com.canopydeck.plugin.ports.kill")
+        if allowsStop || allowsKill {
+            var properties: [String: Any] = [
+                "pid": ["type": "integer", "minimum": 1],
+                "port": ["type": "integer", "minimum": 1, "maximum": 65535],
+                "expectedStartTimeSec": ["type": "integer", "minimum": 0],
+                "expectedStartTimeUsec": ["type": "integer", "minimum": 0]
+            ]
+            var required = ["pid", "port"]
+            let description: String
+            if allowsStop && allowsKill {
+                properties["force"] = ["type": "boolean"]
+                description = ProcessLocalization.string("停止监听指定端口的进程（force=true 为 SIGKILL）", bundle: .module)
+            } else if allowsKill {
+                properties["force"] = ["type": "boolean", "enum": [true]]
+                required.append("force")
+                description = ProcessLocalization.string("当前仅授权强制终止（SIGKILL），须传 force=true", bundle: .module)
+            } else {
+                description = ProcessLocalization.string("优雅停止监听指定端口的进程（SIGTERM）", bundle: .module)
+            }
+            tools.append(tool("stop_port", description, properties, required: required))
+        }
+        return tools
+    }
+
+    private static func parseUInt64(_ raw: Any) -> UInt64? {
+        guard CFGetTypeID(raw as CFTypeRef) == CFNumberGetTypeID(),
+              let number = raw as? NSNumber,
+              !CFNumberIsFloatType(number) else {
+            return nil
+        }
+        let text = number.stringValue
+        guard !text.isEmpty, text.allSatisfy({ $0.isASCII && $0.isNumber }) else {
+            return nil
+        }
+        return UInt64(text)
+    }
+
+    private static func parseNonNegativeInt(_ raw: Any) -> Int? {
+        guard let value = parseUInt64(raw) else { return nil }
+        return Int(exactly: value)
     }
 
     static func tool(

@@ -398,8 +398,13 @@ private struct SettingsAssistantForm: View {
                     ForEach(groups, id: \.plugin.id) { group in
                         SettingsInsetLabel(group.plugin.displayName)
                         ForEach(group.commands) { command in
-                            SettingsRow(command.title) {
-                                Toggle("", isOn: agentBinding(command.id))
+                            SettingsRow(
+                                command.title,
+                                hint: command.requiresExplicitAssistantOptIn
+                                    ? String(localized: "默认关闭，开启后允许本机助手调用", bundle: .module)
+                                    : nil
+                            ) {
+                                Toggle("", isOn: agentBinding(command))
                                     .toggleStyle(.switch)
                                     .labelsHidden()
                             }
@@ -410,15 +415,23 @@ private struct SettingsAssistantForm: View {
         }
     }
 
-    private func agentBinding(_ id: String) -> Binding<Bool> {
+    private func agentBinding(_ command: CommandContribution) -> Binding<Bool> {
         Binding(
-            get: { !settingsStore.settings.assistantHiddenCommandIDs.contains(id) },
+            get: { kernel.isCommandAllowedForAssistant(command, settings: settingsStore.settings) },
             set: { visible in
                 settingsStore.update { settings in
-                    if visible {
-                        settings.assistantHiddenCommandIDs.remove(id)
+                    if command.requiresExplicitAssistantOptIn {
+                        if visible {
+                            settings.assistantAllowedCommandIDs.insert(command.id)
+                        } else {
+                            settings.assistantAllowedCommandIDs.remove(command.id)
+                        }
                     } else {
-                        settings.assistantHiddenCommandIDs.insert(id)
+                        if visible {
+                            settings.assistantHiddenCommandIDs.remove(command.id)
+                        } else {
+                            settings.assistantHiddenCommandIDs.insert(command.id)
+                        }
                     }
                 }
             }
@@ -555,7 +568,7 @@ private struct PluginSettingsCard: View {
     }
 
     private var commands: [CommandContribution] {
-        kernel.commands.filter { $0.ownerID == pluginID && $0.listed }
+        kernel.commands.filter { $0.ownerID == pluginID && $0.listed && !$0.requiresParameters }
     }
 
     private var isPluginEnabled: Bool {

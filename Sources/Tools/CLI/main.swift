@@ -113,6 +113,12 @@ enum CanopyCLIMain {
         case "logs":
             return parseLogs(rest, json: json)
 
+        case "ports":
+            return parsePorts(rest, json: json)
+
+        case "port-stop":
+            return parsePortStop(rest, json: json)
+
         default:
             return .failure(ParseError(
                 message: ProcessLocalization.string("未知子命令：%@", bundle: .module, subcommand),
@@ -182,6 +188,107 @@ enum CanopyCLIMain {
             index += 2
         }
         return .success(Invocation(command: .operation(.readLogs(limit: limit)), json: json))
+    }
+
+    private static func parsePorts(_ args: [String], json: Bool) -> Result<Invocation, ParseError> {
+        var loopbackOnly = false
+        for flag in args {
+            if flag == "--loopback" {
+                loopbackOnly = true
+            } else {
+                return .failure(ParseError(
+                    message: ProcessLocalization.string("未知参数：%@", bundle: .module, flag),
+                    json: json
+                ))
+            }
+        }
+        return .success(Invocation(command: .operation(.listPorts(loopbackOnly: loopbackOnly)), json: json))
+    }
+
+    private static func isPureDigits(_ text: String) -> Bool {
+        !text.isEmpty && text.allSatisfy { $0.isASCII && $0.isNumber }
+    }
+
+    private static func sanitizeTSVField(_ text: String) -> String {
+        String(text.unicodeScalars.map { scalar in
+            if scalar.value < 0x20 || scalar.value == 0x7F {
+                return Character(" ")
+            }
+            return Character(scalar)
+        })
+    }
+
+    private static func parsePortStop(_ args: [String], json: Bool) -> Result<Invocation, ParseError> {
+        var force = false
+        var startSec: UInt64?
+        var startUsec: UInt64?
+        var positional: [String] = []
+        var index = 0
+        while index < args.count {
+            let arg = args[index]
+            if arg == "--force" {
+                force = true
+                index += 1
+            } else if arg == "--start-sec" {
+                guard index + 1 < args.count,
+                      isPureDigits(args[index + 1]),
+                      let value = UInt64(args[index + 1]) else {
+                    return .failure(ParseError(
+                        message: ProcessLocalization.string("--start-sec 必须是非负整数", bundle: .module),
+                        json: json
+                    ))
+                }
+                startSec = value
+                index += 2
+            } else if arg == "--start-usec" {
+                guard index + 1 < args.count,
+                      isPureDigits(args[index + 1]),
+                      let value = UInt64(args[index + 1]) else {
+                    return .failure(ParseError(
+                        message: ProcessLocalization.string("--start-usec 必须是非负整数", bundle: .module),
+                        json: json
+                    ))
+                }
+                startUsec = value
+                index += 2
+            } else if arg.hasPrefix("-") {
+                return .failure(ParseError(
+                    message: ProcessLocalization.string("未知参数：%@", bundle: .module, arg),
+                    json: json
+                ))
+            } else {
+                positional.append(arg)
+                index += 1
+            }
+        }
+        guard (startSec == nil) == (startUsec == nil) else {
+            return .failure(ParseError(
+                message: ProcessLocalization.string("--start-sec 与 --start-usec 必须同时提供", bundle: .module),
+                json: json
+            ))
+        }
+        guard positional.count == 2,
+              isPureDigits(positional[0]),
+              isPureDigits(positional[1]),
+              let pid = Int32(positional[0]),
+              pid > 0,
+              let port = Int(positional[1]),
+              (1...65535).contains(port) else {
+            return .failure(ParseError(
+                message: ProcessLocalization.string("用法：canopy port-stop <pid> <port> [--force] [--start-sec <n> --start-usec <n>]", bundle: .module),
+                json: json
+            ))
+        }
+        return .success(Invocation(
+            command: .operation(.stopPort(
+                pid: pid,
+                port: port,
+                force: force,
+                expectedStartTimeSec: startSec,
+                expectedStartTimeUsec: startUsec
+            )),
+            json: json
+        ))
     }
 
     private static func formatPayload(_ payload: ControlPayload) -> String {
@@ -255,12 +362,28 @@ enum CanopyCLIMain {
                 return ProcessLocalization.string("没有日志", bundle: .module)
             }
             return logs.lines.joined(separator: "\n")
+
+        case .ports(let ports):
+            if ports.isEmpty {
+                return ProcessLocalization.string("没有正在监听的 TCP 端口", bundle: .module)
+            }
+            return ports.map { entry in
+                let bind = sanitizeTSVField(entry.bindAddresses.joined(separator: ","))
+                var fields = [":\(entry.port)", "pid:\(entry.pid)", bind, sanitizeTSVField(entry.processName)]
+                if entry.startTimeSec > 0 || entry.startTimeUsec > 0 {
+                    fields.append("start:\(entry.startTimeSec):\(entry.startTimeUsec)")
+                }
+                if !entry.workingDirectory.isEmpty {
+                    fields.append(sanitizeTSVField(entry.workingDirectory))
+                }
+                return fields.joined(separator: "\t")
+            }.joined(separator: "\n")
         }
     }
 
     private static func usageText() -> String {
         ProcessLocalization.string(
-            "用法：canopy <ping|plugins|commands|call|status|logs> [--json]\n  ping                         检查运行状态与协议版本\n  plugins                      列出插件与启用状态\n  commands                     列出对本机助手开放的命令\n  call <commandID> [--path p]  执行已开放命令\n  status [--no-alerts]         读取状态摘要\n  logs [--limit n]             读取最近日志",
+            "用法：canopy <ping|plugins|commands|call|status|logs|ports|port-stop> [--json]\n  ping                                                             检查运行状态与协议版本\n  plugins                                                          列出插件与启用状态\n  commands                                                         列出对本机助手开放的命令\n  call <commandID> [--path p]                                      执行已开放命令\n  status [--no-alerts]                                             读取状态摘要\n  logs [--limit n]                                                 读取最近日志\n  ports [--loopback]                                               列出监听 TCP 端口\n  port-stop <pid> <port> [--force] [--start-sec n --start-usec n]  停止监听进程（需在助手页显式开启）",
             bundle: .module
         )
     }

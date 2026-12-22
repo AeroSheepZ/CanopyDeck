@@ -433,6 +433,38 @@
         }
       }
     },
+    "再点一次确认停止": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再点一次确认停止"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click again to stop"
+          }
+        }
+      }
+    },
+    "端口": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端口"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ports"
+          }
+        }
+      }
+    },
     "复制 %lld 条路径": {
       "localizations": {
         "zh-Hans": {
@@ -449,18 +481,18 @@
         }
       }
     },
-    "复制后会出现在这里": {
+    "没有条目": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "复制后会出现在这里"
+            "value": "没有条目"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copied items appear here"
+            "value": "No items"
           }
         }
       }

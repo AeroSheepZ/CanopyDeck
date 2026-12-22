@@ -1,3 +1,4 @@
+import CanopyToolWire
 import Foundation
 import Observation
 
@@ -89,7 +90,11 @@ public struct CommandContribution: Identifiable {
     public var finderPathUse: FinderPathUse?
     /// 为假时只给面板行内动作用，不进页面、设置和本地 MCP。
     public var listed: Bool
-    public var perform: @MainActor (FinderContext) async -> String
+    /// 为真时属于高危动作，默认不对本机助手开放，需显式开启。
+    public var requiresExplicitAssistantOptIn: Bool
+    /// 为真时命令需要参数，不作为无参按钮或快捷键展示。
+    public var requiresParameters: Bool
+    public var perform: @MainActor (FinderContext) async -> CommandRunResult
 
     public init(
         id: String,
@@ -101,7 +106,9 @@ public struct CommandContribution: Identifiable {
         showsPage: Bool = false,
         finderPathUse: FinderPathUse? = nil,
         listed: Bool = true,
-        perform: @escaping @MainActor (FinderContext) async -> String
+        requiresExplicitAssistantOptIn: Bool = false,
+        requiresParameters: Bool = false,
+        perform: @escaping @MainActor (FinderContext) async -> CommandRunResult
     ) {
         self.id = id
         self.ownerID = ownerID
@@ -112,6 +119,8 @@ public struct CommandContribution: Identifiable {
         self.showsPage = showsPage
         self.finderPathUse = finderPathUse
         self.listed = listed
+        self.requiresExplicitAssistantOptIn = requiresExplicitAssistantOptIn
+        self.requiresParameters = requiresParameters
         self.perform = perform
     }
 }
@@ -139,6 +148,16 @@ public struct PanelContribution: Identifiable {
     public var openCommandID: String?
     /// 为真时这一页是暂存架，不画成普通列表。
     public var shelf: Bool
+    /// 列表为空时的提示文案。
+    public var emptyHint: String?
+    /// 行尾删除/停止按钮图标。缺省为 `trash`。
+    public var deleteIcon: String?
+    /// 行尾删除/停止按钮悬停说明。缺省为「删除」。
+    public var deleteHelp: String?
+    /// 为真时列表为空也保留工具栏按钮。
+    public var showToolbarWhenEmpty: Bool
+    /// 为真时行尾删除/停止动作启用两段式确认。
+    public var confirmsDelete: Bool
 
     public init(
         id: String,
@@ -153,7 +172,12 @@ public struct PanelContribution: Identifiable {
         deleteCommandID: String? = nil,
         toolbarCommandID: String? = nil,
         openCommandID: String? = nil,
-        shelf: Bool = false
+        shelf: Bool = false,
+        emptyHint: String? = nil,
+        deleteIcon: String? = nil,
+        deleteHelp: String? = nil,
+        showToolbarWhenEmpty: Bool = false,
+        confirmsDelete: Bool = false
     ) {
         self.id = id
         self.ownerID = ownerID
@@ -168,6 +192,11 @@ public struct PanelContribution: Identifiable {
         self.toolbarCommandID = toolbarCommandID
         self.openCommandID = openCommandID
         self.shelf = shelf
+        self.emptyHint = emptyHint
+        self.deleteIcon = deleteIcon
+        self.deleteHelp = deleteHelp
+        self.showToolbarWhenEmpty = showToolbarWhenEmpty
+        self.confirmsDelete = confirmsDelete
     }
 }
 
@@ -221,6 +250,8 @@ public struct ResultItem: Identifiable, Equatable, Sendable {
     public var pinned: Bool
     /// 为真且面板声明了打开命令时，行内放打开按钮。
     public var opens: Bool
+    /// 为假时隐藏行尾删除/停止动作。
+    public var deletable: Bool
 
     public init(
         id: String,
@@ -229,7 +260,8 @@ public struct ResultItem: Identifiable, Equatable, Sendable {
         imagePath: String? = nil,
         category: String = "",
         pinned: Bool = false,
-        opens: Bool = false
+        opens: Bool = false,
+        deletable: Bool = true
     ) {
         self.id = id
         self.title = title
@@ -238,6 +270,7 @@ public struct ResultItem: Identifiable, Equatable, Sendable {
         self.category = category
         self.pinned = pinned
         self.opens = opens
+        self.deletable = deletable
     }
 }
 
@@ -326,6 +359,9 @@ public final class Kernel {
     public private(set) var panels: [PanelContribution] = []
     public private(set) var drops: [DropContribution] = []
     public private(set) var plugins: [any CanopyPlugin] = []
+    /// 当前由工具进程推送的监听 TCP 端口快照。
+    public private(set) var listeningPorts: [ListeningPort] = []
+    private var portsOwnerID: String?
     /// 有字段的插件把字段表留在这里。停用后保留，避免字段跟着进程一起消失。设置窗口画在该插件下面。
     public private(set) var preferencePages: [PluginPreferencePage] = []
     public var selectedStatusID: String?
@@ -415,15 +451,10 @@ public final class Kernel {
         case notFound
     }
 
-    /// 对本机助手（CLI / MCP）开放的命令。行内动作不开放。停用的工具不开放。隐藏集合为空时，其余命令全部开放。
+    /// 对本机助手（CLI / MCP）开放的命令。行内动作不开放，停用的工具不开放。
     public func commandsForLocalAgent() -> [CommandContribution] {
         let settings = settingsProvider()
-        let hidden = settings.assistantHiddenCommandIDs
-        return commands.filter { command in
-            command.listed
-                && !hidden.contains(command.id)
-                && isEnabled(command.ownerID, in: settings)
-        }
+        return commands.filter { isCommandAllowedForAssistant($0, settings: settings) }
     }
 
     /// 校验命令对本机助手是否可见，区分「不存在」与「未开放」。
@@ -431,11 +462,21 @@ public final class Kernel {
         guard let command = commands.first(where: { $0.id == commandID }) else {
             return .notFound
         }
-        let settings = settingsProvider()
-        let allowed = command.listed
-            && !settings.assistantHiddenCommandIDs.contains(command.id)
-            && isEnabled(command.ownerID, in: settings)
+        let allowed = isCommandAllowedForAssistant(command, settings: settingsProvider())
         return allowed ? .allowed(command) : .notAllowed(command)
+    }
+
+    /// 命令是否允许本机助手访问的唯一判断：显式拒绝优先，高危命令走白名单 Opt-In。
+    public func isCommandAllowedForAssistant(_ command: CommandContribution, settings: UserSettings) -> Bool {
+        guard command.listed,
+              isEnabled(command.ownerID, in: settings),
+              !settings.assistantHiddenCommandIDs.contains(command.id) else {
+            return false
+        }
+        if command.requiresExplicitAssistantOptIn {
+            return settings.assistantAllowedCommandIDs.contains(command.id)
+        }
+        return true
     }
 
     public func isEnabled(_ id: String) -> Bool {
@@ -444,11 +485,19 @@ public final class Kernel {
 
     public func setEnabled(_ enabled: Bool, id: String) {
         guard !isViewport(id) else { return }
+        let optInCommandIDs = commands
+            .filter { $0.ownerID == id && $0.requiresExplicitAssistantOptIn }
+            .map(\.id)
         SettingsStore.shared.update { settings in
             if enabled {
                 settings.disabledPluginIDs.remove(id)
             } else {
                 settings.disabledPluginIDs.insert(id)
+                // 停用工具时按命令 ID 前缀及运行时登记一并收回高危授权，覆盖未激活或已崩溃场景。
+                let prefix = id + "."
+                settings.assistantAllowedCommandIDs = settings.assistantAllowedCommandIDs.filter { commandID in
+                    !optInCommandIDs.contains(commandID) && !commandID.hasPrefix(prefix)
+                }
             }
         }
         guard let plugin = plugins.first(where: { $0.id == id }) else { return }
@@ -637,6 +686,11 @@ public final class Kernel {
         replaceOwned(&drops, owner: owner, with: next, ownerID: \.ownerID)
     }
 
+    public func replacePorts(owner: String, with next: [ListeningPort]) {
+        portsOwnerID = owner
+        listeningPorts = next
+    }
+
     /// 用工具登记的字段表替换该插件的设置页。空表表示这个插件没有自己的偏好。
     public func replacePreferenceFields(owner: String, title: String, fields: [PluginPreferenceField]) {
         preferencePages.removeAll { $0.pluginID == owner }
@@ -769,7 +823,7 @@ public final class Kernel {
         await hooks.finder?() ?? FinderContext(paths: [], failure: String(localized: "访达服务未安装", bundle: .module))
     }
 
-    public func performCommand(_ id: String, paths: [String]? = nil) async -> CommandRunResult {
+    public func performCommand(_ id: String, paths: [String]? = nil, silent: Bool = false) async -> CommandRunResult {
         guard let command = commands.first(where: { $0.id == id }) else {
             return CommandRunResult(message: "", isFailure: true)
         }
@@ -779,16 +833,20 @@ public final class Kernel {
         } else if command.needsFinderTargets {
             let resolved = await finderContext()
             if let failure = resolved.failure, !failure.isEmpty {
-                publishResult(title: command.title, message: failure, isFailure: true, commandID: id, items: nil)
+                if !silent {
+                    publishResult(title: command.title, message: failure, isFailure: true, commandID: id, items: nil)
+                }
                 return CommandRunResult(message: failure, isFailure: true)
             }
             context = resolved
         } else {
             context = FinderContext(paths: [])
         }
-        let message = await command.perform(context)
-        publishResult(title: command.title, message: message, isFailure: false, commandID: id, items: commandResults[id])
-        return CommandRunResult(message: message, isFailure: false)
+        let runResult = await command.perform(context)
+        if !silent {
+            publishResult(title: command.title, message: runResult.message, isFailure: runResult.isFailure, commandID: id, items: commandResults[id])
+        }
+        return runResult
     }
 
     /// 写入某个命令或面板的条目。只有命令标识会把结果卡片切过来，面板刷新不盖住上一条命令结果。
@@ -838,10 +896,28 @@ public final class Kernel {
     }
 
     private func clearContributions(owner: String) {
+        let removedPanelIDs = panels.filter { $0.ownerID == owner }.map(\.id)
+        let removedCommandIDs = commands.filter { $0.ownerID == owner }.map(\.id)
+        for panelID in removedPanelIDs {
+            commandResults.removeValue(forKey: panelID)
+        }
+        for commandID in removedCommandIDs {
+            commandResults.removeValue(forKey: commandID)
+        }
         statuses.removeAll { $0.ownerID == owner }
         commands.removeAll { $0.ownerID == owner }
         panels.removeAll { $0.ownerID == owner }
         drops.removeAll { $0.ownerID == owner }
+        if let activeResultCommandID, removedCommandIDs.contains(activeResultCommandID) {
+            self.activeResultCommandID = nil
+        }
+        if portsOwnerID == owner {
+            portsOwnerID = nil
+            listeningPorts = []
+        }
+        if !removedPanelIDs.isEmpty || !removedCommandIDs.isEmpty {
+            resultGeneration += 1
+        }
         if !didChooseFocus {
             followPluginOrder()
         }
@@ -891,7 +967,7 @@ public final class Kernel {
     private func appendCommandBindings(owner: String, settings: UserSettings, to bindings: inout [HotKeyBinding]) {
         // 停用的工具不占快捷键。打开快捷键已在 appendOpenShortcut 里按启用过滤，命令快捷键原先不过滤。
         guard isEnabled(owner, in: settings) else { return }
-        for command in commands where command.ownerID == owner {
+        for command in commands where command.ownerID == owner && !command.requiresParameters {
             guard let shortcut = resolvedShortcut(for: command, settings: settings),
                   let hotKey = GlobalHotKey(shortcut: shortcut) else { continue }
             bindings.append(HotKeyBinding(

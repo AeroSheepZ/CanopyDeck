@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 /// 控制面协议版本号。宿主、CLI 与 MCP 严格校验一致。
-public let CONTROL_PROTOCOL_VERSION = 1
+public let CONTROL_PROTOCOL_VERSION = 2
 
 /// 控制面单帧字节上限，与工具管道保持一致。
 public let CONTROL_MAX_FRAME_BYTES = ToolFraming.maxFrameBytes
@@ -27,6 +27,8 @@ public enum ControlOperation: Codable, Sendable, Equatable {
     case callCommand(commandID: String, paths: [String]?)
     case readStatus(includeAlertsOnly: Bool)
     case readLogs(limit: Int?)
+    case listPorts(loopbackOnly: Bool)
+    case stopPort(pid: Int32, port: Int, force: Bool, expectedStartTimeSec: UInt64? = nil, expectedStartTimeUsec: UInt64? = nil)
 }
 
 /// 控制面请求信封。
@@ -232,6 +234,53 @@ public struct ControlLogsSummary: Codable, Sendable, Equatable {
     }
 }
 
+/// 一条按 `(pid, port)` 合并双栈后的监听 TCP 端口记录。工具进程与控制面共用。
+public struct ListeningPort: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var pid: Int32
+    public var port: Int
+    public var bindAddresses: [String]
+    public var families: [String]
+    public var isLoopback: Bool
+    public var isSystemProcess: Bool
+    public var processName: String
+    public var executablePath: String
+    public var workingDirectory: String
+    public var openURL: String
+    /// 进程启动时间（`PROC_PIDTBSDINFO`），用于在终止进程前核验身份防 PID 复用。
+    public var startTimeSec: UInt64
+    public var startTimeUsec: UInt64
+
+    public init(
+        pid: Int32,
+        port: Int,
+        bindAddresses: [String],
+        families: [String],
+        isLoopback: Bool,
+        isSystemProcess: Bool,
+        processName: String,
+        executablePath: String,
+        workingDirectory: String,
+        openURL: String,
+        startTimeSec: UInt64 = 0,
+        startTimeUsec: UInt64 = 0
+    ) {
+        self.id = "\(pid):\(port)"
+        self.pid = pid
+        self.port = port
+        self.bindAddresses = bindAddresses
+        self.families = families
+        self.isLoopback = isLoopback
+        self.isSystemProcess = isSystemProcess
+        self.processName = processName
+        self.executablePath = executablePath
+        self.workingDirectory = workingDirectory
+        self.openURL = openURL
+        self.startTimeSec = startTimeSec
+        self.startTimeUsec = startTimeUsec
+    }
+}
+
 public enum ControlPayload: Codable, Sendable, Equatable {
     case ping(ControlPingInfo)
     case plugins([ControlPluginSummary])
@@ -239,6 +288,7 @@ public enum ControlPayload: Codable, Sendable, Equatable {
     case commandResult(ControlCommandResult)
     case status([ControlStatusSummary])
     case logs(ControlLogsSummary)
+    case ports([ListeningPort])
 
     private enum CodingKeys: String, CodingKey {
         case ping
@@ -247,6 +297,7 @@ public enum ControlPayload: Codable, Sendable, Equatable {
         case commandResult
         case status
         case logs
+        case ports
     }
 
     public init(from decoder: Decoder) throws {
@@ -269,6 +320,8 @@ public enum ControlPayload: Codable, Sendable, Equatable {
             self = .status(try container.decode([ControlStatusSummary].self, forKey: .status))
         case .logs:
             self = .logs(try container.decode(ControlLogsSummary.self, forKey: .logs))
+        case .ports:
+            self = .ports(try container.decode([ListeningPort].self, forKey: .ports))
         }
     }
 
@@ -287,6 +340,8 @@ public enum ControlPayload: Codable, Sendable, Equatable {
             try container.encode(value, forKey: .status)
         case .logs(let value):
             try container.encode(value, forKey: .logs)
+        case .ports(let value):
+            try container.encode(value, forKey: .ports)
         }
     }
 }
@@ -481,7 +536,7 @@ public enum ControlClient {
                 return .failure(
                     id: id,
                     code: .protocolMismatch,
-                    message: "expected protocol \(CONTROL_PROTOCOL_VERSION), got \(response.protocolVersion)"
+                    message: "expected protocol \(CONTROL_PROTOCOL_VERSION), got \(response.protocolVersion); restart CanopyDeck or install a matching version"
                 )
             }
             return response

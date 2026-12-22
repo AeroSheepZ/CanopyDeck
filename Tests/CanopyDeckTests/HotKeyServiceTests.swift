@@ -141,7 +141,7 @@ struct HotKeyServiceTests {
             showsPage: showsPage
         ) { _ in
             mark()
-            return "ok"
+            return CommandRunResult(message: "ok", isFailure: false)
         }
     }
 

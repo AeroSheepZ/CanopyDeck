@@ -23,6 +23,7 @@ let package = Package(
         .executable(name: "CanopyOpenInTerminal", targets: ["CanopyOpenInTerminal"]),
         .executable(name: "CanopyClipboard", targets: ["CanopyClipboard"]),
         .executable(name: "CanopyAirDrop", targets: ["CanopyAirDrop"]),
+        .executable(name: "CanopyPorts", targets: ["CanopyPorts"]),
         .executable(name: "CanopyMCP", targets: ["CanopyMCP"]),
         .executable(name: "canopy", targets: ["canopy"])
     ],
@@ -50,6 +51,12 @@ let package = Package(
             name: "CanopyAirDrop",
             dependencies: ["CanopyToolWire"],
             path: "Sources/Tools/AirDrop",
+            resources: [.process("Resources")]
+        ),
+        .executableTarget(
+            name: "CanopyPorts",
+            dependencies: ["CanopyToolWire"],
+            path: "Sources/Tools/Ports",
             resources: [.process("Resources")]
         ),
         .executableTarget(

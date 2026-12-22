@@ -57,13 +57,16 @@ private struct PanelItemList: View {
         let shown = filtered(items)
         let showsSearch = panel.searchable && !items.isEmpty
         let toolbar = toolbarCommand
+        let showsToolbar = toolbar != nil && (panel.showToolbarWhenEmpty || !items.isEmpty)
         VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_SPACING) {
-            if showsSearch || toolbar != nil && !items.isEmpty {
+            if showsSearch || showsToolbar {
                 HStack(alignment: .center, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                     if showsSearch {
                         searchField
+                    } else if showsToolbar {
+                        Spacer(minLength: 0)
                     }
-                    if let toolbar, !items.isEmpty {
+                    if let toolbar, showsToolbar {
                         toolbarButton(toolbar)
                     }
                 }
@@ -72,7 +75,7 @@ private struct PanelItemList: View {
                 categoryChips(categories)
             }
             if items.isEmpty {
-                hint(String(localized: "复制后会出现在这里", bundle: .module))
+                hint(panel.emptyHint ?? String(localized: "没有条目", bundle: .module))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             } else if shown.isEmpty {
                 hint(String(localized: "没有匹配的条目", bundle: .module))
@@ -216,6 +219,14 @@ private struct PanelItemRow: View {
     @State private var noteToken = 0
     @State private var spinningID: String?
     @State private var hovering = false
+    @State private var deleteArmed = false
+    @State private var deleteArmToken = 0
+
+    private static let DELETE_CONFIRM_TIMEOUT_NS: UInt64 = 3_000_000_000
+
+    private var needsDeleteConfirmation: Bool {
+        panel.confirmsDelete
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
@@ -250,13 +261,33 @@ private struct PanelItemRow: View {
                         accent: item.pinned
                     )
                 }
-                if let commandID = panel.deleteCommandID {
-                    actionButton(
-                        commandID: commandID,
-                        systemImage: "trash",
-                        help: String(localized: "删除", bundle: .module),
-                        accent: false
-                    )
+                if let commandID = panel.deleteCommandID, item.deletable {
+                    if needsDeleteConfirmation {
+                        Button {
+                            handleConfirmedDelete(commandID)
+                        } label: {
+                            ActiveSymbol(
+                                systemName: deleteArmed ? "exclamationmark.circle.fill" : (panel.deleteIcon ?? "trash"),
+                                active: spinningID == commandID
+                            )
+                            .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .medium))
+                            .foregroundStyle(deleteArmed ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.secondary)
+                            .opacity(hovering || deleteArmed || spinningID == commandID ? 1 : 0.45)
+                            .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING - 2)
+                            .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressButtonStyle())
+                        .disabled(spinningID != nil)
+                        .help(deleteArmed ? String(localized: "再点一次确认停止", bundle: .module) : (panel.deleteHelp ?? String(localized: "删除", bundle: .module)))
+                    } else {
+                        actionButton(
+                            commandID: commandID,
+                            systemImage: panel.deleteIcon ?? "trash",
+                            help: panel.deleteHelp ?? String(localized: "删除", bundle: .module),
+                            accent: false
+                        )
+                    }
                 }
             }
             if let note, !note.isEmpty {
@@ -288,10 +319,38 @@ private struct PanelItemRow: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressButtonStyle())
+        .disabled(spinningID != nil)
         .help(help)
     }
 
+    private func handleConfirmedDelete(_ commandID: String) {
+        if deleteArmed {
+            deleteArmed = false
+            deleteArmToken += 1
+            run(commandID)
+            return
+        }
+        deleteArmed = true
+        deleteArmToken += 1
+        let token = deleteArmToken
+        note = String(localized: "再点一次确认停止", bundle: .module)
+        noteIsFailure = false
+        noteToken += 1
+        let currentNoteToken = noteToken
+        Task {
+            try? await Task.sleep(nanoseconds: Self.DELETE_CONFIRM_TIMEOUT_NS)
+            if deleteArmToken == token {
+                deleteArmed = false
+            }
+            if noteToken == currentNoteToken && note == String(localized: "再点一次确认停止", bundle: .module) {
+                note = nil
+            }
+        }
+    }
+
     private func run(_ commandID: String) {
+        deleteArmed = false
+        deleteArmToken += 1
         spinningID = commandID
         let itemID = item.id
         Task {

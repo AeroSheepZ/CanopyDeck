@@ -117,7 +117,8 @@ enum ClipboardToolMain {
                     pinCommandID: pinCommandID,
                     deleteCommandID: deleteCommandID,
                     toolbarCommandID: clearCommandID,
-                    openCommandID: openLinkCommandID
+                    openCommandID: openLinkCommandID,
+                    emptyHint: ProcessLocalization.string("复制后会出现在这里", bundle: .module)
                 )
             ],
             preferences: [

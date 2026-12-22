@@ -1739,6 +1739,22 @@
         }
       }
     },
+    "默认关闭，开启后允许本机助手调用": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认关闭，开启后允许本机助手调用"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off by default; enable to allow local assistants"
+          }
+        }
+      }
+    },
     "权限引导": {
       "localizations": {
         "zh-Hans": {

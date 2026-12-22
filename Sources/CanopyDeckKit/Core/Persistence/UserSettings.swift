@@ -22,8 +22,10 @@ public struct UserSettings: Codable, Sendable, Equatable {
     public var commandShortcutOverrides: [String: String]
     /// 每个工具的打开快捷键。键是工具标识。缺席表示没有。空字符串表示用户关掉了。
     public var pluginOpenShortcuts: [String: String]
-    /// 不对本机助手（CLI / MCP）开放的命令。空集合表示全部开放。
+    /// 不对本机助手（CLI / MCP）开放的命令。空集合表示普通命令全部开放。
     public var assistantHiddenCommandIDs: Set<String>
+    /// 需显式授权的高危命令集合（如停止监听进程）。空集合表示全部默认关闭。
+    public var assistantAllowedCommandIDs: Set<String>
     /// 权限引导是否已经走完或跳过。
     public var hasFinishedPermissionOnboarding: Bool
     /// 界面语言。默认跟随系统。
@@ -50,6 +52,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         commandShortcutOverrides: [String: String] = [:],
         pluginOpenShortcuts: [String: String] = [:],
         assistantHiddenCommandIDs: Set<String> = [],
+        assistantAllowedCommandIDs: Set<String> = [],
         hasFinishedPermissionOnboarding: Bool = false,
         appLanguage: AppLanguagePreference = .system,
         appAppearance: AppAppearancePreference = .system
@@ -64,6 +67,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.commandShortcutOverrides = commandShortcutOverrides
         self.pluginOpenShortcuts = pluginOpenShortcuts
         self.assistantHiddenCommandIDs = assistantHiddenCommandIDs
+        self.assistantAllowedCommandIDs = assistantAllowedCommandIDs
         self.hasFinishedPermissionOnboarding = hasFinishedPermissionOnboarding
         self.appLanguage = appLanguage
         self.appAppearance = appAppearance
@@ -80,6 +84,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         case commandShortcutOverrides
         case pluginOpenShortcuts
         case assistantHiddenCommandIDs
+        case assistantAllowedCommandIDs
         case hasFinishedPermissionOnboarding
         case appLanguage
         case appAppearance
@@ -128,6 +133,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.assistantHiddenCommandIDs = try container.decodeIfPresent(Set<String>.self, forKey: .assistantHiddenCommandIDs)
             ?? legacyAssistantHidden
             ?? defaults.assistantHiddenCommandIDs
+        self.assistantAllowedCommandIDs = try container.decodeIfPresent(Set<String>.self, forKey: .assistantAllowedCommandIDs)
+            ?? defaults.assistantAllowedCommandIDs
         self.hasFinishedPermissionOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasFinishedPermissionOnboarding) ?? defaults.hasFinishedPermissionOnboarding
         self.appLanguage = try container.decodeIfPresent(AppLanguagePreference.self, forKey: .appLanguage) ?? defaults.appLanguage
         self.appAppearance = try container.decodeIfPresent(AppAppearancePreference.self, forKey: .appAppearance) ?? defaults.appAppearance
@@ -163,6 +170,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         try container.encode(commandShortcutOverrides, forKey: .commandShortcutOverrides)
         try container.encode(pluginOpenShortcuts, forKey: .pluginOpenShortcuts)
         try container.encode(assistantHiddenCommandIDs, forKey: .assistantHiddenCommandIDs)
+        try container.encode(assistantAllowedCommandIDs, forKey: .assistantAllowedCommandIDs)
         try container.encode(hasFinishedPermissionOnboarding, forKey: .hasFinishedPermissionOnboarding)
         try container.encode(appLanguage, forKey: .appLanguage)
         try container.encode(appAppearance, forKey: .appAppearance)

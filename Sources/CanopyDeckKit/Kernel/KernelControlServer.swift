@@ -39,7 +39,7 @@ public enum KernelControlServer {
             return .failure(
                 id: request.id,
                 code: .protocolMismatch,
-                message: "expected protocol \(CONTROL_PROTOCOL_VERSION), got \(request.protocolVersion)"
+                message: "expected protocol \(CONTROL_PROTOCOL_VERSION), got \(request.protocolVersion); restart CanopyDeck or install a matching version"
             )
         }
 
@@ -93,20 +93,10 @@ public enum KernelControlServer {
             guard !commandID.isEmpty else {
                 return .failure(id: request.id, code: .invalidRequest, message: "commandID is empty")
             }
-            switch kernel.agentCommandAccess(for: commandID) {
-            case .notFound:
-                return .failure(
-                    id: request.id,
-                    code: .commandNotFound,
-                    message: String(localized: "未找到命令：\(commandID)", bundle: .module)
-                )
-            case .notAllowed:
-                return .failure(
-                    id: request.id,
-                    code: .commandNotAllowed,
-                    message: String(localized: "这条命令没有对本机助手开放", bundle: .module)
-                )
-            case .allowed(let command):
+            switch checkAssistantCommand(commandID, requestID: request.id, kernel: kernel) {
+            case .failure(let errorResponse):
+                return errorResponse
+            case .success(let command):
                 let result = await kernel.performCommand(commandID, paths: paths)
                 let wireItems = kernel.items(for: commandID).map { item in
                     ToolListItem(
@@ -116,7 +106,8 @@ public enum KernelControlServer {
                         imagePath: item.imagePath,
                         category: item.category,
                         pinned: item.pinned,
-                        opens: item.opens
+                        opens: item.opens,
+                        deletable: item.deletable
                     )
                 }
                 let payload = ControlCommandResult(
@@ -155,6 +146,88 @@ public enum KernelControlServer {
                 return .success(id: request.id, payload: .logs(ControlLogsSummary(totalCount: allLogs.count, lines: lines)))
             }
             return .success(id: request.id, payload: .logs(ControlLogsSummary(totalCount: allLogs.count, lines: allLogs)))
+
+        case .listPorts(let loopbackOnly):
+            let refreshID = "com.canopydeck.plugin.ports.refresh"
+            switch checkAssistantCommand(refreshID, requestID: request.id, kernel: kernel) {
+            case .failure(let errorResponse):
+                return errorResponse
+            case .success:
+                // 静默刷新：不弹 HUD、不冲日志，且 `.result.ports` 已同步更新快照。
+                let refreshResult = await kernel.performCommand(refreshID, silent: true)
+                if refreshResult.isFailure {
+                    return .failure(id: request.id, code: .commandFailed, message: refreshResult.message)
+                }
+                let ports = loopbackOnly
+                    ? kernel.listeningPorts.filter(\.isLoopback)
+                    : kernel.listeningPorts
+                return .success(id: request.id, payload: .ports(ports))
+            }
+
+        case .stopPort(let pid, let port, let force, let expectedStartTimeSec, let expectedStartTimeUsec):
+            guard pid > 0, (1...65535).contains(port) else {
+                return .failure(id: request.id, code: .invalidRequest, message: "pid must be > 0 and port must be 1...65535")
+            }
+            guard (expectedStartTimeSec == nil) == (expectedStartTimeUsec == nil) else {
+                return .failure(id: request.id, code: .invalidRequest, message: "expectedStartTimeSec and expectedStartTimeUsec must be provided together")
+            }
+            // SIGTERM 与 SIGKILL 分级授权，避免普通停止权限顺带放行强制杀进程。
+            let commandID = force ? "com.canopydeck.plugin.ports.kill" : "com.canopydeck.plugin.ports.stop"
+            switch checkAssistantCommand(commandID, requestID: request.id, kernel: kernel) {
+            case .failure(let errorResponse):
+                return errorResponse
+            case .success(let command):
+                let arg: String
+                if let sec = expectedStartTimeSec, let usec = expectedStartTimeUsec {
+                    arg = "\(pid):\(port):\(sec):\(usec)"
+                } else {
+                    arg = "\(pid):\(port)"
+                }
+                let result = await kernel.performCommand(commandID, paths: [arg])
+                let payload = ControlCommandResult(
+                    commandID: commandID,
+                    title: command.title,
+                    message: result.message,
+                    isFailure: result.isFailure
+                )
+                if result.isFailure {
+                    return .failure(
+                        id: request.id,
+                        code: .commandFailed,
+                        message: result.message,
+                        payload: .commandResult(payload)
+                    )
+                }
+                return .success(id: request.id, payload: .commandResult(payload))
+            }
+        }
+    }
+
+    private enum AssistantCommandCheck {
+        case success(CommandContribution)
+        case failure(ControlResponse)
+    }
+
+    private static func checkAssistantCommand(
+        _ commandID: String,
+        requestID: String,
+        kernel: Kernel
+    ) -> AssistantCommandCheck {
+        switch kernel.agentCommandAccess(for: commandID) {
+        case .notFound:
+            return .failure(.failure(
+                id: requestID,
+                code: .commandNotFound,
+                message: String(localized: "未找到命令：\(commandID)", bundle: .module)
+            ))
+        case .notAllowed:
+            return .failure(.failure(
+                id: requestID,
+                code: .commandNotAllowed,
+                message: String(localized: "这条命令没有对本机助手开放", bundle: .module)
+            ))
+        case .allowed(let command):
+            return .success(command)
         }
     }
 
@@ -219,7 +292,14 @@ final class ControlSocketServer: @unchecked Sendable {
     private let handler: Handler
     private let lock = NSLock()
     private let acceptQueue = DispatchQueue(label: "com.canopydeck.control.accept", qos: .utility)
-    private let clientQueue = DispatchQueue(label: "com.canopydeck.control.client", qos: .utility, attributes: .concurrent)
+    /// 限制并发连接数并使用独立队列，防止高频请求通过 semaphore 饿死 `.utility` 系统线程池。
+    private let clientQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "com.canopydeck.control.client"
+        queue.maxConcurrentOperationCount = 8
+        queue.qualityOfService = .userInitiated
+        return queue
+    }()
     private var listenFD: Int32 = -1
     private var isStopping = false
 
@@ -323,7 +403,7 @@ final class ControlSocketServer: @unchecked Sendable {
                 if shouldStop() { break }
                 continue
             }
-            clientQueue.async { [weak self] in
+            clientQueue.addOperation { [weak self] in
                 self?.handleClient(clientFD)
             }
         }
@@ -331,6 +411,8 @@ final class ControlSocketServer: @unchecked Sendable {
 
     private func handleClient(_ fd: Int32) {
         defer { close(fd) }
+        // 不调用 cancelAllOperations，确保排队连接仍会执行 defer 关闭文件描述符。
+        if shouldStop() { return }
         ControlFraming.disableSigPipe(on: fd)
         ControlFraming.setTimeout(fd: fd, option: SO_RCVTIMEO, seconds: CONTROL_SERVER_READ_TIMEOUT_SECONDS)
         ControlFraming.setTimeout(fd: fd, option: SO_SNDTIMEO, seconds: CONTROL_SERVER_WRITE_TIMEOUT_SECONDS)
