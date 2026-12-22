@@ -5,7 +5,7 @@
 授权协议是 [GPL-3.0](LICENSE)。
 
 [![Platform](https://img.shields.io/badge/Platform-macOS%2014.0%2B-orange.svg)](https://www.apple.com/macos/)
-[![Language](https://img.shields.io/badge/Language-Swift%206.4%2B-brightgreen.svg)](https://swift.org)
+[![Language](https://img.shields.io/badge/Language-Swift%206.0%2B-brightgreen.svg)](https://swift.org)
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 
 ---
