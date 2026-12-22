@@ -440,8 +440,8 @@ private struct MenuBarPopoverView: View {
     var onOpenSettings: () -> Void
     var onQuit: () -> Void
 
-    private var kernel = Kernel.shared
-    private var settings = SettingsStore.shared
+    var kernel = Kernel.shared
+    var settings = SettingsStore.shared
 
     private var toolTabs: [PopoverToolTab] {
         _ = settings.settings.pluginOrder
