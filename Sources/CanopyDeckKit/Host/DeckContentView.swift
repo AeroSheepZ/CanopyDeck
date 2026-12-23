@@ -1,6 +1,28 @@
 import AppKit
 import SwiftUI
 
+/// 由当前工具页上报给菜单栏外壳的真实内容高度（含 `DeckContentView` 上下内边距）。
+public struct PopoverContentHeightKey: PreferenceKey {
+    public static let defaultValue: CGFloat = 0
+    public static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+extension View {
+    /// 读取视图自身自然高度，供菜单栏面板动态贴合内容，避免魔法估算造成裁切或留白。
+    public func onMeasureHeight(_ onChange: @escaping (CGFloat) -> Void) -> some View {
+        background {
+            GeometryReader { proxy in
+                let measured = ceil(proxy.size.height)
+                Color.clear
+                    .onAppear { onChange(measured) }
+                    .onChange(of: measured) { _, next in onChange(next) }
+            }
+        }
+    }
+}
+
 /// 一个工具的页。不画插件轨，也不画设置和退出。
 public struct DeckContentView: View {
     var kernel: Kernel
@@ -11,6 +33,9 @@ public struct DeckContentView: View {
 
     @State private var selectedPanelID: String?
     @State private var finderPreview = FinderTargetPreview()
+    @State private var statusHeight: CGFloat = 0
+    @State private var commandHeight: CGFloat = 0
+    @State private var titleHeight: CGFloat = 0
 
     public init(kernel: Kernel = .shared, pinnedOwnerID: String? = nil, showsTitle: Bool = true) {
         self.kernel = kernel
@@ -51,6 +76,16 @@ public struct DeckContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(FluidTheme.Chrome.FACE_CARD_PADDING)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: ownerID) { _, _ in
+            statusHeight = 0
+            commandHeight = 0
+            titleHeight = 0
+        }
+    }
+
+    private var verticalChromePadding: CGFloat {
+        FluidTheme.Chrome.FACE_CARD_PADDING * 2
+            + (titleHeight > 0 ? titleHeight + FluidTheme.Chrome.FACE_CARD_SPACING : 0)
     }
 
     private func pageTitle(_ ownerID: String) -> some View {
@@ -71,6 +106,7 @@ public struct DeckContentView: View {
                             .lineLimit(1)
                     }
                 }
+                .onMeasureHeight { titleHeight = $0 }
             }
         }
     }
@@ -92,6 +128,16 @@ public struct DeckContentView: View {
         let showsCommands = !showsFinder && hasLooseCommands(ownerID)
         let hasStatus = selectedStatus != nil
         let hasCommands = showsFinder || showsCommands
+        let extraRule = (hasStatus && (hasCommands || hasPanel)) ? (FluidTheme.Panel.ROW_DIVIDER_HEIGHT + FluidTheme.Panel.CARD_ROW_SPACING * 2) : 0
+        let secondRule = (hasCommands && hasPanel) ? (FluidTheme.Panel.ROW_DIVIDER_HEIGHT + FluidTheme.Panel.CARD_ROW_SPACING * 2) : 0
+        let allMeasured = (!hasStatus || statusHeight > 0) && (!hasCommands || commandHeight > 0)
+        let reportedNonPanelHeight: CGFloat = (!hasPanel && allMeasured) ? (
+            (hasStatus ? statusHeight : 0)
+            + extraRule
+            + (hasCommands ? commandHeight : 0)
+            + secondRule
+            + verticalChromePadding
+        ) : 0
         return VStack(alignment: .leading, spacing: 0) {
             if let selectedStatus {
                 statusCard(selectedStatus, fills: !hasPanel && !hasCommands)
@@ -100,7 +146,13 @@ public struct DeckContentView: View {
                 sectionRule()
             }
             if showsFinder {
-                FinderCommandCard(kernel: kernel, ownerID: ownerID, preview: finderPreview, fills: !hasPanel)
+                FinderCommandCard(
+                    kernel: kernel,
+                    ownerID: ownerID,
+                    preview: finderPreview,
+                    fills: !hasPanel,
+                    onMeasureHeight: { commandHeight = $0 }
+                )
                     .task(id: ownerID) {
                         finderPreview = FinderTargetPreview()
                         while !Task.isCancelled {
@@ -123,6 +175,12 @@ public struct DeckContentView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // 仅在无子面板时由背景上报，避免父级 .preference 覆盖子面板（剪贴板/端口/暂存架/前端服务）的真实高度。
+        .background {
+            if !hasPanel && reportedNonPanelHeight > 0 {
+                Color.clear.preference(key: PopoverContentHeightKey.self, value: reportedNonPanelHeight)
+            }
+        }
     }
 
     private func sectionRule() -> some View {
@@ -169,6 +227,7 @@ public struct DeckContentView: View {
             StatusDetailView(status: status)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onMeasureHeight { statusHeight = $0 }
         return Group {
             if fills {
                 ScrollView(.vertical, showsIndicators: false) {
@@ -195,6 +254,7 @@ public struct DeckContentView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .onMeasureHeight { commandHeight = $0 }
             Group {
                 if fills {
                     ScrollView(.vertical, showsIndicators: false) {
@@ -360,6 +420,7 @@ private struct FinderCommandCard: View {
     var ownerID: String
     var preview: FinderTargetPreview
     var fills: Bool
+    var onMeasureHeight: (CGFloat) -> Void
 
     private var commands: [CommandContribution] {
         kernel.commands.filter { $0.ownerID == ownerID && $0.listed && !$0.showsPage }
@@ -385,6 +446,7 @@ private struct FinderCommandCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onMeasureHeight(onMeasureHeight)
         Group {
             if fills {
                 ScrollView(.vertical, showsIndicators: false) {

@@ -4,16 +4,6 @@ import Darwin
 import Observation
 import SwiftUI
 
-/// 前端服务面板的轻量瞬时界面状态，仅用于通知 `PopoverLayout` 动态贴合高度（不落入 `Kernel`）。
-@MainActor
-@Observable
-public final class ServicesPanelUIState {
-    public static let shared = ServicesPanelUIState()
-    public var expandedLogKey: String?
-    public var isSearching = false
-    public var hasErrorBanner = false
-}
-
 /// 供 `ServicesPage` 与设置窗口共用的项目目录选择器。
 @MainActor
 public enum ServiceDirectoryPicker {
@@ -70,7 +60,6 @@ public enum ServiceDirectoryPicker {
 struct ServicesPage: View {
     var kernel: Kernel
     var settingsStore = SettingsStore.shared
-    private var uiState = ServicesPanelUIState.shared
 
     private static let REFRESH_COMMAND_ID = "com.canopydeck.plugin.services.refresh"
     private static let ENSURE_COMMAND_ID = "com.canopydeck.plugin.services.ensure"
@@ -81,12 +70,16 @@ struct ServicesPage: View {
 
     @State private var query = ""
     @State private var busyKeys: Set<String> = []
+    @State private var expandedLogKey: String?
     @State private var logLinesByInstanceKey: [String: [String]] = [:]
     @State private var rowFeedback: String?
     @State private var rowFeedbackIsFailure = false
     @State private var feedbackToken = 0
     @State private var armedStopServiceKey: String?
     @State private var armToken = 0
+    @State private var emptyStateHeight: CGFloat = 0
+    @State private var headerHeight: CGFloat = 0
+    @State private var bodyHeight: CGFloat = 0
 
     private var scanDirectories: [String] {
         settingsStore.settings.serviceScanDirectories
@@ -120,23 +113,37 @@ struct ServicesPage: View {
         "\(service.id):\(service.startedAt)"
     }
 
+    private var isEmptyDirectory: Bool {
+        // 移除全部扫描目录时只要仍有运行中服务，必须继续展示运行列表以保留停止入口。
+        scanDirectories.isEmpty && snapshot.services.isEmpty
+    }
+
+    private var measuredTotalHeight: CGFloat {
+        let inner: CGFloat
+        if isEmptyDirectory {
+            guard emptyStateHeight > 0 else { return 0 }
+            inner = emptyStateHeight
+        } else {
+            guard headerHeight > 0 && bodyHeight > 0 else { return 0 }
+            inner = headerHeight + FluidTheme.Panel.SECTION_SPACING + bodyHeight
+        }
+        return inner + FluidTheme.Chrome.FACE_CARD_PADDING * 2
+    }
+
     var body: some View {
         Group {
-            // 移除全部扫描目录时只要仍有运行中服务，必须继续展示运行列表以保留停止入口。
-            if scanDirectories.isEmpty && snapshot.services.isEmpty {
+            if isEmptyDirectory {
                 emptyDirectoryState
             } else {
                 configuredContent
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onChange(of: trimmedQuery) { _, next in
-            uiState.isSearching = !next.isEmpty
-        }
+        .preference(key: PopoverContentHeightKey.self, value: measuredTotalHeight)
         .onChange(of: snapshot.services) { _, services in
             let liveKeys = Set(services.map(instanceKey(for:)))
-            if let expanded = uiState.expandedLogKey, !liveKeys.contains(expanded) {
-                uiState.expandedLogKey = nil
+            if let expanded = expandedLogKey, !liveKeys.contains(expanded) {
+                expandedLogKey = nil
             }
             if let armed = armedStopServiceKey, !liveKeys.contains(armed) {
                 armedStopServiceKey = nil
@@ -144,16 +151,8 @@ struct ServicesPage: View {
             }
             logLinesByInstanceKey = logLinesByInstanceKey.filter { liveKeys.contains($0.key) }
         }
-        .onAppear {
-            // 复用缓存的 NSPopover 重开时若 SwiftUI 保留局部 @State，主动回写布局状态保持高度同步。
-            uiState.isSearching = !trimmedQuery.isEmpty
-            uiState.hasErrorBanner = rowFeedbackIsFailure && (rowFeedback?.isEmpty == false)
-        }
         .onDisappear {
-            // 切离 tab 或关闭 Popover 时复位瞬时布局状态，避免下次挂载时尺寸与局部 @State 失同步。
-            uiState.expandedLogKey = nil
-            uiState.isSearching = false
-            uiState.hasErrorBanner = false
+            expandedLogKey = nil
             armedStopServiceKey = nil
             armToken += 1
         }
@@ -189,15 +188,20 @@ struct ServicesPage: View {
             .buttonStyle(PressButtonStyle())
         }
         .padding(FluidTheme.Panel.CARD_PADDING)
+        .fixedSize(horizontal: false, vertical: true)
+        .onMeasureHeight { emptyStateHeight = $0 }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
     }
 
     private var configuredContent: some View {
         VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_SPACING) {
-            toolbar
-            if let rowFeedback, !rowFeedback.isEmpty {
-                feedbackBanner(rowFeedback, isFailure: rowFeedbackIsFailure)
+            VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_SPACING) {
+                toolbar
+                if let rowFeedback, !rowFeedback.isEmpty {
+                    feedbackBanner(rowFeedback, isFailure: rowFeedbackIsFailure)
+                }
             }
+            .onMeasureHeight { headerHeight = $0 }
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_GAP) {
                     if trimmedQuery.isEmpty {
@@ -207,6 +211,7 @@ struct ServicesPage: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .onMeasureHeight { bodyHeight = $0 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
@@ -376,7 +381,7 @@ struct ServicesPage: View {
     private func runningServiceRow(_ service: ManagedService) -> some View {
         let isStopping = busyKeys.contains("stop:\(service.id)")
         let key = instanceKey(for: service)
-        let logExpanded = uiState.expandedLogKey == key
+        let logExpanded = expandedLogKey == key
         return VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
             HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                 Circle()
@@ -720,8 +725,8 @@ struct ServicesPage: View {
                 silent: true
             )
             busyKeys.remove(stopKey)
-            if !result.isFailure && uiState.expandedLogKey == logKey {
-                uiState.expandedLogKey = nil
+            if !result.isFailure && expandedLogKey == logKey {
+                expandedLogKey = nil
             }
             showFeedback(result.message, isFailure: result.isFailure)
         }
@@ -744,11 +749,11 @@ struct ServicesPage: View {
 
     private func toggleLogs(for service: ManagedService) {
         let key = instanceKey(for: service)
-        if uiState.expandedLogKey == key {
-            uiState.expandedLogKey = nil
+        if expandedLogKey == key {
+            expandedLogKey = nil
             return
         }
-        uiState.expandedLogKey = key
+        expandedLogKey = key
         loadLogs(for: service)
     }
 
@@ -779,7 +784,6 @@ struct ServicesPage: View {
         guard !message.isEmpty else { return }
         rowFeedback = message
         rowFeedbackIsFailure = isFailure
-        uiState.hasErrorBanner = isFailure
         feedbackToken += 1
         let token = feedbackToken
         // 失败信息（可能包含崩溃日志尾）保留供用户手动关闭，避免 2 秒内闪没。
@@ -795,6 +799,5 @@ struct ServicesPage: View {
     private func clearFeedback() {
         rowFeedback = nil
         rowFeedbackIsFailure = false
-        uiState.hasErrorBanner = false
     }
 }

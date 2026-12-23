@@ -3,11 +3,13 @@ import CanopyDeckKit
 import Observation
 import SwiftUI
 
-/// 菜单栏面板当前选中的工具，会话期间记住上次停留页。
+/// 菜单栏面板当前选中的工具与实测高度缓存，会话期间记住上次停留页与尺寸。
 @MainActor
 @Observable
 final class MenuBarPopoverModel {
     var selectedOwnerID: String?
+    var measuredContentHeights: [String: CGFloat] = [:]
+    var topBarHeight: CGFloat = 0
 }
 
 /// 菜单栏外壳。左键打开贴着图标的下拉面板，失焦即收；右键保留设置和退出。
@@ -166,7 +168,8 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         created.behavior = .transient
         created.animates = true
         created.delegate = self
-        let initialHeight = PopoverLayout.height(ownerID: popoverModel.selectedOwnerID, kernel: Kernel.shared)
+        let initialContent = PopoverLayout.contentHeight(for: popoverModel.selectedOwnerID, model: popoverModel)
+        let initialHeight = PopoverLayout.totalHeight(contentHeight: initialContent, model: popoverModel)
         let initialSize = NSSize(
             width: FluidTheme.Dimension.POPOVER_WIDTH,
             height: initialHeight
@@ -217,7 +220,8 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         }
         let target = ensurePopover()
         let activeID = ownerID ?? popoverModel.selectedOwnerID ?? PopoverLayout.firstToolID(kernel: Kernel.shared, settings: SettingsStore.shared)
-        updatePopoverHeight(PopoverLayout.height(ownerID: activeID, kernel: Kernel.shared))
+        let activeContent = PopoverLayout.contentHeight(for: activeID, model: popoverModel)
+        updatePopoverHeight(PopoverLayout.totalHeight(contentHeight: activeContent, model: popoverModel))
         target.appearance = SettingsStore.shared.settings.appAppearance.windowAppearance
         if forDrag {
             target.behavior = .applicationDefined
@@ -542,66 +546,30 @@ private enum PopoverLayout {
         toolTabs(kernel: kernel, settings: settings).first?.id
     }
 
-    static func height(ownerID: String?, kernel: Kernel) -> CGFloat {
-        guard let ownerID else { return FluidTheme.Dimension.POPOVER_MIN_HEIGHT }
-        let panels = kernel.panels.filter { $0.ownerID == ownerID }
-        if panels.contains(where: \.shelf) {
-            let count = ShelfHost.itemCount
-            guard count > 0 else { return FluidTheme.Dimension.POPOVER_SHELF_EMPTY_HEIGHT }
-            let cols = max(1, FluidTheme.Dimension.POPOVER_SHELF_COLUMNS)
-            let rows = (count + cols - 1) / cols
-            let raw = FluidTheme.Dimension.POPOVER_SHELF_BASE_HEIGHT
-                + CGFloat(rows) * FluidTheme.Dimension.POPOVER_SHELF_ROW_HEIGHT
-            return min(FluidTheme.Dimension.POPOVER_SHELF_MAX_HEIGHT, max(FluidTheme.Dimension.POPOVER_SHELF_EMPTY_HEIGHT, raw))
+    static func clampedContentHeight(_ raw: CGFloat) -> CGFloat {
+        min(
+            FluidTheme.Dimension.POPOVER_MAX_CONTENT_HEIGHT,
+            max(FluidTheme.Dimension.POPOVER_MIN_CONTENT_HEIGHT, ceil(raw))
+        )
+    }
+
+    static func contentHeight(for ownerID: String?, model: MenuBarPopoverModel) -> CGFloat {
+        guard let ownerID else { return FluidTheme.Dimension.POPOVER_MIN_CONTENT_HEIGHT }
+        guard let cached = model.measuredContentHeights[ownerID], cached > 0 else {
+            return FluidTheme.Dimension.POPOVER_INITIAL_CONTENT_HEIGHT
         }
-        if panels.contains(where: \.services) {
-            let dirs = SettingsStore.shared.settings.serviceScanDirectories
-            let snapshot = kernel.servicesSnapshot
-            let uiState = ServicesPanelUIState.shared
-            // 仍有运行中服务时不得收窄为空态，保留查看与停止入口。
-            guard !dirs.isEmpty || !snapshot.services.isEmpty else {
-                return FluidTheme.Dimension.POPOVER_SERVICES_EMPTY_HEIGHT
-            }
-            if uiState.isSearching {
-                return min(FluidTheme.Dimension.POPOVER_SERVICES_MAX_HEIGHT, FluidTheme.Dimension.POPOVER_SERVICES_SEARCH_HEIGHT)
-            }
-            let running = snapshot.services
-            let runningPaths = Set(running.map(\.projectPath))
-            let recentCount = min(
-                FluidTheme.Dimension.SERVICES_RECENT_PROJECT_LIMIT,
-                snapshot.projects.filter { !runningPaths.contains($0.path) }.count
-            )
-            let runningHeader = running.isEmpty ? 0 : FluidTheme.Dimension.POPOVER_SERVICES_HEADER_HEIGHT
-            let recentHeader = recentCount == 0 ? 0 : FluidTheme.Dimension.POPOVER_SERVICES_HEADER_HEIGHT
-            let logExtra = uiState.expandedLogKey == nil ? 0 : FluidTheme.Dimension.POPOVER_SERVICES_LOG_EXTRA_HEIGHT
-            let errorExtra = uiState.hasErrorBanner ? FluidTheme.Dimension.POPOVER_SERVICES_ERROR_EXTRA_HEIGHT : 0
-            let bodyHeight = runningHeader
-                + CGFloat(running.count) * FluidTheme.Dimension.POPOVER_SERVICES_RUNNING_ROW_HEIGHT
-                + recentHeader
-                + CGFloat(recentCount) * FluidTheme.Dimension.POPOVER_SERVICES_PROJECT_ROW_HEIGHT
-                + logExtra
-                + errorExtra
-            let raw = FluidTheme.Dimension.POPOVER_SERVICES_BASE_HEIGHT + max(FluidTheme.Dimension.POPOVER_SERVICES_MIN_BODY_HEIGHT, bodyHeight)
-            return min(FluidTheme.Dimension.POPOVER_SERVICES_MAX_HEIGHT, max(FluidTheme.Dimension.POPOVER_SERVICES_EMPTY_HEIGHT, raw))
-        }
-        if let listPanel = panels.first {
-            let items = kernel.items(for: listPanel.id)
-            guard !items.isEmpty else { return FluidTheme.Dimension.POPOVER_MIN_HEIGHT }
-            let distinctCategories = Set(items.map { $0.category.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
-            let categoryHeight = distinctCategories.count > 1 ? FluidTheme.Dimension.POPOVER_CLIPBOARD_CATEGORIES_HEIGHT : 0
-            let raw = FluidTheme.Dimension.POPOVER_CLIPBOARD_BASE_HEIGHT
-                + categoryHeight
-                + CGFloat(items.count) * FluidTheme.Dimension.POPOVER_CLIPBOARD_ROW_HEIGHT
-            return min(FluidTheme.Dimension.POPOVER_HEIGHT, max(FluidTheme.Dimension.POPOVER_CLIPBOARD_MIN_WITH_ITEMS, raw))
-        }
-        let commandCount = kernel.commands.filter { $0.ownerID == ownerID && $0.listed && !$0.showsPage }.count
-        let raw = FluidTheme.Dimension.POPOVER_COMMANDS_BASE_HEIGHT
-            + CGFloat(commandCount) * FluidTheme.Dimension.POPOVER_COMMANDS_ROW_HEIGHT
-        return min(FluidTheme.Dimension.POPOVER_COMMANDS_MAX_HEIGHT, max(FluidTheme.Dimension.POPOVER_MIN_HEIGHT, raw))
+        return clampedContentHeight(cached)
+    }
+
+    static func totalHeight(contentHeight: CGFloat, model: MenuBarPopoverModel) -> CGFloat {
+        let bar = model.topBarHeight > 0
+            ? model.topBarHeight
+            : (FluidTheme.Chrome.POPOVER_ICON_BUTTON_SIZE + FluidTheme.Panel.SECTION_SPACING * 2)
+        return bar + FluidTheme.Panel.ROW_DIVIDER_HEIGHT + clampedContentHeight(contentHeight)
     }
 }
 
-/// 贴着菜单栏图标下拉的紧凑面板。单行顶栏集成工具切换与设置/退出，高度随当前页内容贴合。
+/// 贴着菜单栏图标下拉的紧凑面板。单行顶栏集成工具切换与设置/退出，高度随当前页真实内容贴合。
 @MainActor
 private struct MenuBarPopoverView: View {
     @Bindable var model: MenuBarPopoverModel
@@ -625,30 +593,37 @@ private struct MenuBarPopoverView: View {
     }
 
     var body: some View {
-        let _ = kernel.resultGeneration
-        let _ = kernel.servicesSnapshot
-        let _ = ServicesPanelUIState.shared.expandedLogKey
-        let _ = ServicesPanelUIState.shared.isSearching
-        let _ = ServicesPanelUIState.shared.hasErrorBanner
-        let _ = settings.settings.serviceScanDirectories
-        let _ = ShelfHost.itemCount
-        let targetHeight = PopoverLayout.height(ownerID: activeOwnerID, kernel: kernel)
+        let ownerID = activeOwnerID
+        let contentHeight = PopoverLayout.contentHeight(for: ownerID, model: model)
+        let totalHeight = PopoverLayout.totalHeight(contentHeight: contentHeight, model: model)
         VStack(spacing: 0) {
             topBar
+                .onMeasureHeight { measured in
+                    if measured > 0, abs(model.topBarHeight - measured) > 0.5 {
+                        model.topBarHeight = measured
+                    }
+                }
             divider
             contentArea
+                .frame(height: contentHeight, alignment: .top)
         }
-        .frame(
-            width: FluidTheme.Dimension.POPOVER_WIDTH,
-            height: targetHeight
-        )
+        .frame(width: FluidTheme.Dimension.POPOVER_WIDTH, alignment: .top)
+        .onPreferenceChange(PopoverContentHeightKey.self) { raw in
+            guard raw > 0, let ownerID = activeOwnerID else { return }
+            let clamped = PopoverLayout.clampedContentHeight(raw)
+            let previous = model.measuredContentHeights[ownerID] ?? 0
+            if abs(previous - clamped) > 0.5 {
+                model.measuredContentHeights[ownerID] = clamped
+            }
+            onHeightChange(PopoverLayout.totalHeight(contentHeight: clamped, model: model))
+        }
         .onAppear {
             if model.selectedOwnerID == nil {
                 model.selectedOwnerID = toolTabs.first?.id
             }
-            onHeightChange(targetHeight)
+            onHeightChange(totalHeight)
         }
-        .onChange(of: targetHeight) { _, next in
+        .onChange(of: totalHeight) { _, next in
             onHeightChange(next)
         }
     }

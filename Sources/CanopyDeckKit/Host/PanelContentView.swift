@@ -49,6 +49,9 @@ private struct PanelItemList: View {
     @State private var query = ""
     @State private var category: String?
     @State private var searchFocusGeneration = 0
+    @State private var headerHeight: CGFloat = 0
+    @State private var categoryHeight: CGFloat = 0
+    @State private var rowsHeight: CGFloat = 0
 
     var body: some View {
         let _ = kernel.resultGeneration
@@ -58,8 +61,25 @@ private struct PanelItemList: View {
         let showsSearch = panel.searchable && !items.isEmpty
         let toolbar = toolbarCommand
         let showsToolbar = toolbar != nil && (panel.showToolbarWhenEmpty || !items.isEmpty)
+        let showsHeader = showsSearch || showsToolbar
+        let showsCategories = categories.count > 1
+        let showsEmpty = items.isEmpty || shown.isEmpty
+        let bodyHeight: CGFloat = showsEmpty
+            ? FluidTheme.Dimension.POPOVER_EMPTY_HINT_HEIGHT
+            : rowsHeight
+        let allMeasured = (!showsHeader || headerHeight > 0)
+            && (!showsCategories || categoryHeight > 0)
+            && (showsEmpty || rowsHeight > 0)
+        let spacingCount = (showsHeader ? 1 : 0) + (showsCategories ? 1 : 0)
+        let measuredTotal: CGFloat = allMeasured ? (
+            (showsHeader ? headerHeight : 0)
+            + (showsCategories ? categoryHeight : 0)
+            + CGFloat(spacingCount) * FluidTheme.Panel.SECTION_SPACING
+            + bodyHeight
+            + FluidTheme.Chrome.FACE_CARD_PADDING * 2
+        ) : 0
         VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_SPACING) {
-            if showsSearch || showsToolbar {
+            if showsHeader {
                 HStack(alignment: .center, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                     if showsSearch {
                         searchField
@@ -70,9 +90,11 @@ private struct PanelItemList: View {
                         toolbarButton(toolbar)
                     }
                 }
+                .onMeasureHeight { headerHeight = $0 }
             }
-            if categories.count > 1 {
+            if showsCategories {
                 categoryChips(categories)
+                    .onMeasureHeight { categoryHeight = $0 }
             }
             if items.isEmpty {
                 hint(panel.emptyHint ?? String(localized: "没有条目", bundle: .module))
@@ -87,11 +109,13 @@ private struct PanelItemList: View {
                             itemRow(item)
                         }
                     }
+                    .onMeasureHeight { rowsHeight = $0 }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .preference(key: PopoverContentHeightKey.self, value: measuredTotal)
         .onChange(of: categories) { _, names in
             if let category, !names.contains(category) {
                 self.category = nil

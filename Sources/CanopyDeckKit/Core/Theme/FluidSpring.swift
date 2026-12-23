@@ -13,54 +13,18 @@ public enum FluidTheme {
 
     /// 核心尺寸
     public enum Dimension {
-        /// 菜单栏下拉面板宽度（紧凑低侵入宽度，兼顾中英文标签不截断）
-        public static let POPOVER_WIDTH: CGFloat = 348.0
-        /// 菜单栏下拉面板最大高度（内容超出时内部滚动）
-        public static let POPOVER_HEIGHT: CGFloat = 340.0
-        /// 菜单栏下拉面板最小高度
-        public static let POPOVER_MIN_HEIGHT: CGFloat = 136.0
-        /// 剪贴板为空或搜索区紧凑展开时的基础高度
-        public static let POPOVER_CLIPBOARD_BASE_HEIGHT: CGFloat = 96.0
-        /// 剪贴板分类条额外高度
-        public static let POPOVER_CLIPBOARD_CATEGORIES_HEIGHT: CGFloat = 26.0
-        /// 剪贴板单条记录估算行高（用于内容贴合高度）
-        public static let POPOVER_CLIPBOARD_ROW_HEIGHT: CGFloat = 44.0
-        /// 剪贴板有条目时的最小高度，避免搜索过滤时面板塌缩跳动
-        public static let POPOVER_CLIPBOARD_MIN_WITH_ITEMS: CGFloat = 180.0
-        /// 暂存架为空时的紧凑高度
-        public static let POPOVER_SHELF_EMPTY_HEIGHT: CGFloat = 160.0
-        /// 暂存架基础高度（含顶栏与上下留白）
-        public static let POPOVER_SHELF_BASE_HEIGHT: CGFloat = 92.0
-        /// 暂存架单行网格估算高度
-        public static let POPOVER_SHELF_ROW_HEIGHT: CGFloat = 78.0
-        /// 暂存架每行可容纳条目数（按 340pt 宽度与 76pt 分享区估算）
-        public static let POPOVER_SHELF_COLUMNS: Int = 3
-        /// 暂存架最大高度
-        public static let POPOVER_SHELF_MAX_HEIGHT: CGFloat = 280.0
-        /// 访达命令页基础高度（含顶栏、目标摘要与分隔线）
-        public static let POPOVER_COMMANDS_BASE_HEIGHT: CGFloat = 108.0
-        /// 访达命令页单条命令估算行高
-        public static let POPOVER_COMMANDS_ROW_HEIGHT: CGFloat = 36.0
-        /// 访达命令页最大高度
-        public static let POPOVER_COMMANDS_MAX_HEIGHT: CGFloat = 248.0
-        /// 前端服务未配置扫描目录时的空态高度
-        public static let POPOVER_SERVICES_EMPTY_HEIGHT: CGFloat = 176.0
-        /// 前端服务面板基础高度（顶栏、搜索栏与区块留白）
-        public static let POPOVER_SERVICES_BASE_HEIGHT: CGFloat = 124.0
-        /// 前端服务正文最小估算高度
-        public static let POPOVER_SERVICES_MIN_BODY_HEIGHT: CGFloat = 48.0
-        /// 前端服务单条运行中服务行估算高度
-        public static let POPOVER_SERVICES_RUNNING_ROW_HEIGHT: CGFloat = 46.0
-        /// 前端服务单条项目行估算高度
-        public static let POPOVER_SERVICES_PROJECT_ROW_HEIGHT: CGFloat = 42.0
-        /// 前端服务小标题额外高度
-        public static let POPOVER_SERVICES_HEADER_HEIGHT: CGFloat = 22.0
-        /// 前端服务日志尾展开额外高度
-        public static let POPOVER_SERVICES_LOG_EXTRA_HEIGHT: CGFloat = 128.0
-        /// 前端服务错误横幅额外高度
-        public static let POPOVER_SERVICES_ERROR_EXTRA_HEIGHT: CGFloat = 76.0
-        /// 前端服务搜索结果估算高度
-        public static let POPOVER_SERVICES_SEARCH_HEIGHT: CGFloat = 340.0
+        /// 菜单栏下拉面板宽度（容纳全部 5 个工具标签与路径副标题不裁切）
+        public static let POPOVER_WIDTH: CGFloat = 420.0
+        /// 菜单栏面板内容区首次布局前的默认估算高度
+        public static let POPOVER_INITIAL_CONTENT_HEIGHT: CGFloat = 148.0
+        /// 菜单栏面板内容区最小高度
+        public static let POPOVER_MIN_CONTENT_HEIGHT: CGFloat = 76.0
+        /// 菜单栏面板内容区最大高度（超出后内部滚动）
+        public static let POPOVER_MAX_CONTENT_HEIGHT: CGFloat = 400.0
+        /// 列表面板空态提示的最小高度
+        public static let POPOVER_EMPTY_HINT_HEIGHT: CGFloat = 76.0
+        /// 暂存架为空时的内容区高度
+        public static let POPOVER_SHELF_EMPTY_BODY_HEIGHT: CGFloat = 136.0
         /// 前端服务默认展示的最近活跃项目上限
         public static let SERVICES_RECENT_PROJECT_LIMIT: Int = 3
         /// 前端服务日志预览最大高度
@@ -80,8 +44,6 @@ public enum FluidTheme {
         public static let SERVICES_SCRIPT_SPACING: CGFloat = 4.0
         public static let SERVICES_COMPACT_ICON_FONT_SIZE: CGFloat = 9.0
         public static let SERVICES_DELETE_CONFIRM_TIMEOUT_NS: UInt64 = 3_000_000_000
-        /// 前端服务面板最大高度
-        public static let POPOVER_SERVICES_MAX_HEIGHT: CGFloat = 420.0
         /// 网页内嵌面板默认高度
         public static let LAUNCHER_EXPANDED_HEIGHT: CGFloat = 320.0
         /// 轻提示最大宽度

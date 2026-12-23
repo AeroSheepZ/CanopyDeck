@@ -11,11 +11,17 @@ struct ShelfPage: View {
     @State private var shareTargeted = false
     @State private var selectedID: String?
     @State private var anchor = ShelfAnchor()
+    @State private var gridHeight: CGFloat = 0
 
     var body: some View {
         let _ = store.items
         let _ = share.providers
         let _ = share.selectedID
+        let measuredTotal: CGFloat = store.items.isEmpty
+            ? FluidTheme.Dimension.POPOVER_SHELF_EMPTY_BODY_HEIGHT + FluidTheme.Chrome.FACE_CARD_PADDING * 2
+            : (gridHeight > 0
+                ? max(FluidTheme.Dimension.POPOVER_SHELF_EMPTY_BODY_HEIGHT, gridHeight) + FluidTheme.Chrome.FACE_CARD_PADDING * 2
+                : 0)
         HStack(alignment: .top, spacing: FluidTheme.Panel.SECTION_SPACING) {
             shareWell
                 .frame(maxHeight: .infinity)
@@ -23,6 +29,7 @@ struct ShelfPage: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .preference(key: PopoverContentHeightKey.self, value: measuredTotal)
         .onAppear { share.reloadProviders() }
     }
 
@@ -70,7 +77,8 @@ struct ShelfPage: View {
                             }
                         }
                         .padding(FluidTheme.Panel.SECTION_SPACING)
-                        .frame(minWidth: proxy.size.width, minHeight: proxy.size.height, alignment: .topLeading)
+                        .onMeasureHeight { gridHeight = $0 }
+                        .frame(minWidth: proxy.size.width, alignment: .topLeading)
                     }
                 }
             }
