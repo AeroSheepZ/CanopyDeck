@@ -387,6 +387,24 @@ enum CanopyMCPMain {
             }
             operation = .ensureService(project: project, script: script, source: .ai)
 
+        case "restart_service":
+            guard let rawServiceID = arguments["serviceID"] as? String else {
+                return errorObject(
+                    id: id,
+                    code: -32602,
+                    message: ProcessLocalization.string("serviceID 必须是非空字符串", bundle: .module)
+                )
+            }
+            let serviceID = rawServiceID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !serviceID.isEmpty else {
+                return errorObject(
+                    id: id,
+                    code: -32602,
+                    message: ProcessLocalization.string("serviceID 必须是非空字符串", bundle: .module)
+                )
+            }
+            operation = .restartService(serviceID: serviceID)
+
         case "stop_service":
             guard let rawServiceID = arguments["serviceID"] as? String else {
                 return errorObject(
@@ -531,6 +549,12 @@ enum CanopyMCPMain {
                 "project": ["type": "string"],
                 "script": ["type": "string"]
             ], required: ["project", "script"]))
+        }
+        let requiredForRestart = AssistantCommandPolicy.requiredCommandIDs(for: AssistantCommandPolicy.servicesRestart)
+        if requiredForRestart.allSatisfy({ openIDs.contains($0) }) {
+            tools.append(tool("restart_service", ProcessLocalization.string("原子重启运行中的受管前端服务（沿用原启动来源）", bundle: .module), [
+                "serviceID": ["type": "string"]
+            ], required: ["serviceID"]))
         }
         let allowsServiceStop = openIDs.contains("com.canopydeck.plugin.services.stop")
         let allowsServiceKill = openIDs.contains("com.canopydeck.plugin.services.kill")

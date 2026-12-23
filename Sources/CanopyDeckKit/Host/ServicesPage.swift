@@ -4,18 +4,24 @@ import Darwin
 import Observation
 import SwiftUI
 
-/// 供 `ServicesPage` 与设置窗口共用的项目目录选择器。
+/// 供 `ServicesPage`、`ProjectsWindowView` 与设置窗口共用的项目目录选择器。
 @MainActor
 public enum ServiceDirectoryPicker {
-    /// 与 `ProjectScanner.canonicalPath` 保持一致，避免符号链接与 `/private` 前缀造成重复目录。
+    private static weak var activePanel: NSOpenPanel?
+
     private static func canonicalPath(_ rawPath: String) -> String {
-        let expanded = (rawPath as NSString).expandingTildeInPath
-        guard !expanded.isEmpty else { return "" }
-        if let resolved = realpath(expanded, nil) {
-            defer { free(resolved) }
-            return String(cString: resolved)
-        }
-        return URL(fileURLWithPath: expanded).standardizedFileURL.path
+        SafeSymlink.canonicalPath(rawPath)
+    }
+
+    private static func makePanel() -> NSOpenPanel {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = false
+        panel.prompt = String(localized: "添加目录", bundle: .module)
+        panel.message = String(localized: "选择包含前端项目的目录（支持 Workspace，最多向下扫描 2 层）", bundle: .module)
+        return panel
     }
 
     public static func chooseDirectory(using kernel: Kernel = .shared) -> String? {
@@ -25,17 +31,43 @@ public enum ServiceDirectoryPicker {
         return chooseDirectoryDirect()
     }
 
+    /// 若已有打开中的目录选择面板则将其前置并返回 `true`，供 Popover 调用方避免抢回焦点。
+    @discardableResult
+    public static func focusExistingPanelIfOpen() -> Bool {
+        guard let existing = activePanel else { return false }
+        existing.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+        return true
+    }
+
     public static func chooseDirectoryDirect() -> String? {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.canCreateDirectories = false
-        panel.prompt = String(localized: "添加目录", bundle: .module)
-        panel.message = String(localized: "选择包含前端项目的目录（支持 Workspace，最多向下扫描 2 层）", bundle: .module)
+        if focusExistingPanelIfOpen() {
+            return nil
+        }
+        let panel = makePanel()
+        activePanel = panel
+        defer { activePanel = nil }
         let response = panel.runModal()
         guard response == .OK, let url = panel.url else { return nil }
         return url.path
+    }
+
+    /// 非阻塞打开目录选择面板，避免模态 `runModal()` 卡住主线程上的本地控制面请求，并与模态入口互斥复用同一实例。
+    public static func chooseDirectoryAsync(onSelect: @escaping @MainActor (String?) -> Void) {
+        if focusExistingPanelIfOpen() {
+            return
+        }
+        let panel = makePanel()
+        activePanel = panel
+        panel.begin { response in
+            let path = (response == .OK) ? panel.url?.path : nil
+            MainActor.assumeIsolated {
+                if activePanel === panel {
+                    activePanel = nil
+                }
+                onSelect(path)
+            }
+        }
     }
 
     public static func addDirectory(_ path: String, to settingsStore: SettingsStore = .shared) {
@@ -56,30 +88,408 @@ public enum ServiceDirectoryPicker {
     }
 }
 
+/// 供 `ServicesPage` 与 L3 `ProjectsWindowView` 共用的状态控制器，消除启停/重启/日志/两段确认逻辑双写。
+@MainActor
+@Observable
+final class ServicesViewModel {
+    static let LOG_PREVIEW_LINES = 40
+
+    let kernel: Kernel
+    var busyKeys: Set<String> = []
+    var expandedLogKey: String?
+    var logLinesByInstanceKey: [String: [String]] = [:]
+    var feedback: String?
+    var feedbackIsFailure = false
+    var armedStopKey: String?
+
+    @ObservationIgnored private var feedbackToken = 0
+    @ObservationIgnored private var armToken = 0
+
+    init(kernel: Kernel) {
+        self.kernel = kernel
+    }
+
+    static func instanceKey(for service: ManagedService) -> String {
+        "\(service.id):\(service.startedAt)"
+    }
+
+    var isServiceAvailable: Bool {
+        kernel.commands.contains { $0.id == AssistantCommandPolicy.servicesRefresh }
+    }
+
+    func isServiceBusy(_ service: ManagedService) -> Bool {
+        busyKeys.contains("stop:\(service.id)") || busyKeys.contains("restart:\(service.id)")
+    }
+
+    func isStarting(projectPath: String, script: String) -> Bool {
+        busyKeys.contains("start:\(projectPath):\(script)")
+    }
+
+    func pruneStaleState(for services: [ManagedService]) {
+        let liveKeys = Set(services.map(Self.instanceKey(for:)))
+        if let expanded = expandedLogKey, !liveKeys.contains(expanded) {
+            expandedLogKey = nil
+        }
+        if let armed = armedStopKey, !liveKeys.contains(armed) {
+            armedStopKey = nil
+            armToken += 1
+        }
+        logLinesByInstanceKey = logLinesByInstanceKey.filter { liveKeys.contains($0.key) }
+    }
+
+    func resetTransientState() {
+        expandedLogKey = nil
+        armedStopKey = nil
+        armToken += 1
+    }
+
+    func refreshServices() {
+        busyKeys.insert("refresh")
+        Task {
+            let result = await kernel.performCommand(AssistantCommandPolicy.servicesRefresh, silent: true)
+            busyKeys.remove("refresh")
+            if result.isFailure {
+                showFailure(result.message)
+            }
+        }
+    }
+
+    func startService(project: ProjectSummary, script: String) {
+        let key = "start:\(project.path):\(script)"
+        busyKeys.insert(key)
+        Task {
+            let result = await kernel.performCommand(
+                AssistantCommandPolicy.servicesEnsure,
+                paths: [project.path, script, ServiceStarter.user.rawValue],
+                silent: true
+            )
+            busyKeys.remove(key)
+            showCommandOutcome(result)
+        }
+    }
+
+    func restartService(_ service: ManagedService) {
+        let key = "restart:\(service.id)"
+        busyKeys.insert(key)
+        Task {
+            let result = await kernel.performCommand(
+                AssistantCommandPolicy.servicesRestart,
+                paths: [service.id],
+                silent: true
+            )
+            busyKeys.remove(key)
+            showCommandOutcome(result)
+        }
+    }
+
+    func stopService(_ service: ManagedService) {
+        armedStopKey = nil
+        armToken += 1
+        let stopKey = "stop:\(service.id)"
+        let logKey = Self.instanceKey(for: service)
+        busyKeys.insert(stopKey)
+        Task {
+            let result = await kernel.performCommand(
+                AssistantCommandPolicy.servicesStop,
+                paths: [service.id],
+                silent: true
+            )
+            busyKeys.remove(stopKey)
+            if !result.isFailure && expandedLogKey == logKey {
+                expandedLogKey = nil
+            }
+            showCommandOutcome(result)
+        }
+    }
+
+    func handleConfirmedStop(_ service: ManagedService) {
+        let key = Self.instanceKey(for: service)
+        if armedStopKey == key {
+            armedStopKey = nil
+            armToken += 1
+            stopService(service)
+            return
+        }
+        armedStopKey = key
+        armToken += 1
+        let currentToken = armToken
+        showFeedback(
+            String(localized: "再点一次确认停止", bundle: .module),
+            isFailure: false,
+            duration: Double(FluidTheme.Dimension.SERVICES_DELETE_CONFIRM_TIMEOUT_NS) / 1_000_000_000.0
+        )
+        Task {
+            try? await Task.sleep(nanoseconds: FluidTheme.Dimension.SERVICES_DELETE_CONFIRM_TIMEOUT_NS)
+            if armToken == currentToken {
+                armedStopKey = nil
+            }
+        }
+    }
+
+    func openService(_ service: ManagedService) {
+        Task {
+            let result = await kernel.performCommand(AssistantCommandPolicy.servicesOpen, paths: [service.id], silent: true)
+            if result.isFailure {
+                showFailure(result.message)
+            }
+        }
+    }
+
+    func runProjectCommand(_ commandID: String, path: String) {
+        Task {
+            let result = await kernel.performCommand(commandID, paths: [path], silent: true)
+            if result.isFailure {
+                showFailure(result.message)
+            }
+        }
+    }
+
+    func copyURL(_ urlText: String) {
+        PasteboardHelper.copy(urlText)
+        showFeedback(String(localized: "已拷贝地址", bundle: .module), isFailure: false)
+    }
+
+    func copyPath(_ path: String) {
+        PasteboardHelper.copy(path)
+        showFeedback(String(localized: "已拷贝路径", bundle: .module), isFailure: false)
+    }
+
+    func toggleLogs(for service: ManagedService) {
+        let key = Self.instanceKey(for: service)
+        if expandedLogKey == key {
+            expandedLogKey = nil
+            return
+        }
+        expandedLogKey = key
+        loadLogs(for: service)
+    }
+
+    func loadLogs(for service: ManagedService) {
+        let key = Self.instanceKey(for: service)
+        let busyKey = "logs:\(key)"
+        busyKeys.insert(busyKey)
+        Task {
+            let result = await kernel.performCommand(
+                AssistantCommandPolicy.servicesLogs,
+                paths: [service.id, String(Self.LOG_PREVIEW_LINES)],
+                silent: true
+            )
+            busyKeys.remove(busyKey)
+            // 仅在原实例仍存活时回填日志或展示失败，避免迟到结果覆盖已停止提示并滞留常驻错误条。
+            let stillLive = kernel.servicesSnapshot.services.contains { Self.instanceKey(for: $0) == key }
+            guard stillLive else { return }
+            if let tail = result.serviceLogs {
+                logLinesByInstanceKey[key] = tail.lines
+            } else if result.isFailure {
+                showFailure(result.message)
+            }
+        }
+    }
+
+    private func showCommandOutcome(_ result: CommandRunResult) {
+        if result.isFailure {
+            showFailure(result.message)
+        } else {
+            showFeedback(result.message, isFailure: false)
+        }
+    }
+
+    private func showFailure(_ message: String) {
+        let text = message.isEmpty
+            ? String(localized: "操作失败：前端服务工具不可用", bundle: .module)
+            : message
+        showFeedback(text, isFailure: true)
+    }
+
+    func showFeedback(
+        _ message: String,
+        isFailure: Bool,
+        duration: TimeInterval = FluidTheme.Timing.TOAST_DISPLAY_DURATION
+    ) {
+        guard !message.isEmpty else { return }
+        feedback = message
+        feedbackIsFailure = isFailure
+        feedbackToken += 1
+        let token = feedbackToken
+        // 失败信息（可能包含崩溃日志尾）保留供用户手动关闭，避免 2 秒内闪没。
+        guard !isFailure else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(duration))
+            if feedbackToken == token {
+                clearFeedback()
+            }
+        }
+    }
+
+    func clearFeedback() {
+        feedback = nil
+        feedbackIsFailure = false
+    }
+}
+
+struct ServiceMicroBadge: View {
+    let text: String
+    let accent: Bool
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: FluidTheme.Dimension.SERVICES_BADGE_FONT_SIZE, weight: .medium, design: .monospaced))
+            .foregroundStyle(accent ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.caption)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .frame(maxWidth: FluidTheme.Dimension.SERVICES_BADGE_MAX_WIDTH, alignment: .leading)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, FluidTheme.Dimension.SERVICES_BADGE_HORIZONTAL_PADDING)
+            .padding(.vertical, FluidTheme.Dimension.SERVICES_BADGE_VERTICAL_PADDING)
+            .background(
+                RoundedRectangle(cornerRadius: FluidTheme.Dimension.SERVICES_BADGE_CORNER_RADIUS, style: .continuous)
+                    .fill(accent ? FluidTheme.ColorPalette.ACCENT.opacity(FluidTheme.Dimension.SERVICES_AI_BADGE_OPACITY) : FluidTheme.Surface.switchWell)
+            )
+    }
+}
+
+struct ServiceFeedbackBanner: View {
+    let message: String
+    let isFailure: Bool
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+            if isFailure {
+                ScrollView(.vertical, showsIndicators: true) {
+                    Text(message)
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, design: .monospaced))
+                        .foregroundStyle(FluidTheme.ColorPalette.ACCENT)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                }
+                .frame(maxHeight: FluidTheme.Dimension.SERVICES_ERROR_MAX_HEIGHT)
+            } else {
+                Text(message)
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                    .foregroundStyle(FluidTheme.Ink.caption)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.system(size: FluidTheme.Dimension.SERVICES_BADGE_FONT_SIZE, weight: .semibold))
+                    .foregroundStyle(FluidTheme.Ink.caption)
+            }
+            .buttonStyle(PressButtonStyle())
+            .help(String(localized: "关闭提示", bundle: .module))
+        }
+        .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
+        .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
+        .background(
+            RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
+                .fill(isFailure ? FluidTheme.ColorPalette.ACCENT.opacity(FluidTheme.Dimension.SERVICES_AI_BADGE_OPACITY) : FluidTheme.Surface.card)
+        )
+    }
+}
+
+struct ServiceLogPreviewBox: View {
+    var viewModel: ServicesViewModel
+    let service: ManagedService
+    let maxHeight: CGFloat
+
+    private func boundedDisplayText(_ lines: [String]) -> String {
+        let limit = FluidTheme.Dimension.SERVICES_LOG_DISPLAY_LINE_MAX_CHARS
+        return lines.map { line in
+            let clean = TerminalTextSanitizer.sanitize(line, collapseNewlines: true)
+            if clean.count <= limit { return clean }
+            return String(clean.prefix(limit)) + "…"
+        }.joined(separator: "\n")
+    }
+
+    var body: some View {
+        let key = ServicesViewModel.instanceKey(for: service)
+        let lines = viewModel.logLinesByInstanceKey[key] ?? []
+        let loading = viewModel.busyKeys.contains("logs:\(key)")
+        VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+            HStack {
+                Text(loading ? String(localized: "读取中…", bundle: .module) : String(localized: "日志尾", bundle: .module))
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
+                    .foregroundStyle(FluidTheme.Ink.caption)
+                Spacer(minLength: 0)
+                Button {
+                    viewModel.loadLogs(for: service)
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                        .foregroundStyle(FluidTheme.Ink.secondary)
+                }
+                .buttonStyle(PressButtonStyle())
+                .disabled(loading)
+            }
+            if lines.isEmpty && !loading {
+                Text("暂无日志输出", bundle: .module)
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                    .foregroundStyle(FluidTheme.Ink.caption)
+            } else {
+                ScrollView(.vertical, showsIndicators: true) {
+                    Text(boundedDisplayText(lines))
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, design: .monospaced))
+                        .foregroundStyle(FluidTheme.Ink.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                }
+                .frame(maxHeight: maxHeight)
+            }
+        }
+        .padding(FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
+        .background(
+            RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
+                .fill(FluidTheme.Surface.switchWell)
+        )
+    }
+}
+
+struct ServiceProjectContextMenu: View {
+    var viewModel: ServicesViewModel
+    let path: String
+    let includeRevealInFinder: Bool
+
+    var body: some View {
+        let kernel = viewModel.kernel
+        if kernel.commands.contains(where: { $0.id == AssistantCommandPolicy.openInTerminal }) {
+            Button(String(localized: "在终端打开", bundle: .module)) {
+                viewModel.runProjectCommand(AssistantCommandPolicy.openInTerminal, path: path)
+            }
+        }
+        if kernel.commands.contains(where: { $0.id == AssistantCommandPolicy.openInEditor }) {
+            Button(String(localized: "在编辑器打开", bundle: .module)) {
+                viewModel.runProjectCommand(AssistantCommandPolicy.openInEditor, path: path)
+            }
+        }
+        if includeRevealInFinder {
+            Button(String(localized: "在访达中显示", bundle: .module)) {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+            }
+        }
+        Button(String(localized: "拷贝路径", bundle: .module)) {
+            viewModel.copyPath(path)
+        }
+    }
+}
+
 /// 受管前端服务启动器 L2 面板：默认仅呈现「正在运行」与「最近活跃（最多 3 个项目）」，搜索展开全部项目与脚本。
 struct ServicesPage: View {
     var kernel: Kernel
     var settingsStore = SettingsStore.shared
 
-    private static let REFRESH_COMMAND_ID = "com.canopydeck.plugin.services.refresh"
-    private static let ENSURE_COMMAND_ID = "com.canopydeck.plugin.services.ensure"
-    private static let STOP_COMMAND_ID = "com.canopydeck.plugin.services.stop"
-    private static let LOGS_COMMAND_ID = "com.canopydeck.plugin.services.logs"
-    private static let OPEN_COMMAND_ID = "com.canopydeck.plugin.services.open"
-    private static let LOG_PREVIEW_LINES = 40
+    private static let LAUNCH_SCRIPT_NAMES: Set<String> = ["dev", "start", "serve", "preview"]
 
+    @State private var viewModel: ServicesViewModel
     @State private var query = ""
-    @State private var busyKeys: Set<String> = []
-    @State private var expandedLogKey: String?
-    @State private var logLinesByInstanceKey: [String: [String]] = [:]
-    @State private var rowFeedback: String?
-    @State private var rowFeedbackIsFailure = false
-    @State private var feedbackToken = 0
-    @State private var armedStopServiceKey: String?
-    @State private var armToken = 0
     @State private var emptyStateHeight: CGFloat = 0
     @State private var headerHeight: CGFloat = 0
     @State private var bodyHeight: CGFloat = 0
+
+    init(kernel: Kernel) {
+        self.kernel = kernel
+        _viewModel = State(initialValue: ServicesViewModel(kernel: kernel))
+    }
 
     private var scanDirectories: [String] {
         settingsStore.settings.serviceScanDirectories
@@ -98,12 +508,10 @@ struct ServicesPage: View {
         return snapshot.projects.filter { $0.matches(query: trimmedQuery) }
     }
 
-    private static let LAUNCH_SCRIPT_NAMES: Set<String> = ["dev", "start", "serve", "preview"]
-
-    private func hasLaunchScript(_ project: ProjectSummary) -> Bool {
+    private static func hasLaunchScript(_ project: ProjectSummary) -> Bool {
         project.scripts.contains { script in
             let lowered = script.lowercased()
-            return Self.LAUNCH_SCRIPT_NAMES.contains(lowered)
+            return LAUNCH_SCRIPT_NAMES.contains(lowered)
                 || lowered.hasPrefix("dev:")
                 || lowered.hasPrefix("start:")
                 || lowered.hasPrefix("serve:")
@@ -118,8 +526,8 @@ struct ServicesPage: View {
             if lhs.lastUsedAt != rhs.lastUsedAt {
                 return lhs.lastUsedAt > rhs.lastUsedAt
             }
-            let lhsLaunch = hasLaunchScript(lhs)
-            let rhsLaunch = hasLaunchScript(rhs)
+            let lhsLaunch = Self.hasLaunchScript(lhs)
+            let rhsLaunch = Self.hasLaunchScript(rhs)
             if lhsLaunch != rhsLaunch {
                 return lhsLaunch && !rhsLaunch
             }
@@ -130,10 +538,6 @@ struct ServicesPage: View {
             return lhs.path < rhs.path
         }
         return Array(sorted.prefix(FluidTheme.Dimension.SERVICES_RECENT_PROJECT_LIMIT))
-    }
-
-    private func instanceKey(for service: ManagedService) -> String {
-        "\(service.id):\(service.startedAt)"
     }
 
     private var isEmptyDirectory: Bool {
@@ -164,20 +568,10 @@ struct ServicesPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .preference(key: PopoverContentHeightKey.self, value: measuredTotalHeight)
         .onChange(of: snapshot.services) { _, services in
-            let liveKeys = Set(services.map(instanceKey(for:)))
-            if let expanded = expandedLogKey, !liveKeys.contains(expanded) {
-                expandedLogKey = nil
-            }
-            if let armed = armedStopServiceKey, !liveKeys.contains(armed) {
-                armedStopServiceKey = nil
-                armToken += 1
-            }
-            logLinesByInstanceKey = logLinesByInstanceKey.filter { liveKeys.contains($0.key) }
+            viewModel.pruneStaleState(for: services)
         }
         .onDisappear {
-            expandedLogKey = nil
-            armedStopServiceKey = nil
-            armToken += 1
+            viewModel.resetTransientState()
         }
     }
 
@@ -220,8 +614,12 @@ struct ServicesPage: View {
         VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_SPACING) {
             VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_SPACING) {
                 toolbar
-                if let rowFeedback, !rowFeedback.isEmpty {
-                    feedbackBanner(rowFeedback, isFailure: rowFeedbackIsFailure)
+                if let feedback = viewModel.feedback, !feedback.isEmpty {
+                    ServiceFeedbackBanner(
+                        message: feedback,
+                        isFailure: viewModel.feedbackIsFailure,
+                        onDismiss: { viewModel.clearFeedback() }
+                    )
                 }
             }
             .onMeasureHeight { headerHeight = $0 }
@@ -238,42 +636,6 @@ struct ServicesPage: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-    }
-
-    private func feedbackBanner(_ message: String, isFailure: Bool) -> some View {
-        HStack(alignment: .top, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
-            if isFailure {
-                ScrollView(.vertical, showsIndicators: true) {
-                    Text(message)
-                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, design: .monospaced))
-                        .foregroundStyle(FluidTheme.ColorPalette.ACCENT)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                }
-                .frame(maxHeight: FluidTheme.Dimension.SERVICES_ERROR_MAX_HEIGHT)
-            } else {
-                Text(message)
-                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                    .foregroundStyle(FluidTheme.Ink.caption)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Button {
-                clearFeedback()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: FluidTheme.Dimension.SERVICES_BADGE_FONT_SIZE, weight: .semibold))
-                    .foregroundStyle(FluidTheme.Ink.caption)
-            }
-            .buttonStyle(PressButtonStyle())
-            .help(String(localized: "关闭提示", bundle: .module))
-        }
-        .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
-        .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
-        .background(
-            RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                .fill(isFailure ? FluidTheme.ColorPalette.ACCENT.opacity(FluidTheme.Dimension.SERVICES_AI_BADGE_OPACITY) : FluidTheme.Surface.card)
-        )
     }
 
     private var toolbar: some View {
@@ -306,6 +668,14 @@ struct ServicesPage: View {
             .background(FluidTheme.Surface.card)
             .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
 
+            if let openAll = kernel.onOpenProjectsWindow {
+                toolbarIconButton(
+                    systemName: "list.bullet.rectangle",
+                    help: String(localized: "全部项目", bundle: .module),
+                    disabled: false,
+                    action: openAll
+                )
+            }
             toolbarIconButton(
                 systemName: "folder.badge.plus",
                 help: String(localized: "添加项目目录…", bundle: .module),
@@ -318,10 +688,10 @@ struct ServicesPage: View {
             toolbarIconButton(
                 systemName: "arrow.clockwise",
                 help: String(localized: "刷新服务", bundle: .module),
-                spinning: busyKeys.contains("refresh"),
-                disabled: busyKeys.contains("refresh")
+                spinning: viewModel.busyKeys.contains("refresh"),
+                disabled: viewModel.busyKeys.contains("refresh") || !viewModel.isServiceAvailable
             ) {
-                refreshServices()
+                viewModel.refreshServices()
             }
         }
     }
@@ -387,9 +757,13 @@ struct ServicesPage: View {
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.vertical, FluidTheme.Panel.CARD_PADDING)
         } else {
+            let servicesByKey = Dictionary(
+                snapshot.services.map { ("\($0.projectPath)\n\($0.script)", $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
             VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_SPACING) {
                 ForEach(filteredProjects) { project in
-                    searchProjectRow(project)
+                    searchProjectRow(project, servicesByKey: servicesByKey)
                 }
             }
         }
@@ -402,9 +776,11 @@ struct ServicesPage: View {
     }
 
     private func runningServiceRow(_ service: ManagedService) -> some View {
-        let isStopping = busyKeys.contains("stop:\(service.id)")
-        let key = instanceKey(for: service)
-        let logExpanded = expandedLogKey == key
+        let isStopping = viewModel.busyKeys.contains("stop:\(service.id)")
+        let isRestarting = viewModel.busyKeys.contains("restart:\(service.id)")
+        let busy = viewModel.isServiceBusy(service)
+        let key = ServicesViewModel.instanceKey(for: service)
+        let logExpanded = viewModel.expandedLogKey == key
         return VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
             HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                 Circle()
@@ -416,12 +792,12 @@ struct ServicesPage: View {
                             .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
                             .foregroundStyle(FluidTheme.Ink.primary)
                             .lineLimit(1)
-                        microBadge(service.script, subtle: true)
+                        ServiceMicroBadge(text: service.script, accent: false)
                         if service.startedBy == .ai {
-                            microBadge("AI", subtle: false)
+                            ServiceMicroBadge(text: "AI", accent: true)
                         }
                     }
-                    Text(compactPath(service.projectPath))
+                    Text(PathDisplay.compact(service.projectPath))
                         .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
                         .foregroundStyle(FluidTheme.Ink.caption)
                         .lineLimit(1)
@@ -430,7 +806,7 @@ struct ServicesPage: View {
                 Spacer(minLength: 0)
                 portActionButton(for: service)
                 Button {
-                    toggleLogs(for: service)
+                    viewModel.toggleLogs(for: service)
                 } label: {
                     Image(systemName: logExpanded ? "doc.text.fill" : "doc.text")
                         .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .medium))
@@ -441,21 +817,37 @@ struct ServicesPage: View {
                 .buttonStyle(PressButtonStyle())
                 .help(String(localized: "查看日志尾", bundle: .module))
                 Button {
-                    stopService(service)
+                    viewModel.restartService(service)
                 } label: {
-                    ActiveSymbol(systemName: "stop.circle", active: isStopping)
+                    ActiveSymbol(systemName: "arrow.triangle.2.circlepath", active: isRestarting)
                         .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .medium))
-                        .foregroundStyle(FluidTheme.Ink.secondary)
+                        .foregroundStyle(busy ? FluidTheme.Ink.disabled : FluidTheme.Ink.secondary)
                         .frame(width: FluidTheme.Dimension.SERVICES_INLINE_ICON_SIZE, height: FluidTheme.Dimension.SERVICES_INLINE_ICON_SIZE)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressButtonStyle())
-                .disabled(isStopping)
+                .disabled(busy)
+                .help(String(localized: "重启服务", bundle: .module))
+                Button {
+                    viewModel.stopService(service)
+                } label: {
+                    ActiveSymbol(systemName: "stop.circle", active: isStopping)
+                        .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .medium))
+                        .foregroundStyle(busy ? FluidTheme.Ink.disabled : FluidTheme.Ink.secondary)
+                        .frame(width: FluidTheme.Dimension.SERVICES_INLINE_ICON_SIZE, height: FluidTheme.Dimension.SERVICES_INLINE_ICON_SIZE)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressButtonStyle())
+                .disabled(busy)
                 .help(String(localized: "停止服务", bundle: .module))
             }
 
             if logExpanded {
-                logPreviewBox(for: service)
+                ServiceLogPreviewBox(
+                    viewModel: viewModel,
+                    service: service,
+                    maxHeight: FluidTheme.Dimension.SERVICES_LOG_PREVIEW_MAX_HEIGHT
+                )
             }
         }
         .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
@@ -464,6 +856,9 @@ struct ServicesPage: View {
             RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
                 .fill(FluidTheme.Surface.card)
         )
+        .contextMenu {
+            ServiceProjectContextMenu(viewModel: viewModel, path: service.projectPath, includeRevealInFinder: false)
+        }
     }
 
     @ViewBuilder
@@ -471,7 +866,7 @@ struct ServicesPage: View {
         if let firstPort = service.ports.first {
             let label = ":\(firstPort.port)"
             Button {
-                openService(service)
+                viewModel.openService(service)
             } label: {
                 Text(label)
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium, design: .monospaced))
@@ -487,10 +882,10 @@ struct ServicesPage: View {
             .help(firstPort.openURL)
             .contextMenu {
                 Button(String(localized: "在浏览器打开", bundle: .module)) {
-                    openService(service)
+                    viewModel.openService(service)
                 }
                 Button(String(localized: "拷贝地址", bundle: .module)) {
-                    copyURL(firstPort.openURL)
+                    viewModel.copyURL(firstPort.openURL)
                 }
             }
         } else {
@@ -500,52 +895,9 @@ struct ServicesPage: View {
         }
     }
 
-    private func logPreviewBox(for service: ManagedService) -> some View {
-        let key = instanceKey(for: service)
-        let lines = logLinesByInstanceKey[key] ?? []
-        let loading = busyKeys.contains("logs:\(key)")
-        return VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-            HStack {
-                Text(loading ? String(localized: "读取中…", bundle: .module) : String(localized: "日志尾", bundle: .module))
-                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
-                    .foregroundStyle(FluidTheme.Ink.caption)
-                Spacer(minLength: 0)
-                Button {
-                    loadLogs(for: service)
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                        .foregroundStyle(FluidTheme.Ink.secondary)
-                }
-                .buttonStyle(PressButtonStyle())
-                .disabled(loading)
-            }
-            if lines.isEmpty && !loading {
-                Text("暂无日志输出", bundle: .module)
-                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                    .foregroundStyle(FluidTheme.Ink.caption)
-            } else {
-                ScrollView(.vertical, showsIndicators: true) {
-                    Text(lines.joined(separator: "\n"))
-                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, design: .monospaced))
-                        .foregroundStyle(FluidTheme.Ink.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                }
-                .frame(maxHeight: FluidTheme.Dimension.SERVICES_LOG_PREVIEW_MAX_HEIGHT)
-            }
-        }
-        .padding(FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
-        .background(
-            RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                .fill(FluidTheme.Surface.switchWell)
-        )
-    }
-
     private func recentProjectRow(_ project: ProjectSummary) -> some View {
         let primaryScript = project.scripts.first
-        let key = primaryScript.map { "start:\(project.path):\($0)" } ?? ""
-        let isStarting = !key.isEmpty && busyKeys.contains(key)
+        let isStarting = primaryScript.map { viewModel.isStarting(projectPath: project.path, script: $0) } ?? false
         return HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
             VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_LINE_SPACING) {
                 HStack(spacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING) {
@@ -553,9 +905,9 @@ struct ServicesPage: View {
                         .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .regular))
                         .foregroundStyle(FluidTheme.Ink.primary)
                         .lineLimit(1)
-                    microBadge(project.packageManager.rawValue, subtle: true)
+                    ServiceMicroBadge(text: project.packageManager.rawValue, accent: false)
                 }
-                Text(compactPath(project.path))
+                Text(PathDisplay.compact(project.path))
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
                     .foregroundStyle(FluidTheme.Ink.caption)
                     .lineLimit(1)
@@ -564,7 +916,7 @@ struct ServicesPage: View {
             Spacer(minLength: 0)
             if let primaryScript {
                 Button {
-                    startService(project: project, script: primaryScript)
+                    viewModel.startService(project: project, script: primaryScript)
                 } label: {
                     HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
                         ActiveSymbol(systemName: "play.fill", active: isStarting)
@@ -572,6 +924,7 @@ struct ServicesPage: View {
                         Text(primaryScript)
                             .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
                             .lineLimit(1)
+                            .frame(maxWidth: FluidTheme.Dimension.SERVICES_SCRIPT_MAX_WIDTH, alignment: .leading)
                     }
                     .foregroundStyle(FluidTheme.Ink.primary)
                     .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
@@ -588,9 +941,12 @@ struct ServicesPage: View {
         .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
         .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
         .contentShape(Rectangle())
+        .contextMenu {
+            ServiceProjectContextMenu(viewModel: viewModel, path: project.path, includeRevealInFinder: false)
+        }
     }
 
-    private func searchProjectRow(_ project: ProjectSummary) -> some View {
+    private func searchProjectRow(_ project: ProjectSummary, servicesByKey: [String: ManagedService]) -> some View {
         VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
             VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_LINE_SPACING) {
                 HStack(spacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING) {
@@ -598,28 +954,28 @@ struct ServicesPage: View {
                         .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
                         .foregroundStyle(FluidTheme.Ink.primary)
                         .lineLimit(1)
-                    microBadge(project.packageManager.rawValue, subtle: true)
+                    ServiceMicroBadge(text: project.packageManager.rawValue, accent: false)
                     Spacer(minLength: 0)
                 }
-                Text(compactPath(project.path))
+                Text(PathDisplay.compact(project.path))
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
                     .foregroundStyle(FluidTheme.Ink.caption)
                     .lineLimit(1)
                     .truncationMode(.head)
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING) {
+                LazyHStack(spacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING) {
                     ForEach(project.scripts, id: \.self) { script in
-                        let running = snapshot.services.first { $0.projectPath == project.path && $0.script == script }
-                        let startKey = "start:\(project.path):\(script)"
-                        let isStarting = busyKeys.contains(startKey)
-                        let isStopping = running.map { busyKeys.contains("stop:\($0.id)") } ?? false
-                        let armed = running.map { armedStopServiceKey == instanceKey(for: $0) } ?? false
+                        let running = servicesByKey["\(project.path)\n\(script)"]
+                        let isStarting = viewModel.isStarting(projectPath: project.path, script: script)
+                        let isBusy = running.map { viewModel.isServiceBusy($0) } ?? false
+                        let isStopping = running.map { viewModel.busyKeys.contains("stop:\($0.id)") } ?? false
+                        let armed = running.map { viewModel.armedStopKey == ServicesViewModel.instanceKey(for: $0) } ?? false
                         Button {
                             if let running {
-                                handleConfirmedSearchStop(running)
+                                viewModel.handleConfirmedStop(running)
                             } else {
-                                startService(project: project, script: script)
+                                viewModel.startService(project: project, script: script)
                             }
                         } label: {
                             HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
@@ -633,15 +989,17 @@ struct ServicesPage: View {
                                             .fill(FluidTheme.ColorPalette.RUNNING)
                                             .frame(width: FluidTheme.Dimension.SERVICES_SMALL_DOT_SIZE, height: FluidTheme.Dimension.SERVICES_SMALL_DOT_SIZE)
                                         ActiveSymbol(systemName: "stop.fill", active: isStopping)
-                                            .font(.system(size: FluidTheme.Dimension.SERVICES_BADGE_FONT_SIZE - 1))
+                                            .font(.system(size: FluidTheme.Dimension.SERVICES_PLAY_ICON_FONT_SIZE))
                                     }
                                 } else {
                                     ActiveSymbol(systemName: "play.fill", active: isStarting)
-                                        .font(.system(size: FluidTheme.Dimension.SERVICES_BADGE_FONT_SIZE - 1))
+                                        .font(.system(size: FluidTheme.Dimension.SERVICES_PLAY_ICON_FONT_SIZE))
                                 }
                                 Text(script)
                                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: running != nil ? .semibold : .regular))
                                     .lineLimit(1)
+                                    .truncationMode(.tail)
+                                    .frame(maxWidth: FluidTheme.Dimension.SERVICES_SCRIPT_MAX_WIDTH, alignment: .leading)
                             }
                             .foregroundStyle(armed ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary)
                             .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
@@ -652,7 +1010,7 @@ struct ServicesPage: View {
                             )
                         }
                         .buttonStyle(PressButtonStyle())
-                        .disabled(isStarting || isStopping)
+                        .disabled(isStarting || isBusy)
                         .help(running != nil
                             ? (armed ? String(localized: "再点一次确认停止", bundle: .module) : String(localized: "点击两次停止服务", bundle: .module))
                             : script)
@@ -666,163 +1024,8 @@ struct ServicesPage: View {
             RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
                 .fill(FluidTheme.Surface.card)
         )
-    }
-
-    private func microBadge(_ text: String, subtle: Bool) -> some View {
-        Text(text)
-            .font(.system(size: FluidTheme.Dimension.SERVICES_BADGE_FONT_SIZE, weight: .medium, design: .monospaced))
-            .foregroundStyle(subtle ? FluidTheme.Ink.caption : FluidTheme.ColorPalette.ACCENT)
-            .padding(.horizontal, FluidTheme.Dimension.SERVICES_BADGE_HORIZONTAL_PADDING)
-            .padding(.vertical, FluidTheme.Dimension.SERVICES_BADGE_VERTICAL_PADDING)
-            .background(
-                RoundedRectangle(cornerRadius: FluidTheme.Dimension.SERVICES_BADGE_CORNER_RADIUS, style: .continuous)
-                    .fill(subtle ? FluidTheme.Surface.switchWell : FluidTheme.ColorPalette.ACCENT.opacity(FluidTheme.Dimension.SERVICES_AI_BADGE_OPACITY))
-            )
-    }
-
-    private func compactPath(_ path: String) -> String {
-        let home = NSHomeDirectory()
-        if path.hasPrefix(home + "/") {
-            return "~/" + path.dropFirst(home.count + 1)
+        .contextMenu {
+            ServiceProjectContextMenu(viewModel: viewModel, path: project.path, includeRevealInFinder: false)
         }
-        return path
-    }
-
-    private func handleConfirmedSearchStop(_ service: ManagedService) {
-        let key = instanceKey(for: service)
-        if armedStopServiceKey == key {
-            armedStopServiceKey = nil
-            armToken += 1
-            stopService(service)
-            return
-        }
-        armedStopServiceKey = key
-        armToken += 1
-        let currentToken = armToken
-        showFeedback(
-            String(localized: "再点一次确认停止", bundle: .module),
-            isFailure: false,
-            duration: Double(FluidTheme.Dimension.SERVICES_DELETE_CONFIRM_TIMEOUT_NS) / 1_000_000_000.0
-        )
-        Task {
-            try? await Task.sleep(nanoseconds: FluidTheme.Dimension.SERVICES_DELETE_CONFIRM_TIMEOUT_NS)
-            if armToken == currentToken {
-                armedStopServiceKey = nil
-            }
-        }
-    }
-
-    private func refreshServices() {
-        busyKeys.insert("refresh")
-        Task {
-            let result = await kernel.performCommand(Self.REFRESH_COMMAND_ID, silent: true)
-            busyKeys.remove("refresh")
-            if result.isFailure {
-                showFeedback(result.message, isFailure: true)
-            }
-        }
-    }
-
-    private func startService(project: ProjectSummary, script: String) {
-        let key = "start:\(project.path):\(script)"
-        busyKeys.insert(key)
-        Task {
-            let result = await kernel.performCommand(
-                Self.ENSURE_COMMAND_ID,
-                paths: [project.path, script, ServiceStarter.user.rawValue],
-                silent: true
-            )
-            busyKeys.remove(key)
-            showFeedback(result.message, isFailure: result.isFailure)
-        }
-    }
-
-    private func stopService(_ service: ManagedService) {
-        armedStopServiceKey = nil
-        armToken += 1
-        let stopKey = "stop:\(service.id)"
-        let logKey = instanceKey(for: service)
-        busyKeys.insert(stopKey)
-        Task {
-            let result = await kernel.performCommand(
-                Self.STOP_COMMAND_ID,
-                paths: [service.id],
-                silent: true
-            )
-            busyKeys.remove(stopKey)
-            if !result.isFailure && expandedLogKey == logKey {
-                expandedLogKey = nil
-            }
-            showFeedback(result.message, isFailure: result.isFailure)
-        }
-    }
-
-    private func openService(_ service: ManagedService) {
-        Task {
-            let result = await kernel.performCommand(Self.OPEN_COMMAND_ID, paths: [service.id], silent: true)
-            if result.isFailure {
-                showFeedback(result.message, isFailure: true)
-            }
-        }
-    }
-
-    private func copyURL(_ urlText: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(urlText, forType: .string)
-        showFeedback(String(localized: "已拷贝地址", bundle: .module), isFailure: false)
-    }
-
-    private func toggleLogs(for service: ManagedService) {
-        let key = instanceKey(for: service)
-        if expandedLogKey == key {
-            expandedLogKey = nil
-            return
-        }
-        expandedLogKey = key
-        loadLogs(for: service)
-    }
-
-    private func loadLogs(for service: ManagedService) {
-        let key = instanceKey(for: service)
-        let busyKey = "logs:\(key)"
-        busyKeys.insert(busyKey)
-        Task {
-            let result = await kernel.performCommand(
-                Self.LOGS_COMMAND_ID,
-                paths: [service.id, String(Self.LOG_PREVIEW_LINES)],
-                silent: true
-            )
-            busyKeys.remove(busyKey)
-            if let tail = result.serviceLogs {
-                logLinesByInstanceKey[key] = tail.lines
-            } else if result.isFailure {
-                showFeedback(result.message, isFailure: true)
-            }
-        }
-    }
-
-    private func showFeedback(
-        _ message: String,
-        isFailure: Bool,
-        duration: TimeInterval = FluidTheme.Timing.TOAST_DISPLAY_DURATION
-    ) {
-        guard !message.isEmpty else { return }
-        rowFeedback = message
-        rowFeedbackIsFailure = isFailure
-        feedbackToken += 1
-        let token = feedbackToken
-        // 失败信息（可能包含崩溃日志尾）保留供用户手动关闭，避免 2 秒内闪没。
-        guard !isFailure else { return }
-        Task {
-            try? await Task.sleep(for: .seconds(duration))
-            if feedbackToken == token {
-                clearFeedback()
-            }
-        }
-    }
-
-    private func clearFeedback() {
-        rowFeedback = nil
-        rowFeedbackIsFailure = false
     }
 }

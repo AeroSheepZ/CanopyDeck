@@ -6,12 +6,6 @@ import Foundation
 @MainActor
 public enum KernelControlServer {
     private static let MAX_SERVICE_LOG_LINES = 500
-    private static let TYPED_SERVICE_COMMANDS: Set<String> = [
-        "com.canopydeck.plugin.services.ensure",
-        "com.canopydeck.plugin.services.stop",
-        "com.canopydeck.plugin.services.kill",
-        "com.canopydeck.plugin.services.logs"
-    ]
     private static var activeServer: ControlSocketServer?
 
     public static func start(
@@ -100,7 +94,7 @@ public enum KernelControlServer {
             guard !commandID.isEmpty else {
                 return .failure(id: request.id, code: .invalidRequest, message: "commandID is empty")
             }
-            if TYPED_SERVICE_COMMANDS.contains(commandID) {
+            if AssistantCommandPolicy.typedServiceCommands.contains(commandID) {
                 return .failure(
                     id: request.id,
                     code: .invalidRequest,
@@ -143,8 +137,10 @@ public enum KernelControlServer {
             }
 
         case .readStatus(let includeAlertsOnly):
+            let allowServices = isServiceRefreshAllowed(kernel: kernel)
             let summaries = kernel.statuses
                 .filter { includeAlertsOnly || !$0.alertOnly }
+                .filter { allowServices || $0.ownerID != BuiltInPluginIDs.services }
                 .map { status in
                     statusSummary(status, kernel: kernel)
                 }
@@ -175,7 +171,10 @@ public enum KernelControlServer {
                 let ports = loopbackOnly
                     ? kernel.listeningPorts.filter(\.isLoopback)
                     : kernel.listeningPorts
-                return .success(id: request.id, payload: .ports(ports))
+                let payload = isServiceRefreshAllowed(kernel: kernel)
+                    ? PortServiceAssociation.annotatePorts(ports, with: kernel.servicesSnapshot.services)
+                    : ports
+                return .success(id: request.id, payload: .ports(payload))
             }
 
         case .stopPort(let pid, let port, let force, let expectedStartTimeSec, let expectedStartTimeUsec):
@@ -259,29 +258,30 @@ public enum KernelControlServer {
             case .success:
                 // 助手控制面强制标记启动来源为 ai，防止客户端伪造 user 隐藏标识。
                 let result = await kernel.performCommand(ensureID, paths: [trimmedProject, trimmedScript, ServiceStarter.ai.rawValue], silent: true)
-                let logsAllowed: Bool
-                if case .allowed = kernel.agentCommandAccess(for: "com.canopydeck.plugin.services.logs") {
-                    logsAllowed = true
-                } else {
-                    logsAllowed = false
-                }
-                if result.isFailure {
-                    // 未开放服务日志时剥离崩溃日志尾，避免经错误消息或全局 kernel.logs 绕过授权。
-                    let safeMessage = logsAllowed
-                        ? result.message
-                        : (result.message.split(whereSeparator: \.isNewline).first.map(String.init) ?? result.message)
-                    kernel.log("服务启停: \(safeMessage)")
-                    return .failure(id: request.id, code: .commandFailed, message: safeMessage)
-                }
-                guard var ensured = result.serviceEnsure else {
-                    return .failure(id: request.id, code: .commandFailed, message: "missing serviceEnsure payload")
-                }
-                if !logsAllowed {
-                    ensured.logTail = []
-                }
-                kernel.log("服务启停: \(result.message)")
-                return .success(id: request.id, payload: .serviceEnsure(ensured))
+                return finalizeServiceEnsureResponse(
+                    requestID: request.id,
+                    result: result,
+                    kernel: kernel
+                )
             }
+
+        case .restartService(let serviceID):
+            let trimmedID = serviceID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedID.isEmpty else {
+                return .failure(id: request.id, code: .invalidRequest, message: "serviceID must not be empty")
+            }
+            // 重启同时涵盖停止与拉起，复用单一策略表校验全部前置授权。
+            for commandID in AssistantCommandPolicy.requiredCommandIDs(for: AssistantCommandPolicy.servicesRestart) {
+                if case .failure(let errorResponse) = checkAssistantCommand(commandID, requestID: request.id, kernel: kernel) {
+                    return errorResponse
+                }
+            }
+            let result = await kernel.performCommand(AssistantCommandPolicy.servicesRestart, paths: [trimmedID], silent: true)
+            return finalizeServiceEnsureResponse(
+                requestID: request.id,
+                result: result,
+                kernel: kernel
+            )
 
         case .stopService(let serviceID, let force):
             let trimmedID = serviceID.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -342,6 +342,44 @@ public enum KernelControlServer {
     private enum AssistantCommandCheck {
         case success(CommandContribution)
         case failure(ControlResponse)
+    }
+
+    private static func isServiceLogsAllowed(kernel: Kernel) -> Bool {
+        if case .allowed = kernel.agentCommandAccess(for: AssistantCommandPolicy.servicesLogs) {
+            return true
+        }
+        return false
+    }
+
+    private static func isServiceRefreshAllowed(kernel: Kernel) -> Bool {
+        if case .allowed = kernel.agentCommandAccess(for: AssistantCommandPolicy.servicesRefresh) {
+            return true
+        }
+        return false
+    }
+
+    private static func finalizeServiceEnsureResponse(
+        requestID: String,
+        result: CommandRunResult,
+        kernel: Kernel
+    ) -> ControlResponse {
+        let logsAllowed = isServiceLogsAllowed(kernel: kernel)
+        if result.isFailure {
+            // 未开放服务日志时剥离崩溃日志尾，避免经错误消息或全局 kernel.logs 绕过授权。
+            let safeMessage = logsAllowed
+                ? result.message
+                : (result.message.split(whereSeparator: \.isNewline).first.map(String.init) ?? result.message)
+            kernel.log("服务启停: \(safeMessage)")
+            return .failure(id: requestID, code: .commandFailed, message: safeMessage)
+        }
+        guard var ensured = result.serviceEnsure else {
+            return .failure(id: requestID, code: .commandFailed, message: "missing serviceEnsure payload")
+        }
+        if !logsAllowed {
+            ensured.logTail = []
+        }
+        kernel.log("服务启停: \(result.message)")
+        return .success(id: requestID, payload: .serviceEnsure(ensured))
     }
 
     private static func checkAssistantCommand(
@@ -436,7 +474,13 @@ final class ControlSocketServer: @unchecked Sendable {
         queue.qualityOfService = .userInitiated
         return queue
     }()
+    private static let MAX_PENDING_CONNECTIONS = 32
+    private static let ACCEPT_ERROR_BACKOFF_SECONDS: TimeInterval = 0.05
     private var listenFD: Int32 = -1
+    private var boundDev: dev_t = 0
+    private var boundInode: ino_t = 0
+    private var hasBoundIdentity = false
+    private var pendingConnections = 0
     private var isStopping = false
 
     init(socketURL: URL, handler: @escaping Handler) {
@@ -493,6 +537,10 @@ final class ControlSocketServer: @unchecked Sendable {
             return ControlTransportError.systemCallFailed(operation: "listen", code: err).localizedDescription
         }
 
+        // 在 rename 之前记录临时套接字 inode，消除替换窗口内误记新实例身份的竞态。
+        var boundStat = stat()
+        let gotIdentity = (lstat(tempPath, &boundStat) == 0)
+
         guard rename(tempPath, finalPath) == 0 else {
             let err = errno
             unlink(tempPath)
@@ -502,6 +550,10 @@ final class ControlSocketServer: @unchecked Sendable {
 
         lock.lock()
         listenFD = fd
+        boundDev = gotIdentity ? boundStat.st_dev : 0
+        boundInode = gotIdentity ? boundStat.st_ino : 0
+        hasBoundIdentity = gotIdentity
+        pendingConnections = 0
         isStopping = false
         lock.unlock()
 
@@ -515,14 +567,26 @@ final class ControlSocketServer: @unchecked Sendable {
         lock.lock()
         isStopping = true
         let fd = listenFD
+        let dev = boundDev
+        let inode = boundInode
+        let checkIdentity = hasBoundIdentity
         listenFD = -1
+        hasBoundIdentity = false
         lock.unlock()
 
         if fd >= 0 {
             _ = shutdown(fd, SHUT_RDWR)
             close(fd)
         }
-        unlink(socketURL.path)
+        // 仅在路径仍指向本实例创建的同一 inode 时删除，避免升级重拉时误删新实例套接字。
+        if checkIdentity {
+            var current = stat()
+            if lstat(socketURL.path, &current) == 0,
+               current.st_dev == dev,
+               current.st_ino == inode {
+                unlink(socketURL.path)
+            }
+        }
     }
 
     private func shouldStop() -> Bool {
@@ -531,15 +595,40 @@ final class ControlSocketServer: @unchecked Sendable {
         return isStopping
     }
 
+    private func tryAcquireConnectionSlot() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !isStopping, pendingConnections < Self.MAX_PENDING_CONNECTIONS else {
+            return false
+        }
+        pendingConnections += 1
+        return true
+    }
+
+    private func releaseConnectionSlot() {
+        lock.lock()
+        if pendingConnections > 0 {
+            pendingConnections -= 1
+        }
+        lock.unlock()
+    }
+
     private func acceptLoop(listenFD: Int32) {
         while !shouldStop() {
             let clientFD = accept(listenFD, nil, nil)
             if clientFD < 0 {
                 if errno == EINTR { continue }
                 if shouldStop() { break }
+                // 避免 EMFILE/ENFILE 等持续错误导致 accept 循环 100% CPU 空转。
+                Thread.sleep(forTimeInterval: Self.ACCEPT_ERROR_BACKOFF_SECONDS)
+                continue
+            }
+            guard tryAcquireConnectionSlot() else {
+                close(clientFD)
                 continue
             }
             clientQueue.addOperation { [weak self] in
+                defer { self?.releaseConnectionSlot() }
                 self?.handleClient(clientFD)
             }
         }

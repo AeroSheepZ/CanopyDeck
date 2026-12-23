@@ -81,6 +81,22 @@
         }
       }
     },
+    "%lld / %lld 个项目 · %lld 个运行中 · %lld 个扫描目录": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld / %lld 个项目 · %lld 个运行中 · %lld 个扫描目录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld / %lld projects · %lld running · %lld folders"
+          }
+        }
+      }
+    },
     "GitHub 拒绝了这次请求。未登录的次数有限，过一会儿再试": {
       "localizations": {
         "zh-Hans": {
@@ -125,6 +141,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "GitHub returned %lld"
+          }
+        }
+      }
+    },
+    "JSON 编码失败": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JSON 编码失败"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JSON encoding failed"
           }
         }
       }
@@ -241,6 +273,38 @@
         }
       }
     },
+    "全部包管": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部包管"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All PMs"
+          }
+        }
+      }
+    },
+    "全部项目": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部项目"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All Projects"
+          }
+        }
+      }
+    },
     "关闭提示": {
       "localizations": {
         "zh-Hans": {
@@ -252,7 +316,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dismiss notice"
+            "value": "Dismiss"
           }
         }
       }
@@ -269,6 +333,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Click again to stop"
+          }
+        }
+      }
+    },
+    "写入临时配置文件失败": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写入临时配置文件失败"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to write temporary config file"
           }
         }
       }
@@ -353,6 +433,22 @@
         }
       }
     },
+    "前端服务工具未启用或未运行，请在设置「工具」页检查状态。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前端服务工具未启用或未运行，请在设置「工具」页检查状态。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frontend Services tool is disabled or not running. Check Settings → Tools."
+          }
+        }
+      }
+    },
     "剪贴板": {
       "localizations": {
         "zh-Hans": {
@@ -381,6 +477,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unpin"
+          }
+        }
+      }
+    },
+    "受管 · %@ · PID %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "受管 · %@ · PID %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Managed · %@ · PID %@"
           }
         }
       }
@@ -529,6 +641,22 @@
         }
       }
     },
+    "在编辑器打开": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在编辑器打开"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in Editor"
+          }
+        }
+      }
+    },
     "在访达中显示": {
       "localizations": {
         "zh-Hans": {
@@ -625,6 +753,22 @@
         }
       }
     },
+    "尚未添加目录": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未添加目录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No folders added"
+          }
+        }
+      }
+    },
     "尚未添加项目目录": {
       "localizations": {
         "zh-Hans": {
@@ -636,7 +780,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No project folders yet"
+            "value": "No project folders added"
           }
         }
       }
@@ -721,6 +865,118 @@
         }
       }
     },
+    "已从 %@ 移除 CanopyDeck MCP": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已从 %@ 移除 CanopyDeck MCP"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removed CanopyDeck MCP from %@"
+          }
+        }
+      }
+    },
+    "已修复失效 Skill 软链：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已修复失效 Skill 软链：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repaired broken Skill symlink: %@"
+          }
+        }
+      }
+    },
+    "已停止": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已停止"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped"
+          }
+        }
+      }
+    },
+    "已写入 %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已写入 %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updated %@"
+          }
+        }
+      }
+    },
+    "已卸载 %@ 的 Skill": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已卸载 %@ 的 Skill"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removed Skill for %@"
+          }
+        }
+      }
+    },
+    "已存在非当前应用的 ~/.local/bin/canopy，已取消操作": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已存在非当前应用的 ~/.local/bin/canopy，已取消操作"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/.local/bin/canopy points to another app; cancelled"
+          }
+        }
+      }
+    },
+    "已安装 Skill 至 %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安装 Skill 至 %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installed Skill to %@"
+          }
+        }
+      }
+    },
     "已打开分享": {
       "localizations": {
         "zh-Hans": {
@@ -753,6 +1009,22 @@
         }
       }
     },
+    "已拷贝路径": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已拷贝路径"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Path copied"
+          }
+        }
+      }
+    },
     "已粘贴": {
       "localizations": {
         "zh-Hans": {
@@ -781,6 +1053,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "Taken by %@. Click the shortcut to pick another combination"
+          }
+        }
+      }
+    },
+    "已配置 %@ MCP": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已配置 %@ MCP"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ MCP is configured"
+          }
+        }
+      }
+    },
+    "应用正在 App Translocation 临时目录运行，请先移入「应用程序」后再安装": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用正在 App Translocation 临时目录运行，请先移入「应用程序」后再安装"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App is running from App Translocation; move it to Applications before installing"
+          }
+        }
+      }
+    },
+    "应用正在 App Translocation 临时目录运行，请先移入「应用程序」后再链接": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用正在 App Translocation 临时目录运行，请先移入「应用程序」后再链接"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App is running from App Translocation; move it to Applications before linking"
+          }
+        }
+      }
+    },
+    "当前未从包含内置 SKILL.md 的应用包运行，无法安装 Skill": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前未从包含内置 SKILL.md 的应用包运行，无法安装 Skill"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not running from an app bundle containing SKILL.md; cannot install Skill"
           }
         }
       }
@@ -929,6 +1265,22 @@
         }
       }
     },
+    "扫描目录": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描目录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan Folders"
+          }
+        }
+      }
+    },
     "找不到工具进程 %@": {
       "localizations": {
         "zh-Hans": {
@@ -1041,6 +1393,22 @@
         }
       }
     },
+    "搜索目录名、包名、路径或脚本": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索目录名、包名、路径或脚本"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search folder, package name, path, or script"
+          }
+        }
+      }
+    },
     "搜索项目或脚本": {
       "localizations": {
         "zh-Hans": {
@@ -1057,6 +1425,38 @@
         }
       }
     },
+    "操作失败：前端服务工具不可用": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作失败：前端服务工具不可用"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action failed: Frontend Services tool is unavailable"
+          }
+        }
+      }
+    },
+    "操作软链失败：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作软链失败：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symlink operation failed: %@"
+          }
+        }
+      }
+    },
     "放入暂存架": {
       "localizations": {
         "zh-Hans": {
@@ -1069,6 +1469,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Add to Shelf"
+          }
+        }
+      }
+    },
+    "无法创建 ~/.local/bin：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法创建 ~/.local/bin：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to create ~/.local/bin: %@"
           }
         }
       }
@@ -1313,6 +1729,38 @@
         }
       }
     },
+    "未找到随应用分发的 CanopyMCP 可执行文件：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到随应用分发的 CanopyMCP 可执行文件：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bundled CanopyMCP executable not found: %@"
+          }
+        }
+      }
+    },
+    "未找到随应用分发的 canopy 可执行文件：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到随应用分发的 canopy 可执行文件：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bundled canopy executable not found: %@"
+          }
+        }
+      }
+    },
     "未知操作": {
       "localizations": {
         "zh-Hans": {
@@ -1325,6 +1773,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unknown action"
+          }
+        }
+      }
+    },
+    "未配置 %@ MCP": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未配置 %@ MCP"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ MCP is not configured"
           }
         }
       }
@@ -1490,6 +1954,22 @@
         }
       }
     },
+    "没有匹配的项目": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有匹配的项目"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching projects"
+          }
+        }
+      }
+    },
     "没有匹配的项目或脚本": {
       "localizations": {
         "zh-Hans": {
@@ -1650,6 +2130,22 @@
         }
       }
     },
+    "添加目录…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加目录…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Folder…"
+          }
+        }
+      }
+    },
     "添加项目目录…": {
       "localizations": {
         "zh-Hans": {
@@ -1759,6 +2255,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reads the selected files or folder in the front Finder window; if nothing is selected, reads the folder that window shows."
+          }
+        }
+      }
+    },
+    "目录": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folders"
+          }
+        }
+      }
+    },
+    "目标已存在非当前 CanopyDeck 的配置或软链（或含自定义参数），已取消操作：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目标已存在非当前 CanopyDeck 的配置或软链（或含自定义参数），已取消操作：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Target already contains a non-CanopyDeck entry/link or custom arguments; cancelled: %@"
           }
         }
       }
@@ -1955,6 +2483,54 @@
         }
       }
     },
+    "该 Agent 不支持直接写入 JSON MCP 配置": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该 Agent 不支持直接写入 JSON MCP 配置"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This agent does not support direct JSON MCP configuration"
+          }
+        }
+      }
+    },
+    "该 Agent 不支持直接移除 JSON MCP 配置": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该 Agent 不支持直接移除 JSON MCP 配置"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This agent does not support direct JSON MCP removal"
+          }
+        }
+      }
+    },
+    "读写失败：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读写失败：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read/write failed: %@"
+          }
+        }
+      }
+    },
     "读取 Finder 超时": {
       "localizations": {
         "zh-Hans": {
@@ -2015,6 +2591,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Accessibility"
+          }
+        }
+      }
+    },
+    "运行中": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行中"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Running"
+          }
+        }
+      }
+    },
+    "运行中（未在当前扫描目录）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行中（未在当前扫描目录）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Running (outside configured folders)"
           }
         }
       }
@@ -2223,6 +2831,102 @@
           "stringUnit": {
             "state": "translated",
             "value": "Choose files to share"
+          }
+        }
+      }
+    },
+    "通用 Agent Skills": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通用 Agent Skills"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Universal Agent Skills"
+          }
+        }
+      }
+    },
+    "配置文件不是合法的 JSON 对象，已取消覆盖：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置文件不是合法的 JSON 对象，已取消覆盖：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Config file is not a valid JSON object; left untouched: %@"
+          }
+        }
+      }
+    },
+    "配置文件在写入前已被修改，请刷新后重试": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置文件在写入前已被修改，请刷新后重试"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Config file was modified before write; refresh and try again"
+          }
+        }
+      }
+    },
+    "配置文件已存在，请刷新后重试": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置文件已存在，请刷新后重试"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Config file already exists; refresh and try again"
+          }
+        }
+      }
+    },
+    "配置文件是软链（如 dotfiles 托管），未自动覆盖：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置文件是软链（如 dotfiles 托管），未自动覆盖：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Config file is a symlink (e.g. dotfiles); left untouched: %@"
+          }
+        }
+      }
+    },
+    "重启服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重启服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restart Service"
           }
         }
       }

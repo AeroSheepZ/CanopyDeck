@@ -274,4 +274,242 @@ struct PortControlTests {
         #expect(!store.settings.assistantAllowedCommandIDs.contains(grantID))
         #expect(store.settings.assistantAllowedCommandIDs.contains(otherID))
     }
+
+    @Test("listPorts 与端口面板按启动时间指纹回填受管服务归属信息，防 PID 复用并在隐藏 services.refresh 时脱敏")
+    @MainActor
+    func testPortsAnnotatedWithManagedService() async throws {
+        @MainActor
+        final class TestState {
+            var hidden: Set<String> = []
+            var currentPorts: [ListeningPort] = []
+        }
+
+        let state = TestState()
+        let kernel = Kernel()
+        kernel.settingsProvider = { UserSettings(assistantHiddenCommandIDs: state.hidden) }
+        PortServiceAssociation.install(on: kernel)
+
+        let managedPort = ListeningPort(
+            pid: 2001,
+            port: 3000,
+            bindAddresses: ["127.0.0.1"],
+            families: ["IPv4"],
+            isLoopback: true,
+            isSystemProcess: false,
+            processName: "node",
+            executablePath: "/opt/homebrew/bin/node",
+            workingDirectory: "/code/web",
+            openURL: "http://127.0.0.1:3000",
+            startTimeSec: 1_700_000_100,
+            startTimeUsec: 456
+        )
+        let reusedPort = ListeningPort(
+            pid: 2001,
+            port: 3000,
+            bindAddresses: ["127.0.0.1"],
+            families: ["IPv4"],
+            isLoopback: true,
+            isSystemProcess: false,
+            processName: "other",
+            executablePath: "/usr/bin/other",
+            workingDirectory: "/tmp",
+            openURL: "http://127.0.0.1:3000",
+            startTimeSec: 1_700_000_999,
+            startTimeUsec: 456
+        )
+        let zeroFingerprintPort = ListeningPort(
+            pid: 2002,
+            port: 5432,
+            bindAddresses: ["127.0.0.1"],
+            families: ["IPv4"],
+            isLoopback: true,
+            isSystemProcess: false,
+            processName: "postgres",
+            executablePath: "/opt/homebrew/bin/postgres",
+            workingDirectory: "/var/db",
+            openURL: "http://127.0.0.1:5432",
+            startTimeSec: 0,
+            startTimeUsec: 0
+        )
+        let service = ManagedService(
+            id: "0123456789abcdef",
+            projectName: "web-app",
+            projectPath: "/code/web",
+            script: "dev",
+            packageManager: .pnpm,
+            pid: 2001,
+            pgid: 2001,
+            startTimeSec: 1_700_000_100,
+            startTimeUsec: 456,
+            startedBy: .ai,
+            startedAt: 100,
+            ports: [managedPort],
+            openURL: managedPort.openURL,
+            logPath: "/tmp/0123456789abcdef.log",
+            isRunning: true
+        )
+
+        state.currentPorts = [managedPort, zeroFingerprintPort]
+        kernel.replaceCommands(owner: BuiltInPluginIDs.services, with: [
+            CommandContribution(
+                id: AssistantCommandPolicy.servicesRefresh,
+                ownerID: BuiltInPluginIDs.services,
+                title: "刷新服务",
+                systemImage: "arrow.clockwise"
+            ) { _ in CommandRunResult(message: "ok", isFailure: false) }
+        ])
+        kernel.replaceCommands(owner: BuiltInPluginIDs.ports, with: [
+            CommandContribution(
+                id: AssistantCommandPolicy.portsRefresh,
+                ownerID: BuiltInPluginIDs.ports,
+                title: "刷新端口",
+                systemImage: "arrow.clockwise"
+            ) { _ in
+                kernel.replacePorts(owner: BuiltInPluginIDs.ports, with: state.currentPorts)
+                return CommandRunResult(message: "ok", isFailure: false)
+            }
+        ])
+        kernel.storeItems([
+            ResultItem(id: "2001:3000", title: ":3000 · node", subtitle: "PID 2001 · 127.0.0.1"),
+            ResultItem(id: "2002:5432", title: ":5432 · postgres", subtitle: "PID 2002 · 127.0.0.1")
+        ], for: BuiltInPluginIDs.portsPanel)
+
+        kernel.replaceServicesSnapshot(
+            owner: BuiltInPluginIDs.services,
+            with: ServicesSnapshot(scanDirectories: ["/code"], projects: [], services: [service])
+        )
+        kernel.replacePorts(owner: BuiltInPluginIDs.ports, with: state.currentPorts)
+
+        // services.refresh 开放时按启动时间指纹标注归属。
+        let listResp = await KernelControlServer.handle(
+            request: ControlRequest(id: "annotated", op: .listPorts(loopbackOnly: false)),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        if case .ports(let ports) = listResp.payload {
+            let web = try #require(ports.first { $0.port == 3000 })
+            let db = try #require(ports.first { $0.port == 5432 })
+            #expect(web.managedServiceID == service.id)
+            #expect(web.managedServiceLabel == "web-app (dev)")
+            #expect(db.managedServiceID == nil)
+            #expect(db.managedServiceLabel == nil)
+        } else {
+            Issue.record("expected ports payload")
+        }
+
+        // PID 复用（startTimeSec 不一致）不得误标。
+        state.currentPorts = [reusedPort, zeroFingerprintPort]
+        let reusedResp = await KernelControlServer.handle(
+            request: ControlRequest(id: "reused", op: .listPorts(loopbackOnly: false)),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        if case .ports(let ports) = reusedResp.payload {
+            let web = try #require(ports.first { $0.port == 3000 })
+            #expect(web.managedServiceID == nil)
+            #expect(web.managedServiceLabel == nil)
+        } else {
+            Issue.record("expected ports payload")
+        }
+
+        // 隐藏 services.refresh 后，listPorts 不得泄露受管服务 ID/名称。
+        state.currentPorts = [managedPort, zeroFingerprintPort]
+        state.hidden = [AssistantCommandPolicy.servicesRefresh]
+        let redactedResp = await KernelControlServer.handle(
+            request: ControlRequest(id: "redacted", op: .listPorts(loopbackOnly: false)),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        if case .ports(let ports) = redactedResp.payload {
+            let web = try #require(ports.first { $0.port == 3000 })
+            #expect(web.managedServiceID == nil)
+            #expect(web.managedServiceLabel == nil)
+        } else {
+            Issue.record("expected ports payload")
+        }
+        state.hidden = []
+
+        let annotatedItems = kernel.items(for: BuiltInPluginIDs.portsPanel)
+        let webSubtitle = annotatedItems.first { $0.id == "2001:3000" }?.subtitle ?? ""
+        #expect(webSubtitle == "受管 · web-app (dev) · PID 2001" || webSubtitle == "Managed · web-app (dev) · PID 2001")
+        #expect(!webSubtitle.contains("127.0.0.1"))
+        #expect(annotatedItems.first { $0.id == "2002:5432" }?.subtitle.contains("web-app") == false)
+
+        // 重复 ListeningPort.id 输入（不同指纹）不得崩溃宿主，且严格保留首条指纹以匹配受管服务。
+        let dupPortFirst = ListeningPort(
+            pid: 2001,
+            port: 3000,
+            bindAddresses: ["127.0.0.1"],
+            families: ["IPv4"],
+            isLoopback: true,
+            isSystemProcess: false,
+            processName: "node",
+            executablePath: "/opt/homebrew/bin/node",
+            workingDirectory: "/Users/test/web-app",
+            openURL: "http://127.0.0.1:3000",
+            startTimeSec: 1_700_001_000,
+            startTimeUsec: 111
+        )
+        let dupPortSecond = ListeningPort(
+            pid: 2001,
+            port: 3000,
+            bindAddresses: ["127.0.0.1"],
+            families: ["IPv4"],
+            isLoopback: true,
+            isSystemProcess: false,
+            processName: "other",
+            executablePath: "/opt/homebrew/bin/other",
+            workingDirectory: "/Users/test/other",
+            openURL: "http://127.0.0.1:3000",
+            startTimeSec: 1_700_001_000,
+            startTimeUsec: 999
+        )
+        // startTimeSec 相同但 startTimeUsec 不同不应误配；超长项目/脚本名截断后仍保留 PID。
+        let mismatchedUsec = ListeningPort(
+            pid: 2001,
+            port: 3000,
+            bindAddresses: ["127.0.0.1"],
+            families: ["IPv4"],
+            isLoopback: true,
+            isSystemProcess: false,
+            processName: "node",
+            executablePath: "/opt/homebrew/bin/node",
+            workingDirectory: "/Users/test/web-app",
+            openURL: "http://127.0.0.1:3000",
+            startTimeSec: 1_700_001_000,
+            startTimeUsec: 999
+        )
+        let longService = ManagedService(
+            id: "svc-long",
+            projectName: "very-long-monorepo-application-name",
+            projectPath: "/Users/test/long",
+            script: "development-server-local-preview",
+            packageManager: .pnpm,
+            pid: 2001,
+            pgid: 2001,
+            startTimeSec: 1_700_001_000,
+            startTimeUsec: 111,
+            startedBy: .user,
+            startedAt: 2_000,
+            ports: [dupPortFirst],
+            logPath: "/tmp/svc-long.log"
+        )
+        kernel.replaceServicesSnapshot(
+            owner: BuiltInPluginIDs.services,
+            with: ServicesSnapshot(scanDirectories: [], projects: [], services: [longService])
+        )
+        kernel.replacePorts(owner: BuiltInPluginIDs.ports, with: [dupPortFirst, dupPortSecond])
+        let dupItems = kernel.items(for: BuiltInPluginIDs.portsPanel)
+        let expectedFirstSubtitle = PortServiceAssociation.subtitle(for: longService, pid: 2001)
+        #expect(dupItems.count == 2)
+        #expect(dupItems.first?.subtitle == expectedFirstSubtitle)
+        #expect(PortServiceAssociation.annotatePorts([mismatchedUsec], with: [longService]).first?.managedServiceID == nil)
+        #expect(expectedFirstSubtitle.contains("PID 2001"))
+        #expect(expectedFirstSubtitle.count <= 60)
+
+        // 清空服务后端口面板标注必须即时撤回。
+        kernel.clearOwner(BuiltInPluginIDs.services)
+        let clearedItems = kernel.items(for: BuiltInPluginIDs.portsPanel)
+        #expect(clearedItems.first { $0.id == "2001:3000" }?.subtitle == "PID 2001 · 127.0.0.1")
+    }
 }

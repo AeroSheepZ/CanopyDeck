@@ -234,6 +234,15 @@ public enum ProjectScanner {
         return manifestName ?? directory
     }
 
+    /// 读取指定目录 `package.json` 的有效脚本名（复用 `O_NOFOLLOW` 与 `MAX_PACKAGE_JSON_BYTES` 限制）。
+    public static func readScripts(at directory: String) -> [String]? {
+        let packageJSONPath = (directory as NSString).appendingPathComponent("package.json")
+        guard let manifest = readPackageManifest(at: packageJSONPath) else {
+            return nil
+        }
+        return sortScripts(manifest.scripts)
+    }
+
     private struct PackageManifest {
         let name: String?
         let scripts: [String]
@@ -515,7 +524,7 @@ public enum ProjectScanner {
                     guard candidate.hasPrefix(canonicalWorkspace + "/") else { return true }
                     let relative = String(candidate.dropFirst(canonicalWorkspace.count + 1))
                     let relSegments = relative.split(separator: "/").map(String.init)
-                    return !matchSegments(excludeSegments, segIndex: 0, path: relSegments, pathIndex: 0)
+                    return !matchSegments(excludeSegments, pattern: relSegments)
                 }
             } else {
                 let includeSegments = normalizePattern(trimmed)
@@ -671,23 +680,31 @@ public enum ProjectScanner {
         return canonical
     }
 
-    private static func matchSegments(_ pattern: [String], segIndex: Int, path: [String], pathIndex: Int) -> Bool {
-        if segIndex == pattern.count { return pathIndex == path.count }
-        let seg = pattern[segIndex]
-        if seg == "**" {
-            if matchSegments(pattern, segIndex: segIndex + 1, path: path, pathIndex: pathIndex) {
+    private static func matchSegments(_ pattern: [String], pattern path: [String]) -> Bool {
+        var failed = Set<Int>()
+        let stride = path.count + 1
+        func match(_ segIndex: Int, _ pathIndex: Int) -> Bool {
+            if segIndex == pattern.count { return pathIndex == path.count }
+            let key = segIndex * stride + pathIndex
+            if failed.contains(key) { return false }
+            let seg = pattern[segIndex]
+            if seg == "**" {
+                if match(segIndex + 1, pathIndex) {
+                    return true
+                }
+                if pathIndex < path.count && match(segIndex, pathIndex + 1) {
+                    return true
+                }
+                failed.insert(key)
+                return false
+            }
+            if pathIndex < path.count && wildcardMatch(pattern: seg, text: path[pathIndex]) && match(segIndex + 1, pathIndex + 1) {
                 return true
             }
-            if pathIndex < path.count {
-                return matchSegments(pattern, segIndex: segIndex, path: path, pathIndex: pathIndex + 1)
-            }
+            failed.insert(key)
             return false
         }
-        guard pathIndex < path.count else { return false }
-        if wildcardMatch(pattern: seg, text: path[pathIndex]) {
-            return matchSegments(pattern, segIndex: segIndex + 1, path: path, pathIndex: pathIndex + 1)
-        }
-        return false
+        return match(0, 0)
     }
 
     private static func wildcardMatch(pattern: String, text: String) -> Bool {

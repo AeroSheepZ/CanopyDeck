@@ -1,20 +1,27 @@
 import AppKit
 import CanopyDeckKit
 
-/// 按偏好决定 Dock 与顶部菜单。隐藏时平时是状态项；设置窗口打开期间改为普通应用。
+/// 按偏好决定 Dock 与顶部菜单。隐藏时平时是状态项；设置或项目列表窗口打开期间改为普通应用。
 @MainActor
 enum AppActivation {
     private static var settingsWindowVisible = false
+    private static var projectsWindowVisible = false
 
     static func setSettingsWindowVisible(_ visible: Bool) {
         settingsWindowVisible = visible
         apply()
     }
 
-    /// 读取当前偏好。设置窗口仍然开着时，即使选择隐藏，也保持普通应用。
+    static func setProjectsWindowVisible(_ visible: Bool) {
+        projectsWindowVisible = visible
+        apply()
+    }
+
+    /// 读取当前偏好。仍有 L3 独立窗口打开时，即使选择隐藏，也保持普通应用。
     static func apply() {
         let hide = SettingsStore.shared.settings.hideDockIcon
-        let policy: NSApplication.ActivationPolicy = (hide && !settingsWindowVisible) ? .accessory : .regular
+        let hasWindow = settingsWindowVisible || projectsWindowVisible
+        let policy: NSApplication.ActivationPolicy = (hide && !hasWindow) ? .accessory : .regular
         guard NSApp.activationPolicy() != policy else { return }
         NSApp.setActivationPolicy(policy)
     }

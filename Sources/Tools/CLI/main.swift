@@ -52,7 +52,7 @@ enum CanopyCLIMain {
             } else {
                 let code = response.error?.code.rawValue ?? ControlErrorCode.transportError.rawValue
                 let message = response.error?.message ?? ProcessLocalization.string("未知错误", bundle: .module)
-                writeStderr("[\(code)] \(message)")
+                writeStderr("[\(code)] \(TerminalTextSanitizer.sanitize(message, collapseNewlines: false))")
             }
 
             if response.ok {
@@ -65,15 +65,23 @@ enum CanopyCLIMain {
     static func parse(_ args: [String]) -> Result<Invocation, ParseError> {
         var json = false
         var positional: [String] = []
-        var index = 0
-        while index < args.count {
-            let arg = args[index]
-            if arg == "--json" {
+        var valueFlagNext = false
+        var stopOptionParsing = false
+        let valueFlags: Set<String> = ["--path", "--limit", "--start-sec", "--start-usec", "--query", "--lines"]
+        for arg in args {
+            if !stopOptionParsing && !valueFlagNext && arg == "--" {
+                stopOptionParsing = true
+                continue
+            }
+            if !stopOptionParsing && !valueFlagNext && arg == "--json" {
                 json = true
-                index += 1
-            } else {
-                positional.append(arg)
-                index += 1
+                continue
+            }
+            positional.append(arg)
+            if valueFlagNext {
+                valueFlagNext = false
+            } else if !stopOptionParsing && valueFlags.contains(arg) {
+                valueFlagNext = true
             }
         }
 
@@ -215,79 +223,11 @@ enum CanopyCLIMain {
     private static let MAX_SERVICE_LOG_LINES = 500
 
     private static func sanitizeTSVField(_ text: String) -> String {
-        sanitizeTerminalText(text, collapseNewlines: true)
+        TerminalTextSanitizer.sanitizeTSVField(text)
     }
 
-    /// 剥离 ANSI CSI/OSC 转义序列与 C0/C1/行分隔控制字符；未闭合序列有界回退避免吞掉后续输出。
     private static func sanitizeTerminalText(_ text: String, collapseNewlines: Bool) -> String {
-        let scalars = Array(text.unicodeScalars)
-        var output = String.UnicodeScalarView()
-        var index = 0
-        while index < scalars.count {
-            let scalar = scalars[index]
-            if scalar.value == 0x1B {
-                if index + 1 < scalars.count && scalars[index + 1].value == 0x5B {
-                    var scan = index + 2
-                    var terminated = false
-                    while scan < scalars.count && scan - (index + 2) < 64 {
-                        let code = scalars[scan].value
-                        if code == 0x0A || code == 0x0D || code == 0x1B { break }
-                        scan += 1
-                        if (0x40...0x7E).contains(code) {
-                            terminated = true
-                            break
-                        }
-                    }
-                    index = terminated ? scan : index + 2
-                    continue
-                }
-                if index + 1 < scalars.count && scalars[index + 1].value == 0x5D {
-                    var scan = index + 2
-                    var terminated = false
-                    while scan < scalars.count && scan - (index + 2) < 256 {
-                        let code = scalars[scan].value
-                        if code == 0x0A || code == 0x0D { break }
-                        if code == 0x07 {
-                            scan += 1
-                            terminated = true
-                            break
-                        }
-                        if code == 0x1B && scan + 1 < scalars.count && scalars[scan + 1].value == 0x5C {
-                            scan += 2
-                            terminated = true
-                            break
-                        }
-                        scan += 1
-                    }
-                    index = terminated ? scan : index + 2
-                    continue
-                }
-                index += 1
-                continue
-            }
-            let value = scalar.value
-            if value == 0x0A || value == 0x0D || value == 0x2028 || value == 0x2029 {
-                if collapseNewlines {
-                    output.append(Unicode.Scalar(0x20)!)
-                } else if value == 0x0A {
-                    output.append(scalar)
-                }
-                index += 1
-                continue
-            }
-            if value == 0x09 {
-                output.append(collapseNewlines ? Unicode.Scalar(0x20)! : scalar)
-                index += 1
-                continue
-            }
-            if value < 0x20 || (value >= 0x7F && value <= 0x9F) {
-                index += 1
-                continue
-            }
-            output.append(scalar)
-            index += 1
-        }
-        return String(output)
+        TerminalTextSanitizer.sanitize(text, collapseNewlines: collapseNewlines)
     }
 
     private static func parsePortStop(_ args: [String], json: Bool) -> Result<Invocation, ParseError> {
@@ -366,7 +306,7 @@ enum CanopyCLIMain {
     private static func parseServices(_ args: [String], json: Bool) -> Result<Invocation, ParseError> {
         guard let action = args.first else {
             return .failure(ParseError(
-                message: ProcessLocalization.string("用法：canopy services <list|projects|ensure|stop|logs> ...", bundle: .module),
+                message: ProcessLocalization.string("用法：canopy services <list|projects|ensure|restart|stop|logs> ...", bundle: .module),
                 json: json
             ))
         }
@@ -412,6 +352,29 @@ enum CanopyCLIMain {
             }
             return .success(Invocation(
                 command: .operation(.ensureService(project: rest[0], script: rest[1], source: .ai)),
+                json: json
+            ))
+
+        case "restart":
+            var positional: [String] = []
+            for arg in rest {
+                if arg.hasPrefix("-") {
+                    return .failure(ParseError(
+                        message: ProcessLocalization.string("未知参数：%@", bundle: .module, arg),
+                        json: json
+                    ))
+                } else {
+                    positional.append(arg)
+                }
+            }
+            guard positional.count == 1, !positional[0].isEmpty else {
+                return .failure(ParseError(
+                    message: ProcessLocalization.string("用法：canopy services restart <serviceID>", bundle: .module),
+                    json: json
+                ))
+            }
+            return .success(Invocation(
+                command: .operation(.restartService(serviceID: positional[0])),
                 json: json
             ))
 
@@ -534,25 +497,29 @@ enum CanopyCLIMain {
                 return ProcessLocalization.string("没有正在登记的状态", bundle: .module)
             }
             return statuses.map { status in
-                var header = "\(status.ownerName)\t\(status.level.rawValue)"
-                if !status.indicator.isEmpty {
-                    header += "\t\(status.indicator)"
+                let owner = sanitizeTSVField(status.ownerName)
+                let indicator = sanitizeTSVField(status.indicator)
+                var header = "\(owner)\t\(status.level.rawValue)"
+                if !indicator.isEmpty {
+                    header += "\t\(indicator)"
                 }
                 var lines = [header]
                 if !status.detail.isEmpty {
-                    lines.append(status.detail)
+                    lines.append(sanitizeTSVField(status.detail))
                 } else if status.figures.isEmpty, !status.text.isEmpty, status.text != status.ownerName, status.text != status.indicator {
-                    lines.append(status.text)
+                    lines.append(sanitizeTSVField(status.text))
                 }
                 for reading in status.readings {
-                    lines.append("\(reading.label)\t\(reading.value)")
+                    lines.append("\(sanitizeTSVField(reading.label))\t\(sanitizeTSVField(reading.value))")
                 }
                 for figure in status.figures {
+                    let label = sanitizeTSVField(figure.label)
+                    let detail = sanitizeTSVField(figure.detail)
                     if figure.rows.isEmpty {
-                        lines.append(figure.detail.isEmpty ? figure.label : "\(figure.label)\t\(figure.detail)")
+                        lines.append(detail.isEmpty ? label : "\(label)\t\(detail)")
                     } else {
-                        lines.append(figure.label)
-                        lines.append(contentsOf: figure.rows.map { "\($0.name)\t\($0.value)" })
+                        lines.append(label)
+                        lines.append(contentsOf: figure.rows.map { "\(sanitizeTSVField($0.name))\t\(sanitizeTSVField($0.value))" })
                     }
                 }
                 return lines.joined(separator: "\n")
@@ -576,6 +543,13 @@ enum CanopyCLIMain {
                 }
                 if !entry.workingDirectory.isEmpty {
                     fields.append(sanitizeTSVField(entry.workingDirectory))
+                }
+                if let serviceID = entry.managedServiceID,
+                   let label = entry.managedServiceLabel,
+                   !serviceID.isEmpty,
+                   !label.isEmpty {
+                    fields.append("service_id=\(sanitizeTSVField(serviceID))")
+                    fields.append("service_label=\(sanitizeTSVField(label))")
                 }
                 return fields.joined(separator: "\t")
             }.joined(separator: "\n")
@@ -644,7 +618,7 @@ enum CanopyCLIMain {
 
     private static func usageText() -> String {
         ProcessLocalization.string(
-            "用法：canopy <ping|plugins|commands|call|status|logs|ports|port-stop|services> [--json]\n  ping                                                             检查运行状态与协议版本\n  plugins                                                          列出插件与启用状态\n  commands                                                         列出对本机助手开放的命令\n  call <commandID> [--path p]                                      执行已开放命令\n  status [--no-alerts]                                             读取状态摘要\n  logs [--limit n]                                                 读取最近日志\n  ports [--loopback]                                               列出监听 TCP 端口\n  port-stop <pid> <port> [--force] [--start-sec n --start-usec n]  停止监听进程（需在助手页显式开启）\n  services list                                                    列出运行中的受管前端服务\n  services projects [--query q]                                    列出已扫描的前端项目与脚本\n  services ensure <project> <script>                               幂等启动或复用前端服务\n  services stop <serviceID> [--force]                              停止受管服务（--force 需在助手页开启）\n  services logs <serviceID> [--lines n]                            读取受管服务日志尾",
+            "用法：canopy <ping|plugins|commands|call|status|logs|ports|port-stop|services> [--json]\n  ping                                                             检查运行状态与协议版本\n  plugins                                                          列出插件与启用状态\n  commands                                                         列出对本机助手开放的命令\n  call <commandID> [--path p]                                      执行已开放命令\n  status [--no-alerts]                                             读取状态摘要\n  logs [--limit n]                                                 读取最近日志\n  ports [--loopback]                                               列出监听 TCP 端口\n  port-stop <pid> <port> [--force] [--start-sec n --start-usec n]  停止监听进程（需在助手页显式开启）\n  services list                                                    列出运行中的受管前端服务\n  services projects [--query q]                                    列出已扫描的前端项目与脚本\n  services ensure <project> <script>                               幂等启动或复用前端服务\n  services restart <serviceID>                                     原子重启运行中的受管服务\n  services stop <serviceID> [--force]                              停止受管服务（--force 需在助手页开启）\n  services logs <serviceID> [--lines n]                            读取受管服务日志尾",
             bundle: .module
         )
     }

@@ -110,6 +110,15 @@ for tool in "${TOOLS[@]}"; do
     cp "${BIN_DIR}/${tool}" "${MACOS_DIR}/${tool}"
 done
 
+# 随应用内置仓库内薄 Skill，供设置窗「助手」页一键软链安装到各 Agent（逐级拒绝软链并显式限定 0644）
+SKILL_SRC="${PROJECT_DIR}/skills/canopy/SKILL.md"
+if [[ -L "${PROJECT_DIR}/skills" || -L "${PROJECT_DIR}/skills/canopy" || -L "${SKILL_SRC}" || ! -f "${SKILL_SRC}" ]]; then
+    echo "错误：缺少或非普通内置 Skill 文件（${SKILL_SRC}）" >&2
+    exit 1
+fi
+mkdir -p "${RESOURCES_DIR}/skills/canopy"
+install -m 0644 "${SKILL_SRC}" "${RESOURCES_DIR}/skills/canopy/SKILL.md"
+
 # 确保主程序包含 @executable_path/../Frameworks 搜索路径，以定位 Sparkle.framework
 MAIN_BIN="${MACOS_DIR}/${APP_NAME}"
 if ! otool -l "${MAIN_BIN}" | grep -q "@executable_path/../Frameworks"; then

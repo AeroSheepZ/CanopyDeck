@@ -49,6 +49,70 @@
         }
       }
     },
+    "%@: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: %@"
+          }
+        }
+      }
+    },
+    "%lld / %lld 个项目 · %lld 个运行中 · %lld 个扫描目录": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld / %lld 个项目 · %lld 个运行中 · %lld 个扫描目录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld / %lld projects · %lld running · %lld folders"
+          }
+        }
+      }
+    },
+    "; ": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "；"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "; "
+          }
+        }
+      }
+    },
+    "Agent 集成": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent 集成"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent Integrations"
+          }
+        }
+      }
+    },
     "CanopyDeck 需要管理员权限才能写入「应用程序」。": {
       "localizations": {
         "zh-Hans": {
@@ -65,6 +129,22 @@
         }
       }
     },
+    "Skill 以软链安装，仅移除指向当前应用的链接；MCP 仅写入 Cursor / Gemini 的合法 JSON，Claude / Codex 复制官方命令。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skill 以软链安装，仅移除指向当前应用的链接；MCP 仅写入 Cursor / Gemini 的合法 JSON，Claude / Codex 复制官方命令。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skills install as symlinks and only remove links pointing to this app. MCP writes only valid JSON for Cursor / Gemini; Claude / Codex copy the official command."
+          }
+        }
+      }
+    },
     "owner/repo，或 GitHub 仓库链接": {
       "localizations": {
         "zh-Hans": {
@@ -77,6 +157,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "owner/repo, or a GitHub repository URL"
+          }
+        }
+      }
+    },
+    "~/.local/bin 尚未加入登录 PATH": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/.local/bin 尚未加入登录 PATH"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/.local/bin is not in your login PATH"
           }
         }
       }
@@ -178,6 +274,38 @@
         }
       }
     },
+    "不可用": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不可用"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unavailable"
+          }
+        }
+      }
+    },
+    "临时目录": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "临时目录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translocated"
+          }
+        }
+      }
+    },
     "交互时序": {
       "localizations": {
         "zh-Hans": {
@@ -242,6 +370,38 @@
         }
       }
     },
+    "依赖的服务「%@」已关闭，现在不运行。开关仍是启用偏好：可以关掉，不能在服务关闭时打开。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "依赖的服务「%@」已关闭，现在不运行。开关仍是启用偏好：可以关掉，不能在服务关闭时打开。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Required service \"%@\" is disabled and not running. This switch keeps your preference: you can turn it off, but not on while the service is off."
+          }
+        }
+      }
+    },
+    "修复": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修复"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repair"
+          }
+        }
+      }
+    },
     "偏好": {
       "localizations": {
         "zh-Hans": {
@@ -254,6 +414,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Preferences"
+          }
+        }
+      }
+    },
+    "停止服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop Service"
           }
         }
       }
@@ -286,6 +462,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Select All"
+          }
+        }
+      }
+    },
+    "全部": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All"
+          }
+        }
+      }
+    },
+    "全部项目": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部项目"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All Projects"
           }
         }
       }
@@ -404,6 +612,38 @@
         }
       }
     },
+    "冲突": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "冲突"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conflict"
+          }
+        }
+      }
+    },
+    "列出监听端口与受管服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列出监听端口与受管服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List listening ports and managed services"
+          }
+        }
+      }
+    },
     "刘海": {
       "localizations": {
         "zh-Hans": {
@@ -480,6 +720,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Delete"
+          }
+        }
+      }
+    },
+    "刷新": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh"
           }
         }
       }
@@ -629,6 +885,22 @@
         }
       }
     },
+    "可用": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可用"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready"
+          }
+        }
+      }
+    },
     "右耳翼": {
       "localizations": {
         "zh-Hans": {
@@ -645,6 +917,22 @@
         }
       }
     },
+    "同时控制 canopy CLI 与 CanopyMCP 可见并可执行的命令。关闭不影响菜单栏面板和快捷键；工具页停用的工具不会出现。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同时控制 canopy CLI 与 CanopyMCP 可见并可执行的命令。关闭不影响菜单栏面板和快捷键；工具页停用的工具不会出现。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controls commands visible and executable via canopy CLI and CanopyMCP. Turning one off does not affect the menu bar popover or shortcuts; disabled tools are omitted."
+          }
+        }
+      }
+    },
     "命令行": {
       "localizations": {
         "zh-Hans": {
@@ -657,6 +945,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "CLI"
+          }
+        }
+      }
+    },
+    "命令行与 Skill": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命令行与 Skill"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CLI & Skill"
           }
         }
       }
@@ -741,6 +1045,22 @@
         }
       }
     },
+    "失效": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "失效"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Broken"
+          }
+        }
+      }
+    },
     "好": {
       "localizations": {
         "zh-Hans": {
@@ -753,6 +1073,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "OK"
+          }
+        }
+      }
+    },
+    "存在其他或含自定义参数（args/env/disabled）的 canopydeck 条目，未自动覆盖": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存在其他或含自定义参数（args/env/disabled）的 canopydeck 条目，未自动覆盖"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Existing canopydeck entry points elsewhere or includes custom args/env/disabled fields; left untouched"
           }
         }
       }
@@ -801,6 +1137,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "The disk image was ejected. Open the DMG again, then install."
+          }
+        }
+      }
+    },
+    "安装至已检测": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装至已检测"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install for Detected"
           }
         }
       }
@@ -902,6 +1254,22 @@
         }
       }
     },
+    "已修复失效软链并链接至 ~/.local/bin/canopy": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已修复失效软链并链接至 ~/.local/bin/canopy"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repaired dangling symlink and linked to ~/.local/bin/canopy"
+          }
+        }
+      }
+    },
     "已停用。打开开关后，下面的设置才会生效。": {
       "localizations": {
         "zh-Hans": {
@@ -914,6 +1282,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Disabled. Turn the switch on for the settings below to apply."
+          }
+        }
+      }
+    },
+    "已内置": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已内置"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bundled"
+          }
+        }
+      }
+    },
+    "已卸载 ~/.local/bin/canopy": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已卸载 ~/.local/bin/canopy"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removed ~/.local/bin/canopy"
           }
         }
       }
@@ -934,6 +1334,22 @@
         }
       }
     },
+    "已安装或确认 %lld 个已检测 Agent 的 Skill": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安装或确认 %lld 个已检测 Agent 的 Skill"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installed or verified Skill for %lld detected agent(s)"
+          }
+        }
+      }
+    },
     "已拒绝": {
       "localizations": {
         "zh-Hans": {
@@ -946,6 +1362,134 @@
           "stringUnit": {
             "state": "translated",
             "value": "Denied"
+          }
+        }
+      }
+    },
+    "已拷贝 %@ MCP 添加命令": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已拷贝 %@ MCP 添加命令"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied %@ MCP add command"
+          }
+        }
+      }
+    },
+    "已拷贝 CLI 路径": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已拷贝 CLI 路径"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CLI path copied"
+          }
+        }
+      }
+    },
+    "已拷贝 Codex TOML 配置": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已拷贝 Codex TOML 配置"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied Codex TOML snippet"
+          }
+        }
+      }
+    },
+    "已拷贝 MCP JSON 配置": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已拷贝 MCP JSON 配置"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MCP JSON config copied"
+          }
+        }
+      }
+    },
+    "已拷贝 MCP 路径": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已拷贝 MCP 路径"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MCP path copied"
+          }
+        }
+      }
+    },
+    "已拷贝 PATH 导出命令": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已拷贝 PATH 导出命令"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied PATH export command"
+          }
+        }
+      }
+    },
+    "已拷贝 SKILL.md 路径": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已拷贝 SKILL.md 路径"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied SKILL.md path"
+          }
+        }
+      }
+    },
+    "已拷贝命令": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已拷贝命令"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied command"
           }
         }
       }
@@ -998,6 +1542,22 @@
         }
       }
     },
+    "已检测到": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已检测到"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detected"
+          }
+        }
+      }
+    },
     "已经拒绝过，系统不会再问第二次。": {
       "localizations": {
         "zh-Hans": {
@@ -1026,6 +1586,118 @@
           "stringUnit": {
             "state": "translated",
             "value": "Taken by %@"
+          }
+        }
+      }
+    },
+    "已配置": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已配置"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configured"
+          }
+        }
+      }
+    },
+    "已链接": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已链接"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linked"
+          }
+        }
+      }
+    },
+    "已链接至 ~/.local/bin/canopy": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已链接至 ~/.local/bin/canopy"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linked to ~/.local/bin/canopy"
+          }
+        }
+      }
+    },
+    "常用命令": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "常用命令"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Commands"
+          }
+        }
+      }
+    },
+    "幂等启动或复用前端服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "幂等启动或复用前端服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start or reuse a frontend dev server"
+          }
+        }
+      }
+    },
+    "开放命令权限": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开放命令权限"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Command Permissions"
+          }
+        }
+      }
+    },
+    "当前未从包含内置 SKILL.md 的应用包运行": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前未从包含内置 SKILL.md 的应用包运行"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not running from an app bundle containing SKILL.md"
           }
         }
       }
@@ -1094,6 +1766,38 @@
         }
       }
     },
+    "成功 %lld 个，失败 %lld 个：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "成功 %lld 个，失败 %lld 个：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Succeeded: %lld, failed: %lld: %@"
+          }
+        }
+      }
+    },
+    "手动配置": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手动配置"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manual"
+          }
+        }
+      }
+    },
     "打开": {
       "localizations": {
         "zh-Hans": {
@@ -1122,6 +1826,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "When on, the Dock icon stays hidden. It reappears while Settings is open so the menu bar is usable."
+          }
+        }
+      }
+    },
+    "打开目录": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开目录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show in Finder"
           }
         }
       }
@@ -1186,6 +1906,102 @@
           "stringUnit": {
             "state": "translated",
             "value": "Scan Folders"
+          }
+        }
+      }
+    },
+    "拷贝": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy"
+          }
+        }
+      }
+    },
+    "拷贝 JSON": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝 JSON"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy JSON"
+          }
+        }
+      }
+    },
+    "拷贝 TOML": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝 TOML"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy TOML"
+          }
+        }
+      }
+    },
+    "拷贝 export": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝 export"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy export"
+          }
+        }
+      }
+    },
+    "拷贝命令": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝命令"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Command"
+          }
+        }
+      }
+    },
+    "拷贝路径": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝路径"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Path"
           }
         }
       }
@@ -1301,6 +2117,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "排在前面的工具，在菜单栏面板的切换条里也排在前面。"
+          }
+        }
+      }
+    },
+    "推荐用 claude mcp add 写入": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推荐用 claude mcp add 写入"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use claude mcp add to register"
+          }
+        }
+      }
+    },
+    "推荐用 codex mcp add 或 TOML 写入": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推荐用 codex mcp add 或 TOML 写入"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use codex mcp add or TOML snippet"
           }
         }
       }
@@ -1674,6 +2522,54 @@
         }
       }
     },
+    "未安装": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未安装"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not Installed"
+          }
+        }
+      }
+    },
+    "未找到随应用分发的 CanopyMCP 可执行文件": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到随应用分发的 CanopyMCP 可执行文件"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bundled CanopyMCP executable not found"
+          }
+        }
+      }
+    },
+    "未找到随应用分发的 canopy 可执行文件，请使用完整应用包运行": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到随应用分发的 canopy 可执行文件，请使用完整应用包运行"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bundled canopy executable not found; run from a packaged app bundle"
+          }
+        }
+      }
+    },
     "未指定时按工具顺序取第一条可作指标的状态。": {
       "extractionState": "manual",
       "localizations": {
@@ -1739,18 +2635,34 @@
         }
       }
     },
-    "本地助手": {
+    "未配置": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "本地助手"
+            "value": "未配置"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Local Assistant"
+            "value": "Not Configured"
+          }
+        }
+      }
+    },
+    "未链接": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未链接"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not Linked"
           }
         }
       }
@@ -1803,6 +2715,22 @@
         }
       }
     },
+    "标准 mcpServers JSON": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标准 mcpServers JSON"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard mcpServers JSON"
+          }
+        }
+      }
+    },
     "校验失败": {
       "localizations": {
         "zh-Hans": {
@@ -1848,6 +2776,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "检查更新…"
+          }
+        }
+      }
+    },
+    "检测到 ~/.local/bin/canopy 指向其他程序或无法访问，未自动覆盖": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检测到 ~/.local/bin/canopy 指向其他程序或无法访问，未自动覆盖"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/.local/bin/canopy points to another program or is unreadable; left untouched"
           }
         }
       }
@@ -2222,6 +3166,22 @@
         }
       }
     },
+    "生成 MCP 配置失败": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "生成 MCP 配置失败"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to generate MCP config"
+          }
+        }
+      }
+    },
     "申请授权": {
       "localizations": {
         "zh-Hans": {
@@ -2266,6 +3226,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open at login"
+          }
+        }
+      }
+    },
+    "目录": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folders"
           }
         }
       }
@@ -2414,6 +3390,22 @@
         }
       }
     },
+    "管理随应用分发的 CLI、MCP 与内置 SKILL.md，不改动 shell 启动文件。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理随应用分发的 CLI、MCP 与内置 SKILL.md，不改动 shell 启动文件。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage the bundled CLI, MCP binary, and SKILL.md without editing shell startup files."
+          }
+        }
+      }
+    },
     "粘贴": {
       "localizations": {
         "zh-Hans": {
@@ -2522,6 +3514,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zoom"
+          }
+        }
+      }
+    },
+    "缺失": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缺失"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Missing"
           }
         }
       }
@@ -2770,6 +3778,22 @@
         }
       }
     },
+    "请先将 CanopyDeck 移入「应用程序」后再安装": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先将 CanopyDeck 移入「应用程序」后再安装"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move CanopyDeck to Applications before installing"
+          }
+        }
+      }
+    },
     "请按快捷键": {
       "localizations": {
         "zh-Hans": {
@@ -2782,6 +3806,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Press a shortcut"
+          }
+        }
+      }
+    },
+    "读取当前状态摘要": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取当前状态摘要"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read current status summary"
           }
         }
       }
@@ -2802,6 +3842,22 @@
         }
       }
     },
+    "软链只读": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "软链只读"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symlink (RO)"
+          }
+        }
+      }
+    },
     "辅助功能": {
       "localizations": {
         "zh-Hans": {
@@ -2814,22 +3870,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Accessibility"
-          }
-        }
-      }
-    },
-    "这里同时控制 canopy CLI 与 CanopyMCP 可见并可执行的命令。关掉只影响本机助手，不影响菜单栏面板和快捷键。工具页里停用的工具不会出现在这里。": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "这里同时控制 canopy CLI 与 CanopyMCP 可见并可执行的命令。关掉只影响本机助手，不影响菜单栏面板和快捷键。工具页里停用的工具不会出现在这里。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Controls which commands are visible and runnable from both canopy CLI and CanopyMCP. Turning one off only affects local assistants, not the popover or shortcuts. Disabled tools are hidden."
           }
         }
       }
@@ -2878,6 +3918,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "General"
+          }
+        }
+      }
+    },
+    "配置异常": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置异常"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid Config"
+          }
+        }
+      }
+    },
+    "配置文件不是合法 JSON（或含注释/过大/无权限），请检查后重试": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置文件不是合法 JSON（或含注释/过大/无权限），请检查后重试"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Config file is not valid JSON (or has comments, is too large, or is unreadable)"
+          }
+        }
+      }
+    },
+    "配置文件是软链（如 dotfiles 托管），请手动合并 JSON": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置文件是软链（如 dotfiles 托管），请手动合并 JSON"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Config file is a symlink (e.g. dotfiles); merge the JSON manually"
           }
         }
       }
@@ -3039,6 +4127,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hide Others"
+          }
+        }
+      }
+    },
+    "需同时开启前置命令（启动或复用服务、停止服务）才会对本机助手生效": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需同时开启前置命令（启动或复用服务、停止服务）才会对本机助手生效"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requires prerequisite commands (Ensure Service, Stop Service) to be enabled as well"
           }
         }
       }

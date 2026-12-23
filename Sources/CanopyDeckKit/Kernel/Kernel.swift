@@ -380,6 +380,9 @@ public final class Kernel {
     /// 当前由工具进程推送的前端服务与项目快照。
     public private(set) var servicesSnapshot: ServicesSnapshot = ServicesSnapshot()
     private var servicesOwnerID: String?
+    /// 按面板 ID 注册的通用条目装饰器，避免内核硬编码具体插件 ID 与展示文案。
+    private var panelDecorators: [String: @MainActor ([ResultItem]) -> [ResultItem]] = [:]
+    private var rawDecoratedPanelItems: [String: [ResultItem]] = [:]
     /// 有字段的插件把字段表留在这里。停用后保留，避免字段跟着进程一起消失。设置窗口画在该插件下面。
     public private(set) var preferencePages: [PluginPreferencePage] = []
     public var selectedStatusID: String?
@@ -414,6 +417,8 @@ public final class Kernel {
     public private(set) var hotKeyBindings: [HotKeyBinding] = []
     /// 「设置…」。窗口属于菜单栏外壳，内核只转发。
     public var onOpenSettings: (@MainActor () -> Void)?
+    /// 打开全量项目列表窗口（L3）。窗口由菜单栏外壳拥有。
+    public var onOpenProjectsWindow: (@MainActor () -> Void)?
     /// 条目或结果更新时加一。外壳读这个值来刷新列表，登记表本身不带窗口。
     public private(set) var resultGeneration = 0
     private var resultHandlers: [String: @MainActor (String, String, Bool) -> Void] = [:]
@@ -495,6 +500,14 @@ public final class Kernel {
             return settings.assistantAllowedCommandIDs.contains(command.id)
         }
         return true
+    }
+
+    /// 判断复合命令的前置命令是否均对本机助手开放。
+    public func arePrerequisitesAllowed(for commandID: String, settings: UserSettings) -> Bool {
+        AssistantCommandPolicy.prerequisiteCommandIDs(for: commandID).allSatisfy { prerequisiteID in
+            guard let command = commands.first(where: { $0.id == prerequisiteID }) else { return false }
+            return isCommandAllowedForAssistant(command, settings: settings)
+        }
     }
 
     public func isEnabled(_ id: String) -> Bool {
@@ -706,12 +719,47 @@ public final class Kernel {
 
     public func replacePorts(owner: String, with next: [ListeningPort]) {
         portsOwnerID = owner
+        let changed = listeningPorts != next
         listeningPorts = next
+        if changed {
+            refreshPanelDecorations()
+        }
     }
 
     public func replaceServicesSnapshot(owner: String, with next: ServicesSnapshot) {
         servicesOwnerID = owner
+        let servicesChanged = servicesSnapshot.services != next.services
         servicesSnapshot = next
+        if servicesChanged {
+            refreshPanelDecorations()
+        }
+    }
+
+    public func setPanelDecorator(panelID: String, _ decorator: @escaping @MainActor ([ResultItem]) -> [ResultItem]) {
+        panelDecorators[panelID] = decorator
+        if let raw = rawDecoratedPanelItems[panelID] ?? commandResults[panelID] {
+            rawDecoratedPanelItems[panelID] = raw
+            let decorated = decorator(raw)
+            if commandResults[panelID] != decorated {
+                commandResults[panelID] = decorated
+                resultGeneration += 1
+            }
+        }
+    }
+
+    private func refreshPanelDecorations() {
+        var didChange = false
+        for (panelID, decorator) in panelDecorators {
+            guard let raw = rawDecoratedPanelItems[panelID] else { continue }
+            let decorated = decorator(raw)
+            if commandResults[panelID] != decorated {
+                commandResults[panelID] = decorated
+                didChange = true
+            }
+        }
+        if didChange {
+            resultGeneration += 1
+        }
     }
 
     /// 用工具登记的字段表替换该插件的设置页。空表表示这个插件没有自己的偏好。
@@ -761,7 +809,7 @@ public final class Kernel {
         for plugin in orderedPlugins() {
             guard pluginGroup(plugin) == .tool, isEnabled(plugin.id) else { continue }
             let owned = statuses.filter { $0.ownerID == plugin.id }
-            if let status = owned.first(where: StatusRole.isIndicator) {
+            if let status = owned.first(where: { StatusRole.isIndicator($0) && !$0.indicator.isEmpty }) {
                 return status
             }
             if owned.isEmpty, statusExpectedOwners.contains(plugin.id) {
@@ -874,7 +922,12 @@ public final class Kernel {
 
     /// 写入某个命令或面板的条目。只有命令标识会把结果卡片切过来，面板刷新不盖住上一条命令结果。
     public func storeItems(_ items: [ResultItem], for id: String) {
-        commandResults[id] = items
+        if let decorator = panelDecorators[id] {
+            rawDecoratedPanelItems[id] = items
+            commandResults[id] = decorator(items)
+        } else {
+            commandResults[id] = items
+        }
         if commands.contains(where: { $0.id == id }) {
             activeResultCommandID = id
         }
@@ -923,6 +976,7 @@ public final class Kernel {
         let removedCommandIDs = commands.filter { $0.ownerID == owner }.map(\.id)
         for panelID in removedPanelIDs {
             commandResults.removeValue(forKey: panelID)
+            rawDecoratedPanelItems.removeValue(forKey: panelID)
         }
         for commandID in removedCommandIDs {
             commandResults.removeValue(forKey: commandID)
@@ -934,13 +988,19 @@ public final class Kernel {
         if let activeResultCommandID, removedCommandIDs.contains(activeResultCommandID) {
             self.activeResultCommandID = nil
         }
+        var shouldRefreshDecorators = false
         if portsOwnerID == owner {
             portsOwnerID = nil
             listeningPorts = []
+            shouldRefreshDecorators = true
         }
         if servicesOwnerID == owner {
             servicesOwnerID = nil
             servicesSnapshot = ServicesSnapshot()
+            shouldRefreshDecorators = true
+        }
+        if shouldRefreshDecorators {
+            refreshPanelDecorations()
         }
         if !removedPanelIDs.isEmpty || !removedCommandIDs.isEmpty {
             resultGeneration += 1

@@ -7,7 +7,7 @@ import Testing
 
 @Suite("前端服务控制面与权限门控测试")
 struct ServicesControlTests {
-    @Test("控制协议 v3 服务载荷扁平 JSON 往返且不含 _0 包裹")
+    @Test("控制协议 v4 服务载荷扁平 JSON 往返且不含 _0 包裹")
     func testServicePayloadsFlatJSONRoundTrip() throws {
         let project = ProjectSummary(
             name: "demo-web",
@@ -152,6 +152,24 @@ struct ServicesControlTests {
                 )
             },
             CommandContribution(
+                id: "\(owner).restart",
+                ownerID: owner,
+                title: "重启服务",
+                systemImage: "arrow.triangle.2.circlepath",
+                requiresParameters: true
+            ) { ctx in
+                state.lastCommandID = "\(owner).restart"
+                state.lastPaths = ctx.paths
+                if state.failEnsureWithMultilineLog {
+                    return CommandRunResult(message: "服务重启后立即退出\nSECRET_RESTART_LOG", isFailure: true)
+                }
+                return CommandRunResult(
+                    message: "restarted",
+                    isFailure: false,
+                    serviceEnsure: ServiceEnsureResult(service: runningService, reused: false, logTail: ["restarted-ready"])
+                )
+            },
+            CommandContribution(
                 id: "\(owner).stop",
                 ownerID: owner,
                 title: "停止服务",
@@ -249,6 +267,61 @@ struct ServicesControlTests {
         )
         #expect(!bypassCall.ok)
         #expect(bypassCall.error?.code == .invalidRequest)
+
+        let bypassRestart = await KernelControlServer.handle(
+            request: ControlRequest(id: "br", op: .callCommand(commandID: "\(owner).restart", paths: [runningService.id])),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        #expect(!bypassRestart.ok)
+        #expect(bypassRestart.error?.code == .invalidRequest)
+
+        // 重启要求 restart、stop、ensure 全部开放，关闭任一均须拦截。
+        for disabled in ["\(owner).restart", "\(owner).stop", "\(owner).ensure"] {
+            state.hidden = [disabled]
+            let denied = await KernelControlServer.handle(
+                request: ControlRequest(id: "rst-deny", op: .restartService(serviceID: runningService.id)),
+                kernel: kernel,
+                appVersion: "vtest"
+            )
+            #expect(!denied.ok)
+            #expect(denied.error?.code == .commandNotAllowed)
+        }
+        state.hidden = []
+
+        // 授权完整时重启成功；关闭日志时同样剥离 logTail 与崩溃日志行。
+        let restarted = await KernelControlServer.handle(
+            request: ControlRequest(id: "rst-ok", op: .restartService(serviceID: runningService.id)),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        #expect(restarted.ok)
+        #expect(state.lastCommandID == "\(owner).restart")
+        #expect(state.lastPaths == [runningService.id])
+
+        state.hidden = ["\(owner).logs"]
+        let restartedNoLogs = await KernelControlServer.handle(
+            request: ControlRequest(id: "rst-nl", op: .restartService(serviceID: runningService.id)),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        #expect(restartedNoLogs.ok)
+        if case .serviceEnsure(let res) = restartedNoLogs.payload {
+            #expect(res.logTail.isEmpty)
+        } else {
+            Issue.record("expected serviceEnsure payload for restart")
+        }
+        state.failEnsureWithMultilineLog = true
+        let failedRestartNoLogs = await KernelControlServer.handle(
+            request: ControlRequest(id: "rst-fnl", op: .restartService(serviceID: runningService.id)),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        #expect(!failedRestartNoLogs.ok)
+        #expect(!(failedRestartNoLogs.error?.message.contains("SECRET_RESTART_LOG") ?? true))
+        #expect(!kernel.logs.contains { $0.contains("SECRET_RESTART_LOG") })
+        state.failEnsureWithMultilineLog = false
+        state.hidden = []
 
         // 关闭 services.logs 时，ensure_service 必须剥离 logTail 与崩溃日志行。
         state.hidden = ["\(owner).logs"]
@@ -529,5 +602,119 @@ struct ServicesControlTests {
         }
 
         kernel.clearOwner(owner)
+    }
+
+    @Test("readStatus 遵循 services.refresh 授权，TerminalTextSanitizer 剥离转义与控制字符")
+    @MainActor
+    func testReadStatusGateAndSanitizer() async {
+        @MainActor
+        final class TestState {
+            var hidden: Set<String> = [AssistantCommandPolicy.servicesRefresh]
+        }
+
+        let state = TestState()
+        let kernel = Kernel()
+        kernel.settingsProvider = { UserSettings(assistantHiddenCommandIDs: state.hidden) }
+        kernel.replaceCommands(owner: BuiltInPluginIDs.services, with: [
+            CommandContribution(
+                id: AssistantCommandPolicy.servicesRefresh,
+                ownerID: BuiltInPluginIDs.services,
+                title: "刷新服务",
+                systemImage: "arrow.clockwise"
+            ) { _ in CommandRunResult(message: "ok", isFailure: false) }
+        ])
+        kernel.replaceStatuses(owner: BuiltInPluginIDs.services, with: [
+            StatusContribution(
+                id: "com.canopydeck.plugin.services.status",
+                ownerID: BuiltInPluginIDs.services,
+                text: "运行中的前端服务",
+                systemImage: "play.rectangle.on.rectangle",
+                readings: [(label: "secret-app (dev)", value: ":3000")],
+                indicator: "1"
+            )
+        ])
+
+        let hiddenResp = await KernelControlServer.handle(
+            request: ControlRequest(id: "st-hid", op: .readStatus(includeAlertsOnly: true)),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        if case .status(let statuses) = hiddenResp.payload {
+            #expect(statuses.isEmpty)
+        } else {
+            Issue.record("expected status payload")
+        }
+
+        state.hidden = []
+        let shownResp = await KernelControlServer.handle(
+            request: ControlRequest(id: "st-ok", op: .readStatus(includeAlertsOnly: true)),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        if case .status(let statuses) = shownResp.payload {
+            #expect(statuses.count == 1)
+            #expect(statuses[0].readings.first?.label == "secret-app (dev)")
+        } else {
+            Issue.record("expected status payload")
+        }
+
+        let clean = TerminalTextSanitizer.sanitizeTSVField("\u{1B}]52;c;abc\u{07}dev\t\nfake\u{1B}[31mred\u{1B}[0m")
+        #expect(!clean.contains("\u{1B}"))
+        #expect(!clean.contains("\t"))
+        #expect(!clean.contains("\n"))
+        #expect(clean.contains("dev"))
+        #expect(clean.contains("red"))
+    }
+
+    @Test("ProjectScanner readScripts 与记忆化 ** 排除匹配防 ReDoS")
+    func testProjectScannerReadScriptsAndMemoizedGlob() throws {
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("canopy_glob_test_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let targetDir = tempRoot.appendingPathComponent("a/b/c/d/e/f", isDirectory: true)
+        try FileManager.default.createDirectory(at: targetDir, withIntermediateDirectories: true)
+        try """
+        {"name":"nested","scripts":{"dev":"echo ok","build":"echo b","empty":"   "}}
+        """.write(to: targetDir.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
+        let scripts = ProjectScanner.readScripts(at: targetDir.path)
+        #expect(scripts == ["dev", "build"])
+        #expect(ProjectScanner.readScripts(at: tempRoot.appendingPathComponent("missing").path) == nil)
+
+        // 构造含 30 个连续 `**` 的排除规则，记忆化后应在毫秒级返回而不会指数回溯。
+        let evilExclude = "!" + Array(repeating: "**", count: 30).joined(separator: "/") + "/never-matches"
+        try JSONSerialization.data(withJSONObject: [
+            "name": "root",
+            "workspaces": ["a/*/*/*/*/*", evilExclude],
+            "scripts": ["dev": "echo root"]
+        ]).write(to: tempRoot.appendingPathComponent("package.json"))
+
+        let scanned = ProjectScanner.scan(directories: [tempRoot.path], lastUsedByProject: [:])
+        #expect(scanned.count >= 2)
+    }
+
+    @Test("空闲 indicator 为空的状态不遮蔽后续工具短指标")
+    @MainActor
+    func testEmptyIndicatorDoesNotShadowLaterTool() {
+        final class DummyPlugin: CanopyPlugin {
+            let id: String
+            let displayName: String
+            init(id: String, name: String) { self.id = id; self.displayName = name }
+            func activate(_ kernel: Kernel) {}
+            func deactivate() {}
+        }
+        let kernel = Kernel()
+        kernel.settingsProvider = { UserSettings() }
+        kernel.install(DummyPlugin(id: "com.test.first", name: "First"))
+        kernel.install(DummyPlugin(id: "com.test.second", name: "Second"))
+        kernel.replaceStatuses(owner: "com.test.first", with: [
+            StatusContribution(id: "com.test.first.st", ownerID: "com.test.first", text: "Idle", systemImage: "circle", indicator: "")
+        ])
+        kernel.replaceStatuses(owner: "com.test.second", with: [
+            StatusContribution(id: "com.test.second.st", ownerID: "com.test.second", text: "Active", systemImage: "bolt", indicator: "3")
+        ])
+        #expect(kernel.leadingStatus()?.ownerID == "com.test.second")
+        #expect(kernel.leadingStatus()?.indicator == "3")
     }
 }

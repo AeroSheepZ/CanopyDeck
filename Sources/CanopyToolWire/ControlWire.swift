@@ -2,7 +2,51 @@ import Darwin
 import Foundation
 
 /// 控制面协议版本号。宿主、CLI 与 MCP 严格校验一致。
-public let CONTROL_PROTOCOL_VERSION = 3
+public let CONTROL_PROTOCOL_VERSION = 4
+
+/// 内置控制面插件与复合命令授权的唯一真源，避免宿主、MCP 与设置页各自硬编码规则。
+public enum BuiltInPluginIDs {
+    public static let ports = "com.canopydeck.plugin.ports"
+    public static let portsPanel = "com.canopydeck.plugin.ports.panel"
+    public static let services = "com.canopydeck.plugin.services"
+    public static let servicesPanel = "com.canopydeck.plugin.services.panel"
+    public static let openInTerminal = "com.canopydeck.plugin.openinterminal"
+}
+
+public enum AssistantCommandPolicy {
+    public static let portsRefresh = "com.canopydeck.plugin.ports.refresh"
+    public static let portsStop = "com.canopydeck.plugin.ports.stop"
+    public static let portsKill = "com.canopydeck.plugin.ports.kill"
+    public static let servicesRefresh = "com.canopydeck.plugin.services.refresh"
+    public static let servicesEnsure = "com.canopydeck.plugin.services.ensure"
+    public static let servicesRestart = "com.canopydeck.plugin.services.restart"
+    public static let servicesStop = "com.canopydeck.plugin.services.stop"
+    public static let servicesKill = "com.canopydeck.plugin.services.kill"
+    public static let servicesLogs = "com.canopydeck.plugin.services.logs"
+    public static let servicesOpen = "com.canopydeck.plugin.services.open"
+    public static let openInTerminal = "com.canopydeck.plugin.openinterminal.openInTerminal"
+    public static let openInEditor = "com.canopydeck.plugin.openinterminal.openInEditor"
+
+    public static let typedServiceCommands: Set<String> = [
+        servicesEnsure,
+        servicesRestart,
+        servicesStop,
+        servicesKill,
+        servicesLogs
+    ]
+
+    /// 复合命令需同时满足全部前置授权，防止关闭 `stop` 或 `ensure` 后经 `restart` 绕过。
+    public static func prerequisiteCommandIDs(for commandID: String) -> [String] {
+        if commandID == servicesRestart {
+            return [servicesStop, servicesEnsure]
+        }
+        return []
+    }
+
+    public static func requiredCommandIDs(for commandID: String) -> [String] {
+        [commandID] + prerequisiteCommandIDs(for: commandID)
+    }
+}
 
 /// 控制面单帧字节上限，与工具管道保持一致。
 public let CONTROL_MAX_FRAME_BYTES = ToolFraming.maxFrameBytes
@@ -32,6 +76,7 @@ public enum ControlOperation: Codable, Sendable, Equatable {
     case listServices
     case listProjects(query: String?)
     case ensureService(project: String, script: String, source: ServiceStarter)
+    case restartService(serviceID: String)
     case stopService(serviceID: String, force: Bool)
     case readServiceLogs(serviceID: String, lines: Int?)
 }
@@ -255,6 +300,9 @@ public struct ListeningPort: Codable, Sendable, Equatable, Identifiable {
     /// 进程启动时间（`PROC_PIDTBSDINFO`），用于在终止进程前核验身份防 PID 复用。
     public var startTimeSec: UInt64
     public var startTimeUsec: UInt64
+    /// 若该端口归属某个 `CanopyServices` 受管开发服务，由宿主在对齐快照后回填。
+    public var managedServiceID: String?
+    public var managedServiceLabel: String?
 
     public init(
         pid: Int32,
@@ -268,7 +316,9 @@ public struct ListeningPort: Codable, Sendable, Equatable, Identifiable {
         workingDirectory: String,
         openURL: String,
         startTimeSec: UInt64 = 0,
-        startTimeUsec: UInt64 = 0
+        startTimeUsec: UInt64 = 0,
+        managedServiceID: String? = nil,
+        managedServiceLabel: String? = nil
     ) {
         self.id = "\(pid):\(port)"
         self.pid = pid
@@ -283,6 +333,8 @@ public struct ListeningPort: Codable, Sendable, Equatable, Identifiable {
         self.openURL = openURL
         self.startTimeSec = startTimeSec
         self.startTimeUsec = startTimeUsec
+        self.managedServiceID = managedServiceID
+        self.managedServiceLabel = managedServiceLabel
     }
 }
 

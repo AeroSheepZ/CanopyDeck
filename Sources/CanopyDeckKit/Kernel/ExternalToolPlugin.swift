@@ -16,6 +16,7 @@ public final class ExternalToolPlugin: CanopyPlugin {
     private var kernel: Kernel?
     private var appliedPortsVersion: UInt64 = 0
     private var appliedServicesVersion: UInt64 = 0
+    private var appliedStatusVersion: UInt64 = 0
     private var lastSentScanDirectories: [String]?
 
     var hasRunningSession: Bool { session != nil }
@@ -40,6 +41,7 @@ public final class ExternalToolPlugin: CanopyPlugin {
         self.kernel = kernel
         appliedPortsVersion = 0
         appliedServicesVersion = 0
+        appliedStatusVersion = 0
         lastSentScanDirectories = nil
         if publishesStatus {
             kernel.setStatusExpected(id, expected: true)
@@ -67,6 +69,7 @@ public final class ExternalToolPlugin: CanopyPlugin {
         session = nil
         appliedPortsVersion = 0
         appliedServicesVersion = 0
+        appliedStatusVersion = 0
         lastSentScanDirectories = nil
         kernel?.setStatusExpected(id, expected: false)
         kernel?.clearOwner(id)
@@ -138,6 +141,10 @@ public final class ExternalToolPlugin: CanopyPlugin {
                         self.appliedServicesVersion = response.servicesVersion
                         kernel.replaceServicesSnapshot(owner: id, with: snapshot)
                     }
+                    if let statusLine = response.status, response.statusVersion > self.appliedStatusVersion {
+                        self.appliedStatusVersion = response.statusVersion
+                        self.applyStatus(statusLine, kernel: kernel)
+                    }
                     if !response.items.isEmpty {
                         kernel.storeItems(response.items.map(Self.item), for: spec.id)
                     }
@@ -195,23 +202,11 @@ public final class ExternalToolPlugin: CanopyPlugin {
             )
             lastSentScanDirectories = nil
             pushPreferences()
-        case .status(let line):
-            kernel.replaceStatuses(owner: id, with: [
-                StatusContribution(
-                    id: line.id,
-                    ownerID: id,
-                    text: line.text,
-                    systemImage: line.systemImage,
-                    level: Self.registryLevel(line.level),
-                    readings: line.readings.map { ($0.label, $0.value) },
-                    samples: line.samples,
-                    indicator: line.indicator,
-                    figures: line.figures.map(Self.registryFigure),
-                    alertOnly: line.alertOnly,
-                    detail: line.detail,
-                    imagePath: line.imagePath
-                )
-            ])
+        case .status(let line, let version):
+            if version > appliedStatusVersion {
+                appliedStatusVersion = version
+                applyStatus(line, kernel: kernel)
+            }
         case .panelItems(let panelID, let items):
             kernel.storeItems(items.map(Self.item), for: panelID)
         case .ports(let ports, let version):
@@ -232,6 +227,25 @@ public final class ExternalToolPlugin: CanopyPlugin {
             kernel.clearOwner(id)
             session = nil
         }
+    }
+
+    private func applyStatus(_ line: ToolStatusLine, kernel: Kernel) {
+        kernel.replaceStatuses(owner: id, with: [
+            StatusContribution(
+                id: line.id,
+                ownerID: id,
+                text: line.text,
+                systemImage: line.systemImage,
+                level: Self.registryLevel(line.level),
+                readings: line.readings.map { ($0.label, $0.value) },
+                samples: line.samples,
+                indicator: line.indicator,
+                figures: line.figures.map(Self.registryFigure),
+                alertOnly: line.alertOnly,
+                detail: line.detail,
+                imagePath: line.imagePath
+            )
+        ])
     }
 
     private static func preferenceField(_ field: ToolPreferenceField) -> PluginPreferenceField {
@@ -311,7 +325,7 @@ public final class ExternalToolPlugin: CanopyPlugin {
 
 enum ToolSessionEvent {
     case hello(ToolManifest)
-    case status(ToolStatusLine)
+    case status(ToolStatusLine, version: UInt64)
     case panelItems(panelID: String, items: [ToolListItem])
     case ports([ListeningPort], version: UInt64)
     case servicesSnapshot(ServicesSnapshot, version: UInt64)
@@ -332,6 +346,7 @@ final class ToolSession: @unchecked Sendable {
     private var started = false
     private var portsVersionCounter: UInt64 = 0
     private var servicesVersionCounter: UInt64 = 0
+    private var statusVersionCounter: UInt64 = 0
 
     init(executable: URL) {
         self.executable = executable
@@ -372,7 +387,8 @@ final class ToolSession: @unchecked Sendable {
                     case .hello(let manifest):
                         onEvent(.hello(manifest))
                     case .status(let line):
-                        onEvent(.status(line))
+                        let version = self?.nextStatusVersion() ?? 0
+                        onEvent(.status(line, version: version))
                     case .panelItems(let panelID, let items):
                         onEvent(.panelItems(panelID: panelID, items: items))
                     case .ports(let ports):
@@ -383,9 +399,10 @@ final class ToolSession: @unchecked Sendable {
                         onEvent(.servicesSnapshot(snapshot, version: version))
                     case .log(let line):
                         onEvent(.log(line))
-                    case .result(let requestID, let message, let items, let paste, let share, let isFailure, let ports, let servicesSnapshot, let serviceEnsure, let serviceLogs):
+                    case .result(let requestID, let message, let items, let paste, let share, let isFailure, let ports, let servicesSnapshot, let serviceEnsure, let serviceLogs, let status):
                         let portsVersion = ports == nil ? 0 : (self?.nextPortsVersion() ?? 0)
                         let servicesVersion = servicesSnapshot == nil ? 0 : (self?.nextServicesVersion() ?? 0)
+                        let statusVersion = status == nil ? 0 : (self?.nextStatusVersion() ?? 0)
                         self?.finish(requestID: requestID, result: ToolCallResult(
                             message: message,
                             items: items,
@@ -397,7 +414,9 @@ final class ToolSession: @unchecked Sendable {
                             servicesSnapshot: servicesSnapshot,
                             servicesVersion: servicesVersion,
                             serviceEnsure: serviceEnsure,
-                            serviceLogs: serviceLogs
+                            serviceLogs: serviceLogs,
+                            status: status,
+                            statusVersion: statusVersion
                         ))
                     case .perform, .dropFiles, .preferences, .scanDirectories, .shutdown:
                         break
@@ -431,19 +450,26 @@ final class ToolSession: @unchecked Sendable {
     }
 
     private static let GRACEFUL_STOP_POLL_INTERVAL: TimeInterval = 0.02
-    private static let GRACEFUL_STOP_MAX_WAIT: TimeInterval = 0.6
+    private static let GRACEFUL_STOP_MAX_WAIT: TimeInterval = 2.5
+    private static let FORCE_STOP_WAIT: TimeInterval = 0.5
 
     func stop() {
         _ = send(.shutdown)
         let proc = process
-        // 后台给予 600ms 优雅退出窗口（服务工具轮询响应 stopFlag 后会快速收尾），超时再 terminate。
+        // 后台给予 2.5s 优雅退出窗口（覆盖服务工具 2s 落盘收尾），超时再 terminate，仍未退出则升级 SIGKILL。
         DispatchQueue.global(qos: .utility).async {
             let deadline = Date().addingTimeInterval(Self.GRACEFUL_STOP_MAX_WAIT)
             while proc.isRunning && Date() < deadline {
                 Thread.sleep(forTimeInterval: Self.GRACEFUL_STOP_POLL_INTERVAL)
             }
+            guard proc.isRunning else { return }
+            proc.terminate()
+            let killDeadline = Date().addingTimeInterval(Self.FORCE_STOP_WAIT)
+            while proc.isRunning && Date() < killDeadline {
+                Thread.sleep(forTimeInterval: Self.GRACEFUL_STOP_POLL_INTERVAL)
+            }
             if proc.isRunning {
-                proc.terminate()
+                _ = kill(proc.processIdentifier, SIGKILL)
             }
         }
     }
@@ -460,6 +486,13 @@ final class ToolSession: @unchecked Sendable {
         defer { waiterLock.unlock() }
         servicesVersionCounter += 1
         return servicesVersionCounter
+    }
+
+    private func nextStatusVersion() -> UInt64 {
+        waiterLock.lock()
+        defer { waiterLock.unlock() }
+        statusVersionCounter += 1
+        return statusVersionCounter
     }
 
     private static let RESPONSE_TIMEOUT_NANOSECONDS: UInt64 = 20_000_000_000
@@ -496,6 +529,9 @@ final class ToolSession: @unchecked Sendable {
         if let snapshot = result.servicesSnapshot {
             handler?(.servicesSnapshot(snapshot, version: result.servicesVersion))
         }
+        if let status = result.status {
+            handler?(.status(status, version: result.statusVersion))
+        }
     }
 
     private func failWaiters() {
@@ -521,6 +557,8 @@ struct ToolCallResult: Sendable {
     var servicesVersion: UInt64 = 0
     var serviceEnsure: ServiceEnsureResult? = nil
     var serviceLogs: ServiceLogTail? = nil
+    var status: ToolStatusLine? = nil
+    var statusVersion: UInt64 = 0
 }
 
 enum ToolExecutableLocator {

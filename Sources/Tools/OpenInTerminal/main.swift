@@ -4,6 +4,7 @@ import Foundation
 
 final class OpenOutcome: @unchecked Sendable {
     var text = ProcessLocalization.string("无法打开", bundle: .module)
+    var isFailure = true
 }
 
 enum OpenInTerminalToolMain {
@@ -66,8 +67,8 @@ enum OpenInTerminalToolMain {
                 state.apply(values)
             case .perform(let requestID, let commandID, let paths):
                 DispatchQueue.global().async {
-                    let messageText = performSync(commandID, paths: paths, state: state)
-                    peer.send(.result(requestID: requestID, message: messageText, items: []))
+                    let outcome = performSync(commandID, paths: paths, state: state)
+                    peer.send(.result(requestID: requestID, message: outcome.message, items: [], isFailure: outcome.isFailure))
                 }
             case .shutdown:
                 exit(0)
@@ -77,7 +78,7 @@ enum OpenInTerminalToolMain {
         }
     }
 
-    private static func performSync(_ commandID: String, paths: [String], state: ChoiceState) -> String {
+    private static func performSync(_ commandID: String, paths: [String], state: ChoiceState) -> (message: String, isFailure: Bool) {
         switch commandID {
         case "\(pluginID).openInTerminal":
             return open(paths: paths, bundleID: state.terminal, useParentOfFile: true)
@@ -86,19 +87,23 @@ enum OpenInTerminalToolMain {
         case "\(pluginID).copyPath":
             return copy(paths)
         default:
-            return ProcessLocalization.string("未知命令", bundle: .module)
+            return (ProcessLocalization.string("未知命令", bundle: .module), true)
         }
     }
 
-    private static func open(paths: [String], bundleID: String, useParentOfFile: Bool) -> String {
-        guard paths.count == 1, let path = paths.first else { return ProcessLocalization.string("请只选中一项", bundle: .module) }
+    private static func open(paths: [String], bundleID: String, useParentOfFile: Bool) -> (message: String, isFailure: Bool) {
+        guard paths.count == 1, let path = paths.first else {
+            return (ProcessLocalization.string("请只选中一项", bundle: .module), true)
+        }
         var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else { return ProcessLocalization.string("路径不存在", bundle: .module) }
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else {
+            return (ProcessLocalization.string("路径不存在", bundle: .module), true)
+        }
         let url = useParentOfFile && !isDirectory.boolValue
             ? URL(fileURLWithPath: path).deletingLastPathComponent()
             : URL(fileURLWithPath: path)
         guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
-            return ProcessLocalization.string("未找到 %@", bundle: .module, bundleID)
+            return (ProcessLocalization.string("未找到 %@", bundle: .module, bundleID), true)
         }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
@@ -107,19 +112,24 @@ enum OpenInTerminalToolMain {
         let name = url.lastPathComponent
         NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: configuration) { _, error in
             box.text = error == nil ? ProcessLocalization.string("已在 %@ 打开", bundle: .module, name) : ProcessLocalization.string("无法打开", bundle: .module)
+            box.isFailure = (error != nil)
             semaphore.signal()
         }
         semaphore.wait()
-        return box.text
+        return (box.text, box.isFailure)
     }
 
-    private static func copy(_ paths: [String]) -> String {
-        guard !paths.isEmpty else { return ProcessLocalization.string("没有可复制的路径", bundle: .module) }
+    private static func copy(_ paths: [String]) -> (message: String, isFailure: Bool) {
+        guard !paths.isEmpty else {
+            return (ProcessLocalization.string("没有可复制的路径", bundle: .module), true)
+        }
         let text = paths.joined(separator: "\n")
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        guard pasteboard.setString(text, forType: .string) else { return ProcessLocalization.string("无法写入剪贴板", bundle: .module) }
-        return paths.count == 1 ? (paths.first ?? text) : ProcessLocalization.string("已复制 %lld 个路径", bundle: .module, paths.count)
+        guard pasteboard.setString(text, forType: .string) else {
+            return (ProcessLocalization.string("无法写入剪贴板", bundle: .module), true)
+        }
+        return (paths.count == 1 ? (paths.first ?? text) : ProcessLocalization.string("已复制 %lld 个路径", bundle: .module, paths.count), false)
     }
 }
 

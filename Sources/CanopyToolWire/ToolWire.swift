@@ -19,7 +19,8 @@ public enum ToolEnvelope: Codable, Sendable, Equatable {
         ports: [ListeningPort]? = nil,
         servicesSnapshot: ServicesSnapshot? = nil,
         serviceEnsure: ServiceEnsureResult? = nil,
-        serviceLogs: ServiceLogTail? = nil
+        serviceLogs: ServiceLogTail? = nil,
+        status: ToolStatusLine? = nil
     )
     case ports([ListeningPort])
     case servicesSnapshot(ServicesSnapshot)
@@ -594,6 +595,84 @@ public enum ToolWireError: Error {
 }
 
 /// 长度前缀加 JSON。同一条管道上的写入要串行。
+/// 剥离 ANSI CSI/OSC 转义序列与 C0/C1/行分隔控制字符；供 CLI、日志横幅与控制面共用。
+public enum TerminalTextSanitizer {
+    public static func sanitizeTSVField(_ text: String) -> String {
+        sanitize(text, collapseNewlines: true)
+    }
+
+    public static func sanitize(_ text: String, collapseNewlines: Bool) -> String {
+        let scalars = Array(text.unicodeScalars)
+        var output = String.UnicodeScalarView()
+        var index = 0
+        while index < scalars.count {
+            let scalar = scalars[index]
+            if scalar.value == 0x1B {
+                if index + 1 < scalars.count && scalars[index + 1].value == 0x5B {
+                    var scan = index + 2
+                    var terminated = false
+                    while scan < scalars.count && scan - (index + 2) < 64 {
+                        let code = scalars[scan].value
+                        if code == 0x0A || code == 0x0D || code == 0x1B { break }
+                        scan += 1
+                        if (0x40...0x7E).contains(code) {
+                            terminated = true
+                            break
+                        }
+                    }
+                    index = terminated ? scan : index + 2
+                    continue
+                }
+                if index + 1 < scalars.count && scalars[index + 1].value == 0x5D {
+                    var scan = index + 2
+                    var terminated = false
+                    while scan < scalars.count && scan - (index + 2) < 256 {
+                        let code = scalars[scan].value
+                        if code == 0x0A || code == 0x0D { break }
+                        if code == 0x07 {
+                            scan += 1
+                            terminated = true
+                            break
+                        }
+                        if code == 0x1B && scan + 1 < scalars.count && scalars[scan + 1].value == 0x5C {
+                            scan += 2
+                            terminated = true
+                            break
+                        }
+                        scan += 1
+                    }
+                    index = terminated ? scan : index + 2
+                    continue
+                }
+                index += 1
+                continue
+            }
+            let value = scalar.value
+            if value == 0x0A || value == 0x0D || value == 0x2028 || value == 0x2029 {
+                if collapseNewlines {
+                    output.append(Unicode.Scalar(0x20)!)
+                } else if value == 0x0A {
+                    output.append(scalar)
+                }
+                index += 1
+                continue
+            }
+            if value == 0x09 {
+                output.append(collapseNewlines ? Unicode.Scalar(0x20)! : scalar)
+                index += 1
+                continue
+            }
+            if value < 0x20 || (value >= 0x7F && value <= 0x9F) {
+                index += 1
+                continue
+            }
+            output.append(scalar)
+            index += 1
+        }
+        return String(output)
+    }
+}
+
 public enum ToolFraming {
     public static let maxFrameBytes = 8_000_000
 

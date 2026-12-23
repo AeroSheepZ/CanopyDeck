@@ -129,6 +129,22 @@
         }
       }
     },
+    "启动中": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动中"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting"
+          }
+        }
+      }
+    },
     "启动或复用服务": {
       "localizations": {
         "zh-Hans": {
@@ -205,6 +221,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tool is shutting down"
+          }
+        }
+      }
+    },
+    "工具正在退出，服务 %@ 尚未确认停止": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具正在退出，服务 %@ 尚未确认停止"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tool is shutting down; stop for %@ could not be confirmed"
           }
         }
       }
@@ -301,6 +333,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Opened %@"
+          }
+        }
+      }
+    },
+    "已重启 %@（%@）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已重启 %@（%@）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restarted %@ (%@)"
           }
         }
       }
@@ -481,6 +529,22 @@
         }
       }
     },
+    "服务 %@ 已退出，请使用启动或复用命令重新拉起": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务 %@ 已退出，请使用启动或复用命令重新拉起"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Service %@ has exited; use ensure to start it"
+          }
+        }
+      }
+    },
     "服务 %@ 缺少启动时间指纹，已取消并清理记录": {
       "localizations": {
         "zh-Hans": {
@@ -493,6 +557,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Service %@ is missing start time fingerprint; aborted and cleared record"
+          }
+        }
+      }
+    },
+    "服务 %@ 进程组未完全退出，已取消后续操作": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务 %@ 进程组未完全退出，已取消后续操作"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Process group for %@ has not fully exited; canceled next step"
           }
         }
       }
@@ -545,6 +625,22 @@
         }
       }
     },
+    "服务快照超出传输上限（%lld 个项目）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务快照超出传输上限（%lld 个项目）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Service snapshot exceeds frame limit (%lld projects)"
+          }
+        }
+      }
+    },
     "服务快照超出传输上限，无法同步": {
       "localizations": {
         "zh-Hans": {
@@ -593,6 +689,22 @@
         }
       }
     },
+    "未找到包管理器 %@，已取消重启": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到包管理器 %@，已取消重启"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Package manager %@ not found; restart canceled"
+          }
+        }
+      }
+    },
     "未找到受管服务 %@": {
       "localizations": {
         "zh-Hans": {
@@ -605,6 +717,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Managed service %@ not found"
+          }
+        }
+      }
+    },
+    "未找到受管服务 %@，请使用启动或复用命令重新拉起": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到受管服务 %@，请使用启动或复用命令重新拉起"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Managed service %@ not found; use ensure to start it"
           }
         }
       }
@@ -653,6 +781,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Project %@ not found"
+          }
+        }
+      }
+    },
+    "未找到项目 %@ 或其 package.json 已不可用，已取消重启": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到项目 %@ 或其 package.json 已不可用，已取消重启"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project %@ not found or its package.json is unavailable; restart canceled"
           }
         }
       }
@@ -737,6 +881,38 @@
         }
       }
     },
+    "运行中的前端服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行中的前端服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Running Frontend Services"
+          }
+        }
+      }
+    },
+    "重启服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重启服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restart Service"
+          }
+        }
+      }
+    },
     "项目 %@ 中未找到脚本 %@": {
       "localizations": {
         "zh-Hans": {
@@ -749,6 +925,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "Script %2$@ not found in project %1$@"
+          }
+        }
+      }
+    },
+    "项目 %@ 中未找到脚本 %@，已取消重启": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "项目 %@ 中未找到脚本 %@，已取消重启"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Script %2$@ not found in project %1$@; restart canceled"
+          }
+        }
+      }
+    },
+    "项目 %@ 已不在当前扫描目录内，已取消重启": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "项目 %@ 已不在当前扫描目录内，已取消重启"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project %@ is no longer inside configured scan folders; restart canceled"
+          }
+        }
+      }
+    },
+    "项目 %@ 路径不存在或已被替换为符号链接，已取消重启": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "项目 %@ 路径不存在或已被替换为符号链接，已取消重启"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project path for %@ is missing or replaced by a symlink; restart canceled"
+          }
+        }
+      }
+    },
+    "项目 %@ 路径包含符号链接重定向，已取消重启": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "项目 %@ 路径包含符号链接重定向，已取消重启"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project path for %@ contains symlink redirection; restart canceled"
           }
         }
       }

@@ -28,6 +28,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
     private var presentingChromeMenu = false
     private var refreshTimer: Timer?
     private var settingsWindow: NSWindow?
+    private var projectsWindow: NSWindow?
     private var languageDraft: SettingsLanguageDraft?
     private var hudPanel: NSPanel?
     private var appearanceObserver: NSObjectProtocol?
@@ -48,6 +49,9 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         }
         kernel.onOpenSettings = { [weak self] in
             self?.presentSettings()
+        }
+        kernel.onOpenProjectsWindow = { [weak self] in
+            self?.presentProjects()
         }
         kernel.hooks.chooseDirectory = { [weak self] in
             self?.presentDirectoryPickerWithoutClosingPopover()
@@ -81,6 +85,15 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         closeHUD()
         MessageCenter.shared.onPresentationChange = nil
         Kernel.shared.removeResultHandler(id: id)
+        Kernel.shared.onOpenProjectsWindow = nil
+        projectsWindow?.close()
+        projectsWindow = nil
+        AppActivation.setProjectsWindowVisible(false)
+        settingsWindow?.close()
+        settingsWindow = nil
+        languageDraft?.discardIfNeeded()
+        languageDraft = nil
+        AppActivation.setSettingsWindowVisible(false)
         Kernel.shared.hooks.chooseDirectory = nil
         refreshTimer?.invalidate()
         refreshTimer = nil
@@ -253,6 +266,10 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
     }
 
     private func presentDirectoryPickerWithoutClosingPopover() -> String? {
+        // 已有异步面板时直接前置返回，不改写 Popover 行为也不抢回焦点。
+        if ServiceDirectoryPicker.focusExistingPanelIfOpen() {
+            return nil
+        }
         let wasShown = popover?.isShown == true
         let previousBehavior = popover?.behavior ?? .transient
         if wasShown {
@@ -393,6 +410,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         popover?.appearance = appearance
         AppPresentation.applyAppearance(to: popover?.contentViewController?.view.window)
         AppPresentation.applyAppearance(to: settingsWindow)
+        AppPresentation.applyAppearance(to: projectsWindow)
         AppPresentation.applyAppearance(to: hudPanel)
     }
 
@@ -455,11 +473,78 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         NSApp.activate()
     }
 
+    func presentProjects() {
+        closePopover()
+        if let window = projectsWindow {
+            if window.isMiniaturized {
+                window.deminiaturize(nil)
+            }
+            AppActivation.setProjectsWindowVisible(true)
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate()
+            return
+        }
+        let window = makeProjectsWindow()
+        projectsWindow = window
+        AppActivation.setProjectsWindowVisible(true)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
     func windowWillClose(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow, window === settingsWindow else { return }
-        languageDraft?.discardIfNeeded()
-        languageDraft = nil
-        AppActivation.setSettingsWindowVisible(false)
+        guard let window = notification.object as? NSWindow else { return }
+        if window === settingsWindow {
+            languageDraft?.discardIfNeeded()
+            languageDraft = nil
+            AppActivation.setSettingsWindowVisible(false)
+        } else if window === projectsWindow {
+            projectsWindow = nil
+            AppActivation.setProjectsWindowVisible(false)
+        }
+    }
+
+    private func makeProjectsWindow() -> NSWindow {
+        let host = NSHostingView(rootView: ProjectsWindowView())
+        host.frame = NSRect(
+            x: 0,
+            y: 0,
+            width: FluidTheme.Dimension.PROJECTS_WINDOW_WIDTH,
+            height: FluidTheme.Dimension.PROJECTS_WINDOW_HEIGHT
+        )
+        host.wantsLayer = true
+        host.layer?.backgroundColor = NSColor.clear.cgColor
+
+        let window = NSWindow(
+            contentRect: host.frame,
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = String(localized: "全部项目", bundle: .module)
+        // 使用实心原生标题栏与分割线，避免透明导航栏与滚动列表穿透到红绿灯下方。
+        window.titlebarAppearsTransparent = false
+        window.titlebarSeparatorStyle = .line
+        window.isOpaque = true
+        window.backgroundColor = FluidTheme.ColorPalette.backgroundNSColor
+        AppPresentation.applyAppearance(to: window)
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.contentMinSize = NSSize(
+            width: FluidTheme.Dimension.PROJECTS_WINDOW_MIN_WIDTH,
+            height: FluidTheme.Dimension.PROJECTS_WINDOW_MIN_HEIGHT
+        )
+        let container = NSView(frame: host.frame)
+        container.wantsLayer = true
+        container.clipsToBounds = true
+        container.autoresizingMask = [.width, .height]
+        host.frame = container.bounds
+        host.autoresizingMask = [.width, .height]
+        host.clipsToBounds = true
+        container.addSubview(host)
+        window.contentView = container
+        window.setContentSize(host.frame.size)
+        window.center()
+        return window
     }
 
     private func makeSettingsWindow(languageDraft: SettingsLanguageDraft) -> NSWindow {

@@ -7,8 +7,10 @@ import Foundation
 enum ServicesToolMain {
     static let pluginID = "com.canopydeck.plugin.services"
     static let panelID = "com.canopydeck.plugin.services.panel"
+    static let statusID = "com.canopydeck.plugin.services.status"
     static let refreshCommandID = "com.canopydeck.plugin.services.refresh"
     static let ensureCommandID = "com.canopydeck.plugin.services.ensure"
+    static let restartCommandID = "com.canopydeck.plugin.services.restart"
     static let stopCommandID = "com.canopydeck.plugin.services.stop"
     static let killCommandID = "com.canopydeck.plugin.services.kill"
     static let logsCommandID = "com.canopydeck.plugin.services.logs"
@@ -16,6 +18,8 @@ enum ServicesToolMain {
 
     /// 后台轮询服务存活与监听端口的间隔（秒）。
     static let SERVICE_POLL_INTERVAL: TimeInterval = 3.0
+    static let SHUTDOWN_WAIT_SECONDS: TimeInterval = 2.0
+    static let SHUTDOWN_FAST_WAIT_SECONDS: TimeInterval = 0.5
 
     static func main() {
         ProcessLocalization.bootstrapFromEnvironment()
@@ -44,6 +48,13 @@ enum ServicesToolMain {
                     id: ensureCommandID,
                     title: ProcessLocalization.string("启动或复用服务", bundle: .module),
                     systemImage: "play.circle",
+                    requiresParameters: true
+                ),
+                // 与优雅停止同级，默认对本机助手开放；需同时具备 ensure/stop 授权才允许经控制面重启。
+                ToolCommandSpec(
+                    id: restartCommandID,
+                    title: ProcessLocalization.string("重启服务", bundle: .module),
+                    systemImage: "arrow.triangle.2.circlepath",
                     requiresParameters: true
                 ),
                 // 按产品决策：优雅停止（SIGTERM，超时升级 SIGKILL）默认对本机助手开放。
@@ -100,6 +111,23 @@ enum ServicesToolMain {
         }
         timer.resume()
 
+        // 接管 SIGTERM，避免宿主在重启/停启落盘窗口强杀本进程；用一次性门控与有界等待避免双退出或永久阻塞。
+        signal(SIGTERM, SIG_IGN)
+        let shutdownGuard = ShutdownGuard()
+        let termSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: DispatchQueue.global(qos: .userInitiated))
+        let shutdownAndExit: @Sendable () -> Void = {
+            guard shutdownGuard.beginShutdown() else { return }
+            stopFlag.markStopping()
+            timer.cancel()
+            _ = actionGroup.wait(timeout: .now() + SHUTDOWN_WAIT_SECONDS)
+            let fastDone = DispatchSemaphore(value: 0)
+            fastQueue.async { fastDone.signal() }
+            _ = fastDone.wait(timeout: .now() + SHUTDOWN_FAST_WAIT_SECONDS)
+            exit(0)
+        }
+        termSource.setEventHandler(handler: shutdownAndExit)
+        termSource.resume()
+
         while let message = peer.next() {
             switch message {
             case .scanDirectories(let directories):
@@ -109,7 +137,7 @@ enum ServicesToolMain {
                     _ = state.emitSnapshot(versioned, onlyIfChanged: false, peer: peer)
                 }
             case .perform(let requestID, let commandID, let paths):
-                let isSlow = (commandID == ensureCommandID || commandID == stopCommandID || commandID == killCommandID)
+                let isSlow = (commandID == ensureCommandID || commandID == restartCommandID || commandID == stopCommandID || commandID == killCommandID)
                 if isSlow {
                     actionGroup.enter()
                     actionQueue.async {
@@ -138,12 +166,9 @@ enum ServicesToolMain {
                     }
                 }
             case .shutdown:
-                // 退出工具进程时绝不终止受管开发服务；预留 2s 让在途 ensure 完成落盘后再退出。
-                stopFlag.markStopping()
-                timer.cancel()
-                _ = actionGroup.wait(timeout: .now() + 2.0)
-                fastQueue.sync {}
-                exit(0)
+                // 退出工具进程时绝不终止受管开发服务；预留 2s 让在途 ensure/restart 完成落盘后再退出。
+                termSource.cancel()
+                shutdownAndExit()
             default:
                 break
             }
@@ -204,6 +229,7 @@ enum ServicesToolMain {
                 message: ProcessLocalization.string("共 %lld 个项目，%lld 个运行中", bundle: .module, versioned.snapshot.projects.count, versioned.snapshot.services.count),
                 versionedSnapshot: versioned,
                 serviceEnsure: nil,
+                allowSnapshotDropOnOversize: false,
                 peer: peer
             )
             if !sent {
@@ -269,6 +295,40 @@ enum ServicesToolMain {
                 ))
             }
 
+        case restartCommandID:
+            guard paths.count == 1, let serviceID = paths.first, !serviceID.isEmpty else {
+                peer.send(.result(
+                    requestID: requestID,
+                    message: ProcessLocalization.string("请提供服务标识", bundle: .module),
+                    items: [],
+                    isFailure: true
+                ))
+                return
+            }
+            switch supervisor.restart(serviceID: serviceID, isStopping: { stopFlag.isStopping }) {
+            case .ok(let ensured, let versioned):
+                let message = ProcessLocalization.string("已重启 %@（%@）", bundle: .module, ensured.service.projectName, ensured.service.script)
+                _ = state.emitResult(
+                    requestID: requestID,
+                    message: message,
+                    versionedSnapshot: versioned,
+                    serviceEnsure: ensured,
+                    isFailure: false,
+                    peer: peer
+                )
+            case .failure(let errorMessage):
+                // 旧实例可能已被终止而新实例失败，把实时快照与 L1 指标随 .result 同步带回避免界面残留。
+                let versioned = supervisor.liveOnlySnapshotVersioned()
+                _ = state.emitResult(
+                    requestID: requestID,
+                    message: errorMessage,
+                    versionedSnapshot: versioned,
+                    serviceEnsure: nil,
+                    isFailure: true,
+                    peer: peer
+                )
+            }
+
         case stopCommandID, killCommandID:
             guard paths.count == 1, let serviceID = paths.first, !serviceID.isEmpty else {
                 peer.send(.result(
@@ -298,12 +358,16 @@ enum ServicesToolMain {
                     ))
                 }
             case .failure(let errorMessage):
-                peer.send(.result(
+                // 校验失败时 Supervisor 可能已清理失效记录，随 .result 同步最新快照与 L1 状态。
+                let versioned = supervisor.liveOnlySnapshotVersioned()
+                _ = state.emitResult(
                     requestID: requestID,
                     message: errorMessage,
-                    items: [],
-                    isFailure: true
-                ))
+                    versionedSnapshot: versioned,
+                    serviceEnsure: nil,
+                    isFailure: true,
+                    peer: peer
+                )
             }
 
         case logsCommandID:
@@ -402,11 +466,71 @@ private final class AtomicStopFlag: @unchecked Sendable {
     }
 }
 
+private final class ShutdownGuard: @unchecked Sendable {
+    private let lock = NSLock()
+    private var started = false
+
+    func beginShutdown() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !started else { return false }
+        started = true
+        return true
+    }
+}
+
 /// 串行化快照序号校验、发送与 `lastSnapshot` 记录，防止并发队列让旧快照拿到更大 `servicesVersion` 覆盖新快照。
 private final class PublishedState: @unchecked Sendable {
     private let lock = NSLock()
     private var lastSequence: UInt64 = 0
+    private var lastStatusSequence: UInt64 = 0
     private var lastSnapshot: ServicesSnapshot?
+    private var lastStatusLine: ToolStatusLine?
+    private var didLogOversizeSnapshot = false
+
+    private static func makeStatusLine(from snapshot: ServicesSnapshot) -> ToolStatusLine {
+        let services = snapshot.services
+        if services.isEmpty {
+            // 空闲时保持 indicator 为空，不制造菜单栏噪音。
+            return ToolStatusLine(
+                id: ServicesToolMain.statusID,
+                text: ProcessLocalization.string("前端服务", bundle: .module),
+                systemImage: "play.rectangle.on.rectangle",
+                level: .quiet,
+                readings: [],
+                indicator: ""
+            )
+        }
+        let readings = services.map { service in
+            let value = service.ports.first.map { ":\($0.port)" }
+                ?? ProcessLocalization.string("启动中", bundle: .module)
+            return ToolReading(
+                label: "\(service.projectName) (\(service.script))",
+                value: value
+            )
+        }
+        return ToolStatusLine(
+            id: ServicesToolMain.statusID,
+            text: ProcessLocalization.string("运行中的前端服务", bundle: .module),
+            systemImage: "play.rectangle.on.rectangle",
+            level: .quiet,
+            readings: readings,
+            indicator: "\(services.count)"
+        )
+    }
+
+    private func emitStatusIfNeeded(for snapshot: ServicesSnapshot, sequence: UInt64, peer: ToolPeer) {
+        guard sequence > lastStatusSequence else { return }
+        let next = Self.makeStatusLine(from: snapshot)
+        if lastStatusLine == next {
+            lastStatusSequence = sequence
+            return
+        }
+        if peer.send(.status(next)) {
+            lastStatusLine = next
+            lastStatusSequence = sequence
+        }
+    }
 
     @discardableResult
     func emitSnapshot(
@@ -419,40 +543,88 @@ private final class PublishedState: @unchecked Sendable {
         guard versioned.sequence > lastSequence else { return true }
         if onlyIfChanged, lastSnapshot == versioned.snapshot {
             lastSequence = versioned.sequence
+            emitStatusIfNeeded(for: versioned.snapshot, sequence: versioned.sequence, peer: peer)
             return true
         }
-        guard peer.send(.servicesSnapshot(versioned.snapshot)) else { return false }
+        guard peer.send(.servicesSnapshot(versioned.snapshot)) else {
+            // 快照超过单帧上限时仍推进序号并同步 L1 状态，防止旧并发帧倒灌覆盖。
+            lastSequence = versioned.sequence
+            emitStatusIfNeeded(for: versioned.snapshot, sequence: versioned.sequence, peer: peer)
+            if !didLogOversizeSnapshot {
+                didLogOversizeSnapshot = true
+                _ = peer.send(.log(ProcessLocalization.string("服务快照超出传输上限（%lld 个项目）", bundle: .module, versioned.snapshot.projects.count)))
+            }
+            return false
+        }
+        didLogOversizeSnapshot = false
         lastSequence = versioned.sequence
         lastSnapshot = versioned.snapshot
+        emitStatusIfNeeded(for: versioned.snapshot, sequence: versioned.sequence, peer: peer)
         return true
     }
 
+    @discardableResult
     func emitResult(
         requestID: String,
         message: String,
         versionedSnapshot: ServiceSupervisor.VersionedSnapshot,
         serviceEnsure: ServiceEnsureResult?,
+        isFailure: Bool = false,
+        allowSnapshotDropOnOversize: Bool = true,
         peer: ToolPeer
     ) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         let isNewer = versionedSnapshot.sequence > lastSequence
         let attachedSnapshot: ServicesSnapshot? = isNewer ? versionedSnapshot.snapshot : nil
-        guard peer.send(.result(
+        let statusLine = (versionedSnapshot.sequence > lastStatusSequence)
+            ? Self.makeStatusLine(from: versionedSnapshot.snapshot)
+            : nil
+        if peer.send(.result(
             requestID: requestID,
             message: message,
             items: [],
-            isFailure: false,
+            isFailure: isFailure,
             servicesSnapshot: attachedSnapshot,
-            serviceEnsure: serviceEnsure
-        )) else {
+            serviceEnsure: serviceEnsure,
+            status: statusLine
+        )) {
+            if isNewer {
+                didLogOversizeSnapshot = false
+                lastSequence = versionedSnapshot.sequence
+                lastSnapshot = versionedSnapshot.snapshot
+            }
+            if let statusLine {
+                lastStatusLine = statusLine
+                lastStatusSequence = versionedSnapshot.sequence
+            }
+            return true
+        }
+        // refresh 等读命令必须如实失败，不得静默剥离快照返回过期数据。
+        guard allowSnapshotDropOnOversize, attachedSnapshot != nil else {
             return false
         }
-        if isNewer {
+        if peer.send(.result(
+            requestID: requestID,
+            message: message,
+            items: [],
+            isFailure: isFailure,
+            servicesSnapshot: nil,
+            serviceEnsure: serviceEnsure,
+            status: statusLine
+        )) {
             lastSequence = versionedSnapshot.sequence
-            lastSnapshot = versionedSnapshot.snapshot
+            if !didLogOversizeSnapshot {
+                didLogOversizeSnapshot = true
+                _ = peer.send(.log(ProcessLocalization.string("服务快照超出传输上限（%lld 个项目）", bundle: .module, versionedSnapshot.snapshot.projects.count)))
+            }
+            if let statusLine {
+                lastStatusLine = statusLine
+                lastStatusSequence = versionedSnapshot.sequence
+            }
+            return true
         }
-        return true
+        return false
     }
 }
 

@@ -38,6 +38,15 @@ struct ControlWireTests {
         #expect(!compactJSON.contains("\"_0\""))
         let decodedResponse = try JSONDecoder().decode(ControlResponse.self, from: Data(compactJSON.utf8))
         #expect(decodedResponse == pingResponse)
+
+        let restartRequest = ControlRequest(
+            id: "req-restart",
+            op: .restartService(serviceID: "0123456789abcdef")
+        )
+        let restartJSON = ControlClient.encodeCompactJSON(restartRequest)
+        let decodedRestart = try JSONDecoder().decode(ControlRequest.self, from: Data(restartJSON.utf8))
+        #expect(decodedRestart == restartRequest)
+        #expect(decodedRestart.protocolVersion == CONTROL_PROTOCOL_VERSION)
     }
 
     @Test("服务端原子创建 0600 套接字，支持并发往返并在 stop 后清理")

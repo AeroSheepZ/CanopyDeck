@@ -22,6 +22,7 @@ final class ServiceSupervisor: @unchecked Sendable {
     static let SHELL_PATH_PROBE_TIMEOUT: TimeInterval = 2.0
     static let SHELL_PATH_RETRY_COOLDOWN: TimeInterval = 30.0
     static let PROJECT_RESCAN_INTERVAL: TimeInterval = 15.0
+    static let UNKNOWN_PROJECT_RESCAN_COOLDOWN: TimeInterval = 3.0
     private static let DIR_MODE: mode_t = 0o700
     private static let FILE_MODE: mode_t = 0o600
     private static let LOGIN_SHELL_FALLBACK = "/bin/zsh"
@@ -80,6 +81,7 @@ final class ServiceSupervisor: @unchecked Sendable {
     private var inFlightServiceIDs: Set<String> = []
     private var cachedProjects: [ProjectSummary] = []
     private var lastProjectScanAt: Date = .distantPast
+    private var lastForcedRescanAt: Date = .distantPast
     private var snapshotSequence: UInt64 = 0
     private var cachedLoginPATH: String?
     private var lastPATHProbeFailureAt: Date?
@@ -301,6 +303,100 @@ final class ServiceSupervisor: @unchecked Sendable {
             return .failure(ProcessLocalization.string("未找到包管理器 %@", bundle: .module, project.packageManager.rawValue))
         }
 
+        return spawnAndWaitForService(
+            id: id,
+            project: project,
+            script: trimmedScript,
+            executable: executable,
+            source: source,
+            isStopping: isStopping
+        )
+    }
+
+    /// 持有同一 `serviceID` 互斥锁执行原子重启：先校验目标项目与包管理器，再优雅终止原进程组并沿用原 `startedBy` 原位拉起。
+    func restart(
+        serviceID: String,
+        isStopping: () -> Bool = { false }
+    ) -> EnsureOutcome {
+        let trimmedID = serviceID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Self.isValidServiceID(trimmedID) else {
+            return .failure(ProcessLocalization.string("无效的服务标识 %@", bundle: .module, trimmedID))
+        }
+
+        acquireServiceLock(trimmedID)
+        defer { releaseServiceLock(trimmedID) }
+
+        if isStopping() {
+            return .failure(ProcessLocalization.string("工具正在退出", bundle: .module))
+        }
+
+        reapExitedChildren()
+        stateLock.lock()
+        let record = recordsByID[trimmedID]
+        stateLock.unlock()
+
+        guard let record else {
+            return .failure(ProcessLocalization.string("未找到受管服务 %@，请使用启动或复用命令重新拉起", bundle: .module, trimmedID))
+        }
+
+        // 先校验项目目录非软链且仍位于当前扫描目录内，再实时读取脚本，避免越界重启或因缓存过期误停健康旧实例。
+        guard !record.script.hasPrefix("-") else {
+            return .failure(ProcessLocalization.string("脚本名不能以 - 开头", bundle: .module))
+        }
+        let project: ProjectSummary
+        switch resolveProjectForRestart(record) {
+        case .ok(let resolved):
+            project = resolved
+        case .failure(let message):
+            return .failure(message)
+        }
+        guard project.scripts.contains(record.script) else {
+            return .failure(ProcessLocalization.string("项目 %@ 中未找到脚本 %@，已取消重启", bundle: .module, project.name, record.script))
+        }
+        guard let executable = resolvePackageManagerExecutable(project.packageManager) else {
+            return .failure(ProcessLocalization.string("未找到包管理器 %@，已取消重启", bundle: .module, project.packageManager.rawValue))
+        }
+
+        switch terminateVerifiedRecord(record, force: false, isStopping: isStopping) {
+        case .alreadyExited:
+            stateLock.lock()
+            recordsByID.removeValue(forKey: trimmedID)
+            stateLock.unlock()
+            _ = saveState()
+            return .failure(ProcessLocalization.string("服务 %@ 已退出，请使用启动或复用命令重新拉起", bundle: .module, record.projectName))
+        case .interruptedByShutdown:
+            return .failure(ProcessLocalization.string("工具正在退出", bundle: .module))
+        case .failure(let message):
+            return .failure(message)
+        case .terminated:
+            stateLock.lock()
+            recordsByID.removeValue(forKey: trimmedID)
+            stateLock.unlock()
+            _ = saveState()
+        }
+
+        if isStopping() {
+            return .failure(ProcessLocalization.string("工具正在退出", bundle: .module))
+        }
+
+        return spawnAndWaitForService(
+            id: trimmedID,
+            project: project,
+            script: record.script,
+            executable: executable,
+            source: record.startedBy,
+            isStopping: isStopping
+        )
+    }
+
+    private func spawnAndWaitForService(
+        id: String,
+        project: ProjectSummary,
+        script trimmedScript: String,
+        executable: String,
+        source: ServiceStarter,
+        isStopping: () -> Bool
+    ) -> EnsureOutcome {
         if isStopping() {
             return .failure(ProcessLocalization.string("工具正在退出", bundle: .module))
         }
@@ -422,6 +518,140 @@ final class ServiceSupervisor: @unchecked Sendable {
         return .ok(ServiceEnsureResult(service: managed, reused: false, logTail: tail), versioned)
     }
 
+    private func resolveProjectForRestart(_ record: PersistedServiceRecord) -> ProjectResolution {
+        var pathStat = stat()
+        guard lstat(record.projectPath, &pathStat) == 0,
+              (pathStat.st_mode & S_IFMT) == S_IFDIR else {
+            return .failure(ProcessLocalization.string("项目 %@ 路径不存在或已被替换为符号链接，已取消重启", bundle: .module, record.projectName))
+        }
+        let canonical = ProjectScanner.canonicalPath(record.projectPath)
+        guard canonical == record.projectPath else {
+            return .failure(ProcessLocalization.string("项目 %@ 路径包含符号链接重定向，已取消重启", bundle: .module, record.projectName))
+        }
+
+        stateLock.lock()
+        let dirs = scanDirectories
+        let cached = cachedProjects.first { $0.path == canonical }
+        let usedAt = lastUsedByProject[canonical] ?? 0
+        stateLock.unlock()
+
+        let stillWithinConfiguredRoots = dirs.contains { dir in
+            let canonicalRoot = ProjectScanner.canonicalPath(dir)
+            return ProjectScanner.isWithinRoot(canonical, root: canonicalRoot)
+        }
+        guard stillWithinConfiguredRoots else {
+            return .failure(ProcessLocalization.string("项目 %@ 已不在当前扫描目录内，已取消重启", bundle: .module, record.projectName))
+        }
+
+        // 实时重读磁盘 package.json 脚本表（复用 ProjectScanner 大小与 O_NOFOLLOW 限制），避免命中过期缓存。
+        guard let freshScripts = ProjectScanner.readScripts(at: canonical) else {
+            return .failure(ProcessLocalization.string("未找到项目 %@ 或其 package.json 已不可用，已取消重启", bundle: .module, record.projectName))
+        }
+        return .ok(ProjectSummary(
+            name: record.projectName,
+            packageName: cached?.packageName,
+            path: canonical,
+            packageManager: cached?.packageManager ?? record.packageManager,
+            scripts: freshScripts,
+            lastUsedAt: usedAt
+        ))
+    }
+
+    private enum GroupTerminationOutcome {
+        case terminated(escalated: Bool)
+        case alreadyExited
+        case interruptedByShutdown
+        case failure(String)
+    }
+
+    private func terminateVerifiedRecord(
+        _ record: PersistedServiceRecord,
+        force: Bool,
+        isStopping: () -> Bool
+    ) -> GroupTerminationOutcome {
+        let groupSnap = PortScanner.snapshotProcessGroups([record.pgid])
+        // 枚举失败时 Fail-Closed 拒绝发信号，避免保护校验失效误杀进程组。
+        guard groupSnap.enumeratedOK else {
+            return .failure(ProcessLocalization.string("无法枚举进程组状态，已取消停止 %@", bundle: .module, record.projectName))
+        }
+        let groupState = groupSnap.groups[record.pgid]
+        guard isRecordAlive(record, groupState: groupState, enumeratedOK: true, isLaunching: false) else {
+            return .alreadyExited
+        }
+
+        guard record.pgid == record.pid,
+              !PortScanner.isProtectedProcessGroup(record.pgid, members: groupState?.members ?? []) else {
+            return .failure(ProcessLocalization.string("已阻止停止受保护进程组 %@", bundle: .module, String(record.pgid)))
+        }
+
+        guard record.startTimeSec != 0 else {
+            stateLock.lock()
+            recordsByID.removeValue(forKey: record.id)
+            stateLock.unlock()
+            _ = saveState()
+            return .failure(ProcessLocalization.string("服务 %@ 缺少启动时间指纹，已取消并清理记录", bundle: .module, record.projectName))
+        }
+
+        switch PortScanner.readBSDInfo(forPID: record.pid) {
+        case .ok(let info):
+            if info.pbi_start_tvsec != record.startTimeSec || info.pbi_start_tvusec != record.startTimeUsec || pid_t(info.pbi_pgid) != record.pgid {
+                stateLock.lock()
+                recordsByID.removeValue(forKey: record.id)
+                stateLock.unlock()
+                _ = saveState()
+                return .failure(ProcessLocalization.string("服务 %@ 进程身份已变化，已取消并清理记录", bundle: .module, record.projectName))
+            }
+        case .exited:
+            break
+        case .failed:
+            return .failure(ProcessLocalization.string("无法读取服务 %@ 进程信息，已取消停止", bundle: .module, record.projectName))
+        }
+
+        let signalNumber = force ? SIGKILL : SIGTERM
+        if kill(-record.pgid, signalNumber) != 0 {
+            let err = errno
+            if err == ESRCH {
+                reapExitedChildren()
+                return .alreadyExited
+            }
+            return .failure(
+                ProcessLocalization.string("停止服务 %@ 失败：%@", bundle: .module, record.projectName, String(cString: strerror(err)))
+            )
+        }
+
+        var escalated = false
+        if force {
+            let exited = waitForGroupExit(record.pgid, timeout: Self.FORCE_STOP_WAIT_SECONDS, isStopping: isStopping)
+            if !exited {
+                reapExitedChildren()
+                if isStopping() {
+                    return .interruptedByShutdown
+                }
+                return .failure(ProcessLocalization.string("服务 %@ 进程组未完全退出，已取消后续操作", bundle: .module, record.projectName))
+            }
+        } else {
+            let exited = waitForGroupExit(record.pgid, timeout: Self.GRACEFUL_STOP_WAIT_SECONDS, isStopping: isStopping)
+            if !exited {
+                if isStopping() {
+                    reapExitedChildren()
+                    return .interruptedByShutdown
+                }
+                escalated = true
+                _ = kill(-record.pgid, SIGKILL)
+                let killedExited = waitForGroupExit(record.pgid, timeout: Self.FORCE_STOP_WAIT_SECONDS, isStopping: isStopping)
+                if !killedExited {
+                    reapExitedChildren()
+                    if isStopping() {
+                        return .interruptedByShutdown
+                    }
+                    return .failure(ProcessLocalization.string("服务 %@ 进程组未完全退出，已取消后续操作", bundle: .module, record.projectName))
+                }
+            }
+        }
+        reapExitedChildren()
+        return .terminated(escalated: escalated)
+    }
+
     func stop(
         serviceID: String,
         force: Bool,
@@ -444,78 +674,23 @@ final class ServiceSupervisor: @unchecked Sendable {
             return .failure(ProcessLocalization.string("未找到受管服务 %@", bundle: .module, trimmedID))
         }
 
-        let groupSnap = PortScanner.snapshotProcessGroups([record.pgid])
-        // 枚举失败时 Fail-Closed 拒绝发信号，避免保护校验失效误杀进程组。
-        guard groupSnap.enumeratedOK else {
-            return .failure(ProcessLocalization.string("无法枚举进程组状态，已取消停止 %@", bundle: .module, record.projectName))
-        }
-        let groupState = groupSnap.groups[record.pgid]
-        guard isRecordAlive(record, groupState: groupState, enumeratedOK: true, isLaunching: false) else {
+        let escalated: Bool
+        switch terminateVerifiedRecord(record, force: force, isStopping: isStopping) {
+        case .alreadyExited:
             stateLock.lock()
             recordsByID.removeValue(forKey: trimmedID)
             stateLock.unlock()
             _ = saveState()
             let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
             return .ok(ProcessLocalization.string("服务 %@ 已退出，已清理记录", bundle: .module, record.projectName), versioned)
+        case .interruptedByShutdown:
+            // 工具退出打断等待时保留记录，避免把仍存活的服务误标为已停止而造成孤儿进程。
+            return .failure(ProcessLocalization.string("工具正在退出，服务 %@ 尚未确认停止", bundle: .module, record.projectName))
+        case .failure(let message):
+            return .failure(message)
+        case .terminated(let didEscalate):
+            escalated = didEscalate
         }
-
-        guard record.pgid == record.pid,
-              !PortScanner.isProtectedProcessGroup(record.pgid, members: groupState?.members ?? []) else {
-            return .failure(ProcessLocalization.string("已阻止停止受保护进程组 %@", bundle: .module, String(record.pgid)))
-        }
-
-        guard record.startTimeSec != 0 else {
-            stateLock.lock()
-            recordsByID.removeValue(forKey: trimmedID)
-            stateLock.unlock()
-            _ = saveState()
-            return .failure(ProcessLocalization.string("服务 %@ 缺少启动时间指纹，已取消并清理记录", bundle: .module, record.projectName))
-        }
-
-        switch PortScanner.readBSDInfo(forPID: record.pid) {
-        case .ok(let info):
-            if info.pbi_start_tvsec != record.startTimeSec || info.pbi_start_tvusec != record.startTimeUsec || pid_t(info.pbi_pgid) != record.pgid {
-                stateLock.lock()
-                recordsByID.removeValue(forKey: trimmedID)
-                stateLock.unlock()
-                _ = saveState()
-                return .failure(ProcessLocalization.string("服务 %@ 进程身份已变化，已取消并清理记录", bundle: .module, record.projectName))
-            }
-        case .exited:
-            break
-        case .failed:
-            return .failure(ProcessLocalization.string("无法读取服务 %@ 进程信息，已取消停止", bundle: .module, record.projectName))
-        }
-
-        let signalNumber = force ? SIGKILL : SIGTERM
-        if kill(-record.pgid, signalNumber) != 0 {
-            let err = errno
-            if err == ESRCH {
-                reapExitedChildren()
-                stateLock.lock()
-                recordsByID.removeValue(forKey: trimmedID)
-                stateLock.unlock()
-                _ = saveState()
-                let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
-                return .ok(ProcessLocalization.string("服务 %@ 已退出，已清理记录", bundle: .module, record.projectName), versioned)
-            }
-            return .failure(
-                ProcessLocalization.string("停止服务 %@ 失败：%@", bundle: .module, record.projectName, String(cString: strerror(err)))
-            )
-        }
-
-        var escalated = false
-        if force {
-            waitForGroupExit(record.pgid, timeout: Self.FORCE_STOP_WAIT_SECONDS, isStopping: isStopping)
-        } else {
-            let exited = waitForGroupExit(record.pgid, timeout: Self.GRACEFUL_STOP_WAIT_SECONDS, isStopping: isStopping)
-            if !exited && !isStopping() {
-                escalated = true
-                _ = kill(-record.pgid, SIGKILL)
-                waitForGroupExit(record.pgid, timeout: Self.FORCE_STOP_WAIT_SECONDS, isStopping: isStopping)
-            }
-        }
-        reapExitedChildren()
 
         stateLock.lock()
         recordsByID.removeValue(forKey: trimmedID)
@@ -602,6 +777,16 @@ final class ServiceSupervisor: @unchecked Sendable {
         }
         guard !dirs.isEmpty else {
             return .failure(ProcessLocalization.string("尚未配置项目扫描目录，请先在设置或面板中添加目录", bundle: .module))
+        }
+        stateLock.lock()
+        let now = Date()
+        let allowForcedScan = now.timeIntervalSince(lastForcedRescanAt) >= Self.UNKNOWN_PROJECT_RESCAN_COOLDOWN
+        if allowForcedScan {
+            lastForcedRescanAt = now
+        }
+        stateLock.unlock()
+        guard allowForcedScan else {
+            return resolveProject(query, in: projects, scanDirectories: dirs)
         }
         let freshSnapshot = refreshSnapshot(forceProjectRescan: true, liveOnly: false)
         return resolveProject(query, in: freshSnapshot.projects, scanDirectories: freshSnapshot.scanDirectories)
@@ -1250,7 +1435,7 @@ final class ServiceSupervisor: @unchecked Sendable {
     ) -> Bool {
         logLock.lock()
         defer { logLock.unlock() }
-        let fd = Darwin.open(path, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, Self.FILE_MODE)
+        let fd = Darwin.open(path, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_NONBLOCK, Self.FILE_MODE)
         guard fd >= 0 else { return false }
         defer { Darwin.close(fd) }
         var statBuf = stat()
@@ -1260,7 +1445,8 @@ final class ServiceSupervisor: @unchecked Sendable {
         _ = fchmod(fd, Self.FILE_MODE)
         let formatter = ISO8601DateFormatter()
         let stamp = formatter.string(from: Date())
-        let banner = "\n--- [\(stamp)] \(project.packageManager.rawValue) run \(script) (\(source.rawValue)) ---\n"
+        let safeScript = TerminalTextSanitizer.sanitizeTSVField(script)
+        let banner = "\n--- [\(stamp)] \(project.packageManager.rawValue) run \(safeScript) (\(source.rawValue)) ---\n"
         return writeAll(Data(banner.utf8), to: fd)
     }
 

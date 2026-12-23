@@ -433,6 +433,22 @@
         }
       }
     },
+    "原子重启运行中的受管前端服务（沿用原启动来源）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原子重启运行中的受管前端服务（沿用原启动来源）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atomically restart a running managed frontend service (preserves starter)"
+          }
+        }
+      }
+    },
     "幂等启动或复用前端开发服务（已运行时直接返回复用实例）": {
       "localizations": {
         "zh-Hans": {

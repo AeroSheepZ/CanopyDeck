@@ -43,7 +43,19 @@ public enum FluidTheme {
         public static let SERVICES_INLINE_ICON_SIZE: CGFloat = 22.0
         public static let SERVICES_SCRIPT_SPACING: CGFloat = 4.0
         public static let SERVICES_COMPACT_ICON_FONT_SIZE: CGFloat = 9.0
+        public static let SERVICES_PLAY_ICON_FONT_SIZE: CGFloat = 8.0
         public static let SERVICES_DELETE_CONFIRM_TIMEOUT_NS: UInt64 = 3_000_000_000
+        public static let SERVICES_BADGE_MAX_WIDTH: CGFloat = 180.0
+        public static let SERVICES_SCRIPT_MAX_WIDTH: CGFloat = 220.0
+        public static let SERVICES_LOG_DISPLAY_LINE_MAX_CHARS: Int = 512
+        /// 全量项目列表窗口（L3）度量
+        public static let PROJECTS_WINDOW_WIDTH: CGFloat = 820.0
+        public static let PROJECTS_WINDOW_HEIGHT: CGFloat = 560.0
+        public static let PROJECTS_WINDOW_MIN_WIDTH: CGFloat = 680.0
+        public static let PROJECTS_WINDOW_MIN_HEIGHT: CGFloat = 420.0
+        public static let PROJECTS_LOG_PREVIEW_MAX_HEIGHT: CGFloat = 140.0
+        public static let PROJECTS_STATE_FILTER_WIDTH: CGFloat = 190.0
+        public static let PROJECTS_PM_PICKER_WIDTH: CGFloat = 104.0
         /// 网页内嵌面板默认高度
         public static let LAUNCHER_EXPANDED_HEIGHT: CGFloat = 320.0
         /// 轻提示最大宽度
@@ -145,6 +157,7 @@ public enum FluidTheme {
         public static let CONTROL_CORNER_RADIUS: CGFloat = 6.0
         public static let ACTION_HORIZONTAL_PADDING: CGFloat = 6.0
         public static let ACTION_VERTICAL_PADDING: CGFloat = 2.0
+        public static let ACTION_CHIP_VERTICAL_PADDING: CGFloat = 3.0
         public static let KEYCAP_SPACING: CGFloat = 2.0
         public static let KEYCAP_HORIZONTAL_PADDING: CGFloat = 4.0
         public static let PLUGIN_ICON_FONT_SIZE: CGFloat = 11.0

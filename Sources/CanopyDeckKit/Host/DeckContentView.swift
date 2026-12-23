@@ -124,9 +124,11 @@ public struct DeckContentView: View {
     /// 切换条以下的一块铺满剩余宽高。有面板时面板吃掉剩余高度，否则状态或命令卡片自己铺满。
     private func pageBody(ownerID: String) -> some View {
         let hasPanel = kernel.panels.contains { $0.ownerID == ownerID }
+        // 前端服务页本身已呈现运行列表，避免顶部重复渲染 L1 状态卡占用高度。
+        let suppressesStatusCard = kernel.panels.contains { $0.ownerID == ownerID && $0.services }
         let showsFinder = kernel.commands.contains { $0.ownerID == ownerID && $0.needsFinderTargets && $0.listed }
         let showsCommands = !showsFinder && hasLooseCommands(ownerID)
-        let hasStatus = selectedStatus != nil
+        let hasStatus = selectedStatus != nil && !suppressesStatusCard
         let hasCommands = showsFinder || showsCommands
         let extraRule = (hasStatus && (hasCommands || hasPanel)) ? (FluidTheme.Panel.ROW_DIVIDER_HEIGHT + FluidTheme.Panel.CARD_ROW_SPACING * 2) : 0
         let secondRule = (hasCommands && hasPanel) ? (FluidTheme.Panel.ROW_DIVIDER_HEIGHT + FluidTheme.Panel.CARD_ROW_SPACING * 2) : 0
@@ -139,7 +141,7 @@ public struct DeckContentView: View {
             + verticalChromePadding
         ) : 0
         return VStack(alignment: .leading, spacing: 0) {
-            if let selectedStatus {
+            if let selectedStatus, !suppressesStatusCard {
                 statusCard(selectedStatus, fills: !hasPanel && !hasCommands)
             }
             if hasStatus && (hasCommands || hasPanel) {
@@ -567,13 +569,7 @@ private func parentDirectory(of path: String) -> String {
 }
 
 private func displayPath(_ path: String) -> String {
-    let home = NSHomeDirectory()
-    if path == home { return "~" }
-    let prefix = home + "/"
-    if path.hasPrefix(prefix) {
-        return "~/" + path.dropFirst(prefix.count)
-    }
-    return path
+    PathDisplay.compact(path)
 }
 
 /// 命令行上的快捷键键帽。度量与设置窗口同一套。

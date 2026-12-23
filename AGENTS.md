@@ -17,7 +17,7 @@ CanopyDeck 是 macOS **菜单栏状态控制面 + 低侵入高频小工具箱**�
 
 1. **L1 菜单栏图标**（0 点击，扫一眼）：克制的单色模板图标与可选短指标；空闲时保持安静，不制造视觉焦虑。
 2. **L2 菜单栏下拉 Popover**（1 次点击，3 秒内完成）：紧贴菜单栏图标下方，失焦即收，承接 80% 高频瞬时动作；默认只呈现当前有关内容，不铺满九宫格。
-3. **L3 按需独立窗口**（低频专注操作）：设置窗口，以及后续需要大画幅对比的窗口（如 AI Agent 配置 Diff 编辑器、全量项目列表）。平时不存在，用完 `Cmd+W`。
+3. **L3 按需独立窗口**（低频专注操作）：设置窗口，以及后续需要大画幅展示的窗口（如全量项目列表）。平时不存在，用完 `Cmd+W`。
 
 菜单栏左键打开 Popover；右键是设置、更新（有更新时）和退出。
 
@@ -27,7 +27,7 @@ CanopyDeck 是 macOS **菜单栏状态控制面 + 低侵入高频小工具箱**�
 
 人与 AI 共享同一份内核状态真相，不维护第二套逻辑。
 
-- **唯一真源**：内核（`Kernel`）维护已登记状态、命令、工具、日志与后续受管服务/配置快照，统一通过本地 Unix Domain Socket 协议对外暴露（`KernelControlServer`，协议定义于 `CanopyToolWire/ControlWire.swift`，套接字位于 `~/Library/Application Support/CanopyDeck/canopy.sock`）。
+- **唯一真源**：内核（`Kernel`）维护已登记状态、命令、工具、日志与受管服务快照，统一通过本地 Unix Domain Socket 协议对外暴露（`KernelControlServer`，协议定义于 `CanopyToolWire/ControlWire.swift`，套接字位于 `~/Library/Application Support/CanopyDeck/canopy.sock`）。
 - **无 UI 闭环优先（新增能力开发顺序）**：
   1. 先定义内核能力与结构化 Socket JSON 协议。
   2. 再接入 **CLI**（`canopy`，随包分发于 `Contents/MacOS/canopy`，输出紧凑 JSON / 短文本，最省 Token，供终端 Agent 和脚本优先调用）。
