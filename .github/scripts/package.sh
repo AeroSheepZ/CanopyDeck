@@ -65,8 +65,9 @@ FRAMEWORKS_DIR="${CONTENTS_DIR}/Frameworks"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 
 echo "==> 1. 编译 Release 二进制..."
-swift build -c release
-BIN_DIR="$(swift build -c release --show-bin-path)"
+# 显式使用 swiftbuild 构建引擎，统一 CI（Swift 6.3.x）与本机（Swift 6.4+）的资源包结构及 Bundle.module 查找路径。
+swift build -c release --build-system swiftbuild
+BIN_DIR="$(swift build -c release --build-system swiftbuild --show-bin-path)"
 BIN_PATH="${BIN_DIR}/${APP_NAME}"
 
 SPARKLE_FRAMEWORK_SRC="${PROJECT_DIR}/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework"
@@ -245,6 +246,24 @@ codesign "${SIGN_ARGS[@]}" --sign "${SELECTED_IDENTITY}" "${APP_BUNDLE}"
 
 codesign --verify --deep --strict "${APP_BUNDLE}"
 echo "==> 链接校验：$(otool -L "${MAIN_BIN}" | grep Sparkle | xargs)"
+
+echo "==> 3.1 资源包与运行时路径硬性校验..."
+for bundle_name in "${RESOURCE_BUNDLES[@]}"; do
+    BUNDLE_PATH="${RESOURCES_DIR}/${bundle_name}"
+    if [[ ! -f "${BUNDLE_PATH}/Contents/Info.plist" || \
+          ! -f "${BUNDLE_PATH}/Contents/Resources/zh-Hans.lproj/Localizable.strings" || \
+          ! -f "${BUNDLE_PATH}/Contents/Resources/en.lproj/Localizable.strings" ]]; then
+        echo "错误：资源包 ${bundle_name} 结构异常或 Localizable.xcstrings 未编译（${BUNDLE_PATH}）" >&2
+        exit 1
+    fi
+done
+for bin_name in "${APP_NAME}" "${TOOLS[@]}"; do
+    if strings "${MACOS_DIR}/${bin_name}" | grep -qE '/\.build/.*\.bundle'; then
+        echo "错误：二进制 ${bin_name} 含硬编码 .build 资源包路径，移至用户机器会启动崩溃" >&2
+        exit 1
+    fi
+done
+"${MACOS_DIR}/canopy" --help > /dev/null
 
 # 可选公证（仅当配置了 App Store Connect API Key 时执行）
 NOTARIZED=0
