@@ -24,6 +24,7 @@ let package = Package(
         .executable(name: "CanopyClipboard", targets: ["CanopyClipboard"]),
         .executable(name: "CanopyAirDrop", targets: ["CanopyAirDrop"]),
         .executable(name: "CanopyPorts", targets: ["CanopyPorts"]),
+        .executable(name: "CanopyServices", targets: ["CanopyServices"]),
         .executable(name: "CanopyMCP", targets: ["CanopyMCP"]),
         .executable(name: "canopy", targets: ["canopy"])
     ],
@@ -34,6 +35,11 @@ let package = Package(
         .target(
             name: "CanopyToolWire",
             path: "Sources/CanopyToolWire"
+        ),
+        .target(
+            name: "CanopyProcessKit",
+            dependencies: ["CanopyToolWire"],
+            path: "Sources/CanopyProcessKit"
         ),
         .executableTarget(
             name: "CanopyOpenInTerminal",
@@ -55,8 +61,14 @@ let package = Package(
         ),
         .executableTarget(
             name: "CanopyPorts",
-            dependencies: ["CanopyToolWire"],
+            dependencies: ["CanopyToolWire", "CanopyProcessKit"],
             path: "Sources/Tools/Ports",
+            resources: [.process("Resources")]
+        ),
+        .executableTarget(
+            name: "CanopyServices",
+            dependencies: ["CanopyToolWire", "CanopyProcessKit"],
+            path: "Sources/Tools/Services",
             resources: [.process("Resources")]
         ),
         .executableTarget(
@@ -92,7 +104,7 @@ let package = Package(
         ),
         .testTarget(
             name: "CanopyDeckTests",
-            dependencies: ["CanopyDeckKit", "CanopyToolWire"],
+            dependencies: ["CanopyDeckKit", "CanopyToolWire", "CanopyProcessKit"],
             path: "Tests/CanopyDeckTests"
         )
     ],

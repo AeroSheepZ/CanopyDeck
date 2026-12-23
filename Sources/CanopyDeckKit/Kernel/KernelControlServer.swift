@@ -5,6 +5,13 @@ import Foundation
 /// 宿主本地控制面服务端。CLI（`canopy`）与 MCP（`CanopyMCP`）共用同一份结构化套接字协议。
 @MainActor
 public enum KernelControlServer {
+    private static let MAX_SERVICE_LOG_LINES = 500
+    private static let TYPED_SERVICE_COMMANDS: Set<String> = [
+        "com.canopydeck.plugin.services.ensure",
+        "com.canopydeck.plugin.services.stop",
+        "com.canopydeck.plugin.services.kill",
+        "com.canopydeck.plugin.services.logs"
+    ]
     private static var activeServer: ControlSocketServer?
 
     public static func start(
@@ -92,6 +99,13 @@ public enum KernelControlServer {
         case .callCommand(let commandID, let paths):
             guard !commandID.isEmpty else {
                 return .failure(id: request.id, code: .invalidRequest, message: "commandID is empty")
+            }
+            if TYPED_SERVICE_COMMANDS.contains(commandID) {
+                return .failure(
+                    id: request.id,
+                    code: .invalidRequest,
+                    message: "use dedicated services commands (canopy services / MCP *_service tools) for \(commandID)"
+                )
             }
             switch checkAssistantCommand(commandID, requestID: request.id, kernel: kernel) {
             case .failure(let errorResponse):
@@ -199,6 +213,132 @@ public enum KernelControlServer {
                     )
                 }
                 return .success(id: request.id, payload: .commandResult(payload))
+            }
+
+        case .listServices:
+            let refreshID = "com.canopydeck.plugin.services.refresh"
+            switch checkAssistantCommand(refreshID, requestID: request.id, kernel: kernel) {
+            case .failure(let errorResponse):
+                return errorResponse
+            case .success:
+                // 仅刷新受管服务存活与监听端口，避免每次查运行状态触发全盘项目扫描。
+                let refreshResult = await kernel.performCommand(refreshID, paths: ["live-only"], silent: true)
+                if refreshResult.isFailure {
+                    return .failure(id: request.id, code: .commandFailed, message: refreshResult.message)
+                }
+                return .success(id: request.id, payload: .services(kernel.servicesSnapshot.services))
+            }
+
+        case .listProjects(let query):
+            let refreshID = "com.canopydeck.plugin.services.refresh"
+            switch checkAssistantCommand(refreshID, requestID: request.id, kernel: kernel) {
+            case .failure(let errorResponse):
+                return errorResponse
+            case .success:
+                let refreshResult = await kernel.performCommand(refreshID, silent: true)
+                if refreshResult.isFailure {
+                    return .failure(id: request.id, code: .commandFailed, message: refreshResult.message)
+                }
+                let needle = (query ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let projects = needle.isEmpty
+                    ? kernel.servicesSnapshot.projects
+                    : kernel.servicesSnapshot.projects.filter {
+                        $0.name.lowercased().contains(needle)
+                            || $0.path.lowercased().contains(needle)
+                            || $0.scripts.contains { $0.lowercased().contains(needle) }
+                    }
+                return .success(id: request.id, payload: .projects(projects))
+            }
+
+        case .ensureService(let project, let script, _):
+            let trimmedProject = project.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedScript = script.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedProject.isEmpty, !trimmedScript.isEmpty else {
+                return .failure(id: request.id, code: .invalidRequest, message: "project and script must not be empty")
+            }
+            let ensureID = "com.canopydeck.plugin.services.ensure"
+            switch checkAssistantCommand(ensureID, requestID: request.id, kernel: kernel) {
+            case .failure(let errorResponse):
+                return errorResponse
+            case .success:
+                // 助手控制面强制标记启动来源为 ai，防止客户端伪造 user 隐藏标识。
+                let result = await kernel.performCommand(ensureID, paths: [trimmedProject, trimmedScript, ServiceStarter.ai.rawValue], silent: true)
+                let logsAllowed: Bool
+                if case .allowed = kernel.agentCommandAccess(for: "com.canopydeck.plugin.services.logs") {
+                    logsAllowed = true
+                } else {
+                    logsAllowed = false
+                }
+                if result.isFailure {
+                    // 未开放服务日志时剥离崩溃日志尾，避免经错误消息或全局 kernel.logs 绕过授权。
+                    let safeMessage = logsAllowed
+                        ? result.message
+                        : (result.message.split(whereSeparator: \.isNewline).first.map(String.init) ?? result.message)
+                    kernel.log("服务启停: \(safeMessage)")
+                    return .failure(id: request.id, code: .commandFailed, message: safeMessage)
+                }
+                guard var ensured = result.serviceEnsure else {
+                    return .failure(id: request.id, code: .commandFailed, message: "missing serviceEnsure payload")
+                }
+                if !logsAllowed {
+                    ensured.logTail = []
+                }
+                kernel.log("服务启停: \(result.message)")
+                return .success(id: request.id, payload: .serviceEnsure(ensured))
+            }
+
+        case .stopService(let serviceID, let force):
+            let trimmedID = serviceID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedID.isEmpty else {
+                return .failure(id: request.id, code: .invalidRequest, message: "serviceID must not be empty")
+            }
+            // 按产品决策：优雅停止默认开放，强制终止（SIGKILL）单独走显式授权。
+            let commandID = force ? "com.canopydeck.plugin.services.kill" : "com.canopydeck.plugin.services.stop"
+            switch checkAssistantCommand(commandID, requestID: request.id, kernel: kernel) {
+            case .failure(let errorResponse):
+                return errorResponse
+            case .success(let command):
+                let result = await kernel.performCommand(commandID, paths: [trimmedID], silent: true)
+                kernel.log("\(command.title): \(result.message)")
+                let payload = ControlCommandResult(
+                    commandID: commandID,
+                    title: command.title,
+                    message: result.message,
+                    isFailure: result.isFailure
+                )
+                if result.isFailure {
+                    return .failure(
+                        id: request.id,
+                        code: .commandFailed,
+                        message: result.message,
+                        payload: .commandResult(payload)
+                    )
+                }
+                return .success(id: request.id, payload: .commandResult(payload))
+            }
+
+        case .readServiceLogs(let serviceID, let lines):
+            let trimmedID = serviceID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedID.isEmpty else {
+                return .failure(id: request.id, code: .invalidRequest, message: "serviceID must not be empty")
+            }
+            if let lines, lines <= 0 || lines > MAX_SERVICE_LOG_LINES {
+                return .failure(id: request.id, code: .invalidRequest, message: "lines must be 1...\(MAX_SERVICE_LOG_LINES)")
+            }
+            let logsID = "com.canopydeck.plugin.services.logs"
+            switch checkAssistantCommand(logsID, requestID: request.id, kernel: kernel) {
+            case .failure(let errorResponse):
+                return errorResponse
+            case .success:
+                let args = lines.map { [trimmedID, String($0)] } ?? [trimmedID]
+                let result = await kernel.performCommand(logsID, paths: args, silent: true)
+                if result.isFailure {
+                    return .failure(id: request.id, code: .commandFailed, message: result.message)
+                }
+                guard let tail = result.serviceLogs else {
+                    return .failure(id: request.id, code: .commandFailed, message: "missing serviceLogs payload")
+                }
+                return .success(id: request.id, payload: .serviceLogs(tail))
             }
         }
     }
@@ -437,7 +577,16 @@ final class ControlSocketServer: @unchecked Sendable {
             box.response = await handler(request)
             semaphore.signal()
         }
-        semaphore.wait()
+        let waitResult = semaphore.wait(timeout: .now() + .seconds(CONTROL_CLIENT_READ_TIMEOUT_SECONDS + 5))
+        guard waitResult == .success else {
+            let timeoutResponse = ControlResponse.failure(
+                id: request.id,
+                code: .transportError,
+                message: "control request timed out"
+            )
+            try? ControlFraming.writeJSON(timeoutResponse, to: fd)
+            return
+        }
 
         if let response = box.response {
             try? ControlFraming.writeJSON(response, to: fd)

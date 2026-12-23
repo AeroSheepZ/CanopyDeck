@@ -10,9 +10,13 @@ public final class ExternalToolPlugin: CanopyPlugin {
     private let executableName: String
     /// 这个工具会登记状态。进程还没送来第一条时，常驻短指标不改用后面已经先到的状态。
     private let publishesStatus: Bool
+    /// 是否向该工具同步用户配置的前端项目扫描目录。
+    private let receivesScanDirectories: Bool
     private var session: ToolSession?
     private var kernel: Kernel?
     private var appliedPortsVersion: UInt64 = 0
+    private var appliedServicesVersion: UInt64 = 0
+    private var lastSentScanDirectories: [String]?
 
     var hasRunningSession: Bool { session != nil }
 
@@ -21,18 +25,22 @@ public final class ExternalToolPlugin: CanopyPlugin {
         displayName: String,
         executableName: String,
         serviceDependencies: [String] = [],
-        publishesStatus: Bool = false
+        publishesStatus: Bool = false,
+        receivesScanDirectories: Bool = false
     ) {
         self.id = id
         self.displayName = displayName
         self.executableName = executableName
         self.serviceDependencies = serviceDependencies
         self.publishesStatus = publishesStatus
+        self.receivesScanDirectories = receivesScanDirectories
     }
 
     public func activate(_ kernel: Kernel) {
         self.kernel = kernel
         appliedPortsVersion = 0
+        appliedServicesVersion = 0
+        lastSentScanDirectories = nil
         if publishesStatus {
             kernel.setStatusExpected(id, expected: true)
         }
@@ -58,6 +66,8 @@ public final class ExternalToolPlugin: CanopyPlugin {
         session?.stop()
         session = nil
         appliedPortsVersion = 0
+        appliedServicesVersion = 0
+        lastSentScanDirectories = nil
         kernel?.setStatusExpected(id, expected: false)
         kernel?.clearOwner(id)
         kernel = nil
@@ -80,6 +90,12 @@ public final class ExternalToolPlugin: CanopyPlugin {
             }
         }
         session?.send(.preferences(values))
+        if receivesScanDirectories {
+            let dirs = SettingsStore.shared.settings.serviceScanDirectories
+            if lastSentScanDirectories != dirs, session?.send(.scanDirectories(dirs)) == true {
+                lastSentScanDirectories = dirs
+            }
+        }
     }
 
     private func receive(_ event: ToolSessionEvent, from source: ToolSession) {
@@ -118,6 +134,10 @@ public final class ExternalToolPlugin: CanopyPlugin {
                         self.appliedPortsVersion = response.portsVersion
                         kernel.replacePorts(owner: id, with: ports)
                     }
+                    if let snapshot = response.servicesSnapshot, response.servicesVersion > self.appliedServicesVersion {
+                        self.appliedServicesVersion = response.servicesVersion
+                        kernel.replaceServicesSnapshot(owner: id, with: snapshot)
+                    }
                     if !response.items.isEmpty {
                         kernel.storeItems(response.items.map(Self.item), for: spec.id)
                     }
@@ -131,7 +151,12 @@ public final class ExternalToolPlugin: CanopyPlugin {
                         }
                         return CommandRunResult(message: String(localized: "无法打开分享", bundle: .module), isFailure: true)
                     }
-                    return CommandRunResult(message: response.message, isFailure: response.isFailure)
+                    return CommandRunResult(
+                        message: response.message,
+                        isFailure: response.isFailure,
+                        serviceEnsure: response.serviceEnsure,
+                        serviceLogs: response.serviceLogs
+                    )
                 }
             })
             kernel.replaceDrops(owner: id, with: manifest.drops.map { spec in
@@ -155,6 +180,7 @@ public final class ExternalToolPlugin: CanopyPlugin {
                     toolbarCommandID: spec.toolbarCommandID,
                     openCommandID: spec.openCommandID,
                     shelf: spec.shelf,
+                    services: spec.services,
                     emptyHint: spec.emptyHint,
                     deleteIcon: spec.deleteIcon,
                     deleteHelp: spec.deleteHelp,
@@ -167,6 +193,7 @@ public final class ExternalToolPlugin: CanopyPlugin {
                 title: displayName,
                 fields: manifest.preferences.map(Self.preferenceField)
             )
+            lastSentScanDirectories = nil
             pushPreferences()
         case .status(let line):
             kernel.replaceStatuses(owner: id, with: [
@@ -191,6 +218,11 @@ public final class ExternalToolPlugin: CanopyPlugin {
             if version > appliedPortsVersion {
                 appliedPortsVersion = version
                 kernel.replacePorts(owner: id, with: ports)
+            }
+        case .servicesSnapshot(let snapshot, let version):
+            if version > appliedServicesVersion {
+                appliedServicesVersion = version
+                kernel.replaceServicesSnapshot(owner: id, with: snapshot)
             }
         case .log(let line):
             kernel.log(line)
@@ -282,6 +314,7 @@ enum ToolSessionEvent {
     case status(ToolStatusLine)
     case panelItems(panelID: String, items: [ToolListItem])
     case ports([ListeningPort], version: UInt64)
+    case servicesSnapshot(ServicesSnapshot, version: UInt64)
     case log(String)
     case exited
 }
@@ -295,8 +328,10 @@ final class ToolSession: @unchecked Sendable {
     private let writeLock = NSLock()
     private let waiterLock = NSLock()
     private var waiters: [String: (ToolCallResult) -> Void] = [:]
+    private var eventHandler: (@Sendable (ToolSessionEvent) -> Void)?
     private var started = false
     private var portsVersionCounter: UInt64 = 0
+    private var servicesVersionCounter: UInt64 = 0
 
     init(executable: URL) {
         self.executable = executable
@@ -308,6 +343,9 @@ final class ToolSession: @unchecked Sendable {
     ) {
         guard !started else { return }
         started = true
+        waiterLock.lock()
+        eventHandler = onEvent
+        waiterLock.unlock()
         process.executableURL = executable
         process.standardInput = inputPipe
         process.standardOutput = outputPipe
@@ -340,12 +378,28 @@ final class ToolSession: @unchecked Sendable {
                     case .ports(let ports):
                         let version = self?.nextPortsVersion() ?? 0
                         onEvent(.ports(ports, version: version))
+                    case .servicesSnapshot(let snapshot):
+                        let version = self?.nextServicesVersion() ?? 0
+                        onEvent(.servicesSnapshot(snapshot, version: version))
                     case .log(let line):
                         onEvent(.log(line))
-                    case .result(let requestID, let message, let items, let paste, let share, let isFailure, let ports):
-                        let version = ports == nil ? 0 : (self?.nextPortsVersion() ?? 0)
-                        self?.finish(requestID: requestID, result: ToolCallResult(message: message, items: items, paste: paste, share: share, isFailure: isFailure, ports: ports, portsVersion: version))
-                    case .perform, .dropFiles, .preferences, .shutdown:
+                    case .result(let requestID, let message, let items, let paste, let share, let isFailure, let ports, let servicesSnapshot, let serviceEnsure, let serviceLogs):
+                        let portsVersion = ports == nil ? 0 : (self?.nextPortsVersion() ?? 0)
+                        let servicesVersion = servicesSnapshot == nil ? 0 : (self?.nextServicesVersion() ?? 0)
+                        self?.finish(requestID: requestID, result: ToolCallResult(
+                            message: message,
+                            items: items,
+                            paste: paste,
+                            share: share,
+                            isFailure: isFailure,
+                            ports: ports,
+                            portsVersion: portsVersion,
+                            servicesSnapshot: servicesSnapshot,
+                            servicesVersion: servicesVersion,
+                            serviceEnsure: serviceEnsure,
+                            serviceLogs: serviceLogs
+                        ))
+                    case .perform, .dropFiles, .preferences, .scanDirectories, .shutdown:
                         break
                     }
                 }
@@ -358,8 +412,14 @@ final class ToolSession: @unchecked Sendable {
         }
     }
 
-    func send(_ message: ToolEnvelope) {
-        try? ToolFraming.write(message, to: inputPipe.fileHandleForWriting, lock: writeLock)
+    @discardableResult
+    func send(_ message: ToolEnvelope) -> Bool {
+        do {
+            try ToolFraming.write(message, to: inputPipe.fileHandleForWriting, lock: writeLock)
+            return true
+        } catch {
+            return false
+        }
     }
 
     func perform(commandID: String, paths: [String]) async -> ToolCallResult {
@@ -371,12 +431,12 @@ final class ToolSession: @unchecked Sendable {
     }
 
     private static let GRACEFUL_STOP_POLL_INTERVAL: TimeInterval = 0.02
-    private static let GRACEFUL_STOP_MAX_WAIT: TimeInterval = 0.25
+    private static let GRACEFUL_STOP_MAX_WAIT: TimeInterval = 0.6
 
     func stop() {
-        send(.shutdown)
+        _ = send(.shutdown)
         let proc = process
-        // 不在主线程同步 sleep，后台给予 250ms 优雅退出窗口，超时再 terminate。
+        // 后台给予 600ms 优雅退出窗口（服务工具轮询响应 stopFlag 后会快速收尾），超时再 terminate。
         DispatchQueue.global(qos: .utility).async {
             let deadline = Date().addingTimeInterval(Self.GRACEFUL_STOP_MAX_WAIT)
             while proc.isRunning && Date() < deadline {
@@ -389,11 +449,20 @@ final class ToolSession: @unchecked Sendable {
     }
 
     private func nextPortsVersion() -> UInt64 {
+        waiterLock.lock()
+        defer { waiterLock.unlock() }
         portsVersionCounter += 1
         return portsVersionCounter
     }
 
-    private static let RESPONSE_TIMEOUT_NANOSECONDS: UInt64 = 8_000_000_000
+    private func nextServicesVersion() -> UInt64 {
+        waiterLock.lock()
+        defer { waiterLock.unlock() }
+        servicesVersionCounter += 1
+        return servicesVersionCounter
+    }
+
+    private static let RESPONSE_TIMEOUT_NANOSECONDS: UInt64 = 20_000_000_000
 
     private func request(_ make: (String) -> ToolEnvelope) async -> ToolCallResult {
         let requestID = UUID().uuidString
@@ -414,8 +483,19 @@ final class ToolSession: @unchecked Sendable {
     private func finish(requestID: String, result: ToolCallResult) {
         waiterLock.lock()
         let waiter = waiters.removeValue(forKey: requestID)
+        let handler = eventHandler
         waiterLock.unlock()
-        waiter?(result)
+        if let waiter {
+            waiter(result)
+            return
+        }
+        // 请求超时后迟到的快照仍透传给宿主，避免工具端已更新 lastSnapshot 而宿主长期分叉。
+        if let ports = result.ports {
+            handler?(.ports(ports, version: result.portsVersion))
+        }
+        if let snapshot = result.servicesSnapshot {
+            handler?(.servicesSnapshot(snapshot, version: result.servicesVersion))
+        }
     }
 
     private func failWaiters() {
@@ -437,6 +517,10 @@ struct ToolCallResult: Sendable {
     var isFailure: Bool = false
     var ports: [ListeningPort]? = nil
     var portsVersion: UInt64 = 0
+    var servicesSnapshot: ServicesSnapshot? = nil
+    var servicesVersion: UInt64 = 0
+    var serviceEnsure: ServiceEnsureResult? = nil
+    var serviceLogs: ServiceLogTail? = nil
 }
 
 enum ToolExecutableLocator {

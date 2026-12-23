@@ -43,6 +43,45 @@ public enum FluidTheme {
         public static let POPOVER_COMMANDS_ROW_HEIGHT: CGFloat = 36.0
         /// 访达命令页最大高度
         public static let POPOVER_COMMANDS_MAX_HEIGHT: CGFloat = 248.0
+        /// 前端服务未配置扫描目录时的空态高度
+        public static let POPOVER_SERVICES_EMPTY_HEIGHT: CGFloat = 176.0
+        /// 前端服务面板基础高度（顶栏、搜索栏与区块留白）
+        public static let POPOVER_SERVICES_BASE_HEIGHT: CGFloat = 124.0
+        /// 前端服务正文最小估算高度
+        public static let POPOVER_SERVICES_MIN_BODY_HEIGHT: CGFloat = 48.0
+        /// 前端服务单条运行中服务行估算高度
+        public static let POPOVER_SERVICES_RUNNING_ROW_HEIGHT: CGFloat = 46.0
+        /// 前端服务单条项目行估算高度
+        public static let POPOVER_SERVICES_PROJECT_ROW_HEIGHT: CGFloat = 42.0
+        /// 前端服务小标题额外高度
+        public static let POPOVER_SERVICES_HEADER_HEIGHT: CGFloat = 22.0
+        /// 前端服务日志尾展开额外高度
+        public static let POPOVER_SERVICES_LOG_EXTRA_HEIGHT: CGFloat = 128.0
+        /// 前端服务错误横幅额外高度
+        public static let POPOVER_SERVICES_ERROR_EXTRA_HEIGHT: CGFloat = 76.0
+        /// 前端服务搜索结果估算高度
+        public static let POPOVER_SERVICES_SEARCH_HEIGHT: CGFloat = 340.0
+        /// 前端服务默认展示的最近活跃项目上限
+        public static let SERVICES_RECENT_PROJECT_LIMIT: Int = 3
+        /// 前端服务日志预览最大高度
+        public static let SERVICES_LOG_PREVIEW_MAX_HEIGHT: CGFloat = 96.0
+        /// 前端服务错误横幅最大高度
+        public static let SERVICES_ERROR_MAX_HEIGHT: CGFloat = 120.0
+        /// 前端服务状态圆点尺寸
+        public static let SERVICES_DOT_SIZE: CGFloat = 6.0
+        public static let SERVICES_SMALL_DOT_SIZE: CGFloat = 5.0
+        /// 前端服务微徽章度量
+        public static let SERVICES_BADGE_FONT_SIZE: CGFloat = 9.0
+        public static let SERVICES_BADGE_HORIZONTAL_PADDING: CGFloat = 4.0
+        public static let SERVICES_BADGE_VERTICAL_PADDING: CGFloat = 1.0
+        public static let SERVICES_BADGE_CORNER_RADIUS: CGFloat = 3.0
+        public static let SERVICES_AI_BADGE_OPACITY: Double = 0.16
+        public static let SERVICES_INLINE_ICON_SIZE: CGFloat = 22.0
+        public static let SERVICES_SCRIPT_SPACING: CGFloat = 4.0
+        public static let SERVICES_COMPACT_ICON_FONT_SIZE: CGFloat = 9.0
+        public static let SERVICES_DELETE_CONFIRM_TIMEOUT_NS: UInt64 = 3_000_000_000
+        /// 前端服务面板最大高度
+        public static let POPOVER_SERVICES_MAX_HEIGHT: CGFloat = 420.0
         /// 网页内嵌面板默认高度
         public static let LAUNCHER_EXPANDED_HEIGHT: CGFloat = 320.0
         /// 轻提示最大宽度
@@ -75,6 +114,8 @@ public enum FluidTheme {
         public static let ON_ACCENT = Color.black
         /// 品牌强调色（琥珀），唯一出处。只用于警示和主操作。
         public static let ACCENT = Color(red: 0.95, green: 0.65, blue: 0.2)
+        /// 运行中状态点语义色。
+        public static let RUNNING = Color(red: 0.25, green: 0.78, blue: 0.45)
     }
 
     /// 缩放比例

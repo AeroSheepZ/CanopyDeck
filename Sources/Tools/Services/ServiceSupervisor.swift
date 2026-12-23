@@ -1,0 +1,1338 @@
+import CanopyProcessKit
+import CanopyToolWire
+import CryptoKit
+import Darwin
+import Foundation
+
+/// 管理开发服务进程组（`PGID = PID`）、日志文件、状态持久化与重接管。
+/// 内部以短临界区 `stateLock` 保护共享状态，并通过 `serviceCondition` 仅对同一 `serviceID` 串行化启停。
+final class ServiceSupervisor: @unchecked Sendable {
+    static let MAX_LOG_BYTES: UInt64 = 1_048_576
+    static let LOG_KEEP_TAIL_BYTES = 524_288
+    static let MAX_LOG_READ_BYTES: UInt64 = 262_144
+    static let DEFAULT_LOG_TAIL_LINES = 80
+    static let MAX_LOG_TAIL_LINES = 500
+    static let MAX_PATH_PROBE_BYTES = 65_536
+    static let ENSURE_PORT_WAIT_SECONDS: TimeInterval = 5.0
+    static let ENSURE_PORT_POLL_INTERVAL: TimeInterval = 0.2
+    static let ENSURE_EARLY_EXIT_CHECK_DELAY: TimeInterval = 0.1
+    static let GRACEFUL_STOP_WAIT_SECONDS: TimeInterval = 3.0
+    static let GRACEFUL_STOP_POLL_INTERVAL: TimeInterval = 0.15
+    static let FORCE_STOP_WAIT_SECONDS: TimeInterval = 0.5
+    static let SHELL_PATH_PROBE_TIMEOUT: TimeInterval = 2.0
+    static let SHELL_PATH_RETRY_COOLDOWN: TimeInterval = 30.0
+    static let PROJECT_RESCAN_INTERVAL: TimeInterval = 15.0
+    private static let DIR_MODE: mode_t = 0o700
+    private static let FILE_MODE: mode_t = 0o600
+    private static let LOGIN_SHELL_FALLBACK = "/bin/zsh"
+
+    struct PersistedServiceRecord: Codable, Sendable, Equatable {
+        var id: String
+        var projectName: String
+        var projectPath: String
+        var script: String
+        var packageManager: PackageManagerKind
+        var pid: Int32
+        var pgid: Int32
+        var startTimeSec: UInt64
+        var startTimeUsec: UInt64
+        var startedBy: ServiceStarter
+        var startedAt: TimeInterval
+        var logPath: String
+    }
+
+    private struct PersistedState: Codable, Sendable {
+        var services: [PersistedServiceRecord] = []
+        var lastUsedByProject: [String: TimeInterval] = [:]
+    }
+
+    enum EnsureOutcome {
+        case ok(ServiceEnsureResult, VersionedSnapshot)
+        case failure(String)
+    }
+
+    enum StopOutcome {
+        case ok(String, VersionedSnapshot)
+        case failure(String)
+    }
+
+    enum LogsOutcome {
+        case ok(ServiceLogTail)
+        case failure(String)
+    }
+
+    private let rootURL: URL
+    private let stateURL: URL
+    private let logsDirURL: URL
+    private let fileManager = FileManager.default
+    private let stateLock = NSLock()
+    private let persistLock = NSLock()
+    private let logLock = NSLock()
+    private let serviceCondition = NSCondition()
+    private let pathLock = NSLock()
+    private let scanLock = NSLock()
+
+    private var scanDirectories: [String] = []
+    private var lastUsedByProject: [String: TimeInterval] = [:]
+    private var recordsByID: [String: PersistedServiceRecord] = [:]
+    private var knownServicePIDs: Set<pid_t> = []
+    private var launchingIDs: Set<String> = []
+    private var inFlightServiceIDs: Set<String> = []
+    private var cachedProjects: [ProjectSummary] = []
+    private var lastProjectScanAt: Date = .distantPast
+    private var snapshotSequence: UInt64 = 0
+    private var cachedLoginPATH: String?
+    private var lastPATHProbeFailureAt: Date?
+
+    struct VersionedSnapshot: Sendable {
+        let sequence: UInt64
+        let snapshot: ServicesSnapshot
+    }
+
+    init(rootURL: URL) {
+        self.rootURL = rootURL
+        self.stateURL = rootURL.appendingPathComponent("state.json")
+        self.logsDirURL = rootURL.appendingPathComponent("logs", isDirectory: true)
+        if !ensureDirectories() {
+            FileHandle.standardError.write(Data("[CanopyServices] fatal: state directories unavailable at \(rootURL.path)\n".utf8))
+            exit(2)
+        }
+        loadStateAndAdopt()
+    }
+
+    static func serviceID(canonicalProjectPath: String, script: String) -> String {
+        let input = "\(canonicalProjectPath)\n\(script)"
+        let digest = SHA256.hash(data: Data(input.utf8))
+        return digest.prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func isValidServiceID(_ value: String) -> Bool {
+        value.count == 16 && value.allSatisfy { $0.isASCII && ($0.isNumber || ("a"..."f").contains($0)) }
+    }
+
+    func updateScanDirectories(_ directories: [String]) -> VersionedSnapshot {
+        stateLock.lock()
+        scanDirectories = directories
+        stateLock.unlock()
+        return refreshSnapshotVersioned(forceProjectRescan: true, liveOnly: false)
+    }
+
+    func refreshSnapshot(forceProjectRescan: Bool, liveOnly: Bool = false) -> ServicesSnapshot {
+        refreshSnapshotVersioned(forceProjectRescan: forceProjectRescan, liveOnly: liveOnly).snapshot
+    }
+
+    func refreshSnapshotVersioned(forceProjectRescan: Bool, liveOnly: Bool = false) -> VersionedSnapshot {
+        reapExitedChildren()
+
+        let dirs: [String]
+        let usedMap: [String: TimeInterval]
+        let shouldScan: Bool
+        stateLock.lock()
+        dirs = scanDirectories
+        usedMap = lastUsedByProject
+        shouldScan = !liveOnly && (forceProjectRescan || Date().timeIntervalSince(lastProjectScanAt) >= Self.PROJECT_RESCAN_INTERVAL)
+        stateLock.unlock()
+
+        if shouldScan {
+            scanLock.lock()
+            let scanned = ProjectScanner.scan(directories: dirs, lastUsedByProject: usedMap)
+            scanLock.unlock()
+            stateLock.lock()
+            if scanDirectories == dirs {
+                // 以最新内存 lastUsedByProject 覆盖，避免并发 ensure 写入的活跃时间被覆盖回退。
+                cachedProjects = scanned.map { project in
+                    var updated = project
+                    updated.lastUsedAt = max(project.lastUsedAt, lastUsedByProject[project.path] ?? 0)
+                    return updated
+                }.sorted(by: Self.projectSortOrder)
+                lastProjectScanAt = Date()
+            }
+            stateLock.unlock()
+        }
+
+        stateLock.lock()
+        snapshotSequence += 1
+        let sequence = snapshotSequence
+        let currentRecords = Array(recordsByID.values)
+        let launching = launchingIDs
+        stateLock.unlock()
+
+        let pgids = Set(currentRecords.map(\.pgid))
+        let groupsSnapshot = PortScanner.snapshotProcessGroups(pgids)
+
+        var liveServices: [ManagedService] = []
+        var staleIDs: [String] = []
+        for record in currentRecords {
+            let groupState = groupsSnapshot.groups[record.pgid]
+            let isLaunching = launching.contains(record.id)
+            if isRecordAlive(record, groupState: groupState, enumeratedOK: groupsSnapshot.enumeratedOK, isLaunching: isLaunching) {
+                let ports = groupState?.ports ?? []
+                liveServices.append(makeManagedService(record: record, ports: ports))
+            } else if !isLaunching {
+                staleIDs.append(record.id)
+            }
+        }
+
+        var stateDirty = false
+        stateLock.lock()
+        for id in staleIDs where !launchingIDs.contains(id) {
+            if let existing = recordsByID[id], !currentRecords.contains(where: { $0.id == id && $0.startedAt == existing.startedAt && $0.pid == existing.pid }) {
+                continue
+            }
+            if recordsByID.removeValue(forKey: id) != nil {
+                stateDirty = true
+            }
+        }
+        let snapshotDirs = scanDirectories
+        let snapshotProjects = cachedProjects
+        stateLock.unlock()
+
+        if stateDirty {
+            _ = saveState()
+        }
+
+        liveServices.sort { lhs, rhs in
+            if lhs.startedAt != rhs.startedAt {
+                return lhs.startedAt > rhs.startedAt
+            }
+            return lhs.id < rhs.id
+        }
+
+        return VersionedSnapshot(
+            sequence: sequence,
+            snapshot: ServicesSnapshot(
+                scanDirectories: snapshotDirs,
+                projects: snapshotProjects,
+                services: liveServices
+            )
+        )
+    }
+
+    func currentSnapshotVersioned() -> VersionedSnapshot {
+        refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: false)
+    }
+
+    func liveOnlySnapshotVersioned() -> VersionedSnapshot {
+        refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
+    }
+
+    /// 仅解析运行中受管服务的首个监听地址，禁止回退放行任意外部 URL。
+    func resolveOpenURL(for target: String) -> URL? {
+        guard Self.isValidServiceID(target) else { return nil }
+        reapExitedChildren()
+        stateLock.lock()
+        let record = recordsByID[target]
+        let isLaunching = launchingIDs.contains(target)
+        stateLock.unlock()
+        guard let record else { return nil }
+        let groupsSnapshot = PortScanner.snapshotProcessGroups([record.pgid])
+        let groupState = groupsSnapshot.groups[record.pgid]
+        guard isRecordAlive(record, groupState: groupState, enumeratedOK: groupsSnapshot.enumeratedOK, isLaunching: isLaunching),
+              let first = groupState?.ports.first?.openURL,
+              let url = URL(string: first),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            return nil
+        }
+        return url
+    }
+
+    func ensure(
+        projectQuery: String,
+        script: String,
+        source: ServiceStarter,
+        isStopping: () -> Bool = { false }
+    ) -> EnsureOutcome {
+        let trimmedProject = projectQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedScript = script.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedProject.isEmpty, !trimmedScript.isEmpty else {
+            return .failure(ProcessLocalization.string("项目路径与脚本名不能为空", bundle: .module))
+        }
+        guard !trimmedScript.hasPrefix("-") else {
+            return .failure(ProcessLocalization.string("脚本名不能以 - 开头", bundle: .module))
+        }
+        if isStopping() {
+            return .failure(ProcessLocalization.string("工具正在退出", bundle: .module))
+        }
+
+        let project: ProjectSummary
+        switch resolveProjectWithRetry(trimmedProject) {
+        case .ok(let resolved):
+            project = resolved
+        case .failure(let message):
+            return .failure(message)
+        }
+
+        guard project.scripts.contains(trimmedScript) else {
+            return .failure(ProcessLocalization.string("项目 %@ 中未找到脚本 %@", bundle: .module, project.name, trimmedScript))
+        }
+
+        let id = Self.serviceID(canonicalProjectPath: project.path, script: trimmedScript)
+        acquireServiceLock(id)
+        defer { releaseServiceLock(id) }
+
+        if isStopping() {
+            return .failure(ProcessLocalization.string("工具正在退出", bundle: .module))
+        }
+
+        reapExitedChildren()
+        stateLock.lock()
+        let existing = recordsByID[id]
+        stateLock.unlock()
+
+        if let existing {
+            let groupSnap = PortScanner.snapshotProcessGroups([existing.pgid])
+            let groupState = groupSnap.groups[existing.pgid]
+            if isRecordAlive(existing, groupState: groupState, enumeratedOK: groupSnap.enumeratedOK, isLaunching: false) {
+                let now = Date().timeIntervalSince1970
+                touchProjectLastUsed(project.path, at: now)
+                _ = saveState()
+                let managed = makeManagedService(record: existing, ports: groupState?.ports ?? [])
+                let tail = readTailLines(from: existing.logPath, maxLines: 30)
+                let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
+                return .ok(ServiceEnsureResult(service: managed, reused: true, logTail: tail), versioned)
+            }
+            stateLock.lock()
+            recordsByID.removeValue(forKey: id)
+            stateLock.unlock()
+        }
+
+        guard let executable = resolvePackageManagerExecutable(project.packageManager) else {
+            return .failure(ProcessLocalization.string("未找到包管理器 %@", bundle: .module, project.packageManager.rawValue))
+        }
+
+        if isStopping() {
+            return .failure(ProcessLocalization.string("工具正在退出", bundle: .module))
+        }
+
+        guard ensureDirectories() else {
+            return .failure(ProcessLocalization.string("无法创建服务状态目录", bundle: .module))
+        }
+        let logURL = logsDirURL.appendingPathComponent("\(id).log")
+        // 仅在无进程占用该日志文件时执行启动前轮转，避免与运行中 O_APPEND 写入竞态丢日志。
+        rotateLogIfOversized(logURL.path, threshold: Self.MAX_LOG_BYTES)
+        guard appendLaunchBanner(to: logURL.path, project: project, script: trimmedScript, source: source) else {
+            return .failure(ProcessLocalization.string("无法安全写入日志文件（请检查是否为符号链接或权限不足）", bundle: .module))
+        }
+
+        if isStopping() {
+            return .failure(ProcessLocalization.string("工具正在退出", bundle: .module))
+        }
+
+        let args = [executable, "run", trimmedScript]
+        let spawnResult = spawnProcessGroup(
+            executable: executable,
+            arguments: args,
+            workingDirectory: project.path,
+            logPath: logURL.path,
+            environment: childEnvironment()
+        )
+        let pid: Int32
+        switch spawnResult {
+        case .success(let launchedPID):
+            pid = launchedPID
+        case .failure(let errorMessage):
+            return .failure(ProcessLocalization.string("启动服务失败：%@", bundle: .module, errorMessage))
+        }
+
+        // 启动后立即登记 PID（供定向 waitpid 回收）与持久化记录，避免停机或并发 stop 漏管。
+        let initialBSD = PortScanner.readBSDInfo(forPID: pid).info
+        let now = Date().timeIntervalSince1970
+        let record = PersistedServiceRecord(
+            id: id,
+            projectName: project.name,
+            projectPath: project.path,
+            script: trimmedScript,
+            packageManager: project.packageManager,
+            pid: pid,
+            pgid: pid,
+            startTimeSec: initialBSD?.pbi_start_tvsec ?? 0,
+            startTimeUsec: initialBSD?.pbi_start_tvusec ?? 0,
+            startedBy: source,
+            startedAt: now,
+            logPath: logURL.path
+        )
+
+        stateLock.lock()
+        knownServicePIDs.insert(pid)
+        recordsByID[id] = record
+        launchingIDs.insert(id)
+        stateLock.unlock()
+        if !saveState() {
+            FileHandle.standardError.write(Data("[CanopyServices] warning: failed to persist initial state for \(id)\n".utf8))
+        }
+
+        defer {
+            stateLock.lock()
+            launchingIDs.remove(id)
+            stateLock.unlock()
+        }
+
+        let deadline = Date().addingTimeInterval(Self.ENSURE_PORT_WAIT_SECONDS)
+        Thread.sleep(forTimeInterval: Self.ENSURE_EARLY_EXIT_CHECK_DELAY)
+        var discoveredPorts: [ListeningPort] = []
+
+        while true {
+            reapExitedChildren()
+            if isStopping() {
+                touchProjectLastUsed(project.path, at: now)
+                _ = saveState()
+                let managed = makeManagedService(record: record, ports: discoveredPorts)
+                let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
+                return .ok(ServiceEnsureResult(service: managed, reused: false, logTail: []), versioned)
+            }
+
+            let groupSnap = PortScanner.snapshotProcessGroups([record.pgid])
+            let groupState = groupSnap.groups[record.pgid]
+            guard isRecordAlive(record, groupState: groupState, enumeratedOK: groupSnap.enumeratedOK, isLaunching: true) else {
+                stateLock.lock()
+                recordsByID.removeValue(forKey: id)
+                stateLock.unlock()
+                _ = saveState()
+                let tail = readTailLines(from: logURL.path, maxLines: 20)
+                let tailText = tail.isEmpty ? "" : "\n" + tail.joined(separator: "\n")
+                return .failure(
+                    ProcessLocalization.string("服务 %@（%@）启动后立即退出%@", bundle: .module, project.name, trimmedScript, tailText)
+                )
+            }
+            discoveredPorts = groupState?.ports ?? []
+            if !discoveredPorts.isEmpty || Date() >= deadline {
+                break
+            }
+            Thread.sleep(forTimeInterval: Self.ENSURE_PORT_POLL_INTERVAL)
+        }
+
+        var finalRecord = record
+        if let finalBSD = PortScanner.readBSDInfo(forPID: pid).info, finalRecord.startTimeSec == 0 {
+            finalRecord.startTimeSec = finalBSD.pbi_start_tvsec
+            finalRecord.startTimeUsec = finalBSD.pbi_start_tvusec
+        }
+
+        stateLock.lock()
+        recordsByID[id] = finalRecord
+        stateLock.unlock()
+        touchProjectLastUsed(project.path, at: now)
+        if !saveState() {
+            return .failure(ProcessLocalization.string("服务已启动，但写入状态文件失败", bundle: .module))
+        }
+
+        let managed = makeManagedService(record: finalRecord, ports: discoveredPorts)
+        let tail = readTailLines(from: logURL.path, maxLines: 40)
+        let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
+        return .ok(ServiceEnsureResult(service: managed, reused: false, logTail: tail), versioned)
+    }
+
+    func stop(
+        serviceID: String,
+        force: Bool,
+        isStopping: () -> Bool = { false }
+    ) -> StopOutcome {
+        let trimmedID = serviceID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Self.isValidServiceID(trimmedID) else {
+            return .failure(ProcessLocalization.string("无效的服务标识 %@", bundle: .module, trimmedID))
+        }
+
+        acquireServiceLock(trimmedID)
+        defer { releaseServiceLock(trimmedID) }
+
+        reapExitedChildren()
+        stateLock.lock()
+        let record = recordsByID[trimmedID]
+        stateLock.unlock()
+
+        guard let record else {
+            return .failure(ProcessLocalization.string("未找到受管服务 %@", bundle: .module, trimmedID))
+        }
+
+        let groupSnap = PortScanner.snapshotProcessGroups([record.pgid])
+        // 枚举失败时 Fail-Closed 拒绝发信号，避免保护校验失效误杀进程组。
+        guard groupSnap.enumeratedOK else {
+            return .failure(ProcessLocalization.string("无法枚举进程组状态，已取消停止 %@", bundle: .module, record.projectName))
+        }
+        let groupState = groupSnap.groups[record.pgid]
+        guard isRecordAlive(record, groupState: groupState, enumeratedOK: true, isLaunching: false) else {
+            stateLock.lock()
+            recordsByID.removeValue(forKey: trimmedID)
+            stateLock.unlock()
+            _ = saveState()
+            let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
+            return .ok(ProcessLocalization.string("服务 %@ 已退出，已清理记录", bundle: .module, record.projectName), versioned)
+        }
+
+        guard record.pgid == record.pid,
+              !PortScanner.isProtectedProcessGroup(record.pgid, members: groupState?.members ?? []) else {
+            return .failure(ProcessLocalization.string("已阻止停止受保护进程组 %@", bundle: .module, String(record.pgid)))
+        }
+
+        guard record.startTimeSec != 0 else {
+            stateLock.lock()
+            recordsByID.removeValue(forKey: trimmedID)
+            stateLock.unlock()
+            _ = saveState()
+            return .failure(ProcessLocalization.string("服务 %@ 缺少启动时间指纹，已取消并清理记录", bundle: .module, record.projectName))
+        }
+
+        switch PortScanner.readBSDInfo(forPID: record.pid) {
+        case .ok(let info):
+            if info.pbi_start_tvsec != record.startTimeSec || info.pbi_start_tvusec != record.startTimeUsec || pid_t(info.pbi_pgid) != record.pgid {
+                stateLock.lock()
+                recordsByID.removeValue(forKey: trimmedID)
+                stateLock.unlock()
+                _ = saveState()
+                return .failure(ProcessLocalization.string("服务 %@ 进程身份已变化，已取消并清理记录", bundle: .module, record.projectName))
+            }
+        case .exited:
+            break
+        case .failed:
+            return .failure(ProcessLocalization.string("无法读取服务 %@ 进程信息，已取消停止", bundle: .module, record.projectName))
+        }
+
+        let signalNumber = force ? SIGKILL : SIGTERM
+        if kill(-record.pgid, signalNumber) != 0 {
+            let err = errno
+            if err == ESRCH {
+                reapExitedChildren()
+                stateLock.lock()
+                recordsByID.removeValue(forKey: trimmedID)
+                stateLock.unlock()
+                _ = saveState()
+                let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
+                return .ok(ProcessLocalization.string("服务 %@ 已退出，已清理记录", bundle: .module, record.projectName), versioned)
+            }
+            return .failure(
+                ProcessLocalization.string("停止服务 %@ 失败：%@", bundle: .module, record.projectName, String(cString: strerror(err)))
+            )
+        }
+
+        var escalated = false
+        if force {
+            waitForGroupExit(record.pgid, timeout: Self.FORCE_STOP_WAIT_SECONDS, isStopping: isStopping)
+        } else {
+            let exited = waitForGroupExit(record.pgid, timeout: Self.GRACEFUL_STOP_WAIT_SECONDS, isStopping: isStopping)
+            if !exited && !isStopping() {
+                escalated = true
+                _ = kill(-record.pgid, SIGKILL)
+                waitForGroupExit(record.pgid, timeout: Self.FORCE_STOP_WAIT_SECONDS, isStopping: isStopping)
+            }
+        }
+        reapExitedChildren()
+
+        stateLock.lock()
+        recordsByID.removeValue(forKey: trimmedID)
+        stateLock.unlock()
+        _ = saveState()
+        let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
+
+        let message: String
+        if force {
+            message = ProcessLocalization.string("已强制终止 %@（%@）", bundle: .module, record.projectName, record.script)
+        } else if escalated {
+            message = ProcessLocalization.string("已停止 %@（%@，超时后升级 SIGKILL）", bundle: .module, record.projectName, record.script)
+        } else {
+            message = ProcessLocalization.string("已停止 %@（%@）", bundle: .module, record.projectName, record.script)
+        }
+        return .ok(message, versioned)
+    }
+
+    func readLogs(serviceID: String, requestedLines: Int?) -> LogsOutcome {
+        let trimmedID = serviceID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Self.isValidServiceID(trimmedID) else {
+            return .failure(ProcessLocalization.string("无效的服务标识 %@", bundle: .module, trimmedID))
+        }
+
+        let count: Int
+        if let requestedLines {
+            guard requestedLines > 0, requestedLines <= Self.MAX_LOG_TAIL_LINES else {
+                return .failure(ProcessLocalization.string("日志行数必须为 1 到 %lld 的整数", bundle: .module, Self.MAX_LOG_TAIL_LINES))
+            }
+            count = requestedLines
+        } else {
+            count = Self.DEFAULT_LOG_TAIL_LINES
+        }
+
+        // 复核父目录非符号链接，且日志路径一律从合法 serviceID 在 logsDirURL 下重构。
+        guard ensureDirectories() else {
+            return .failure(ProcessLocalization.string("无法创建服务状态目录", bundle: .module))
+        }
+        let logURL = logsDirURL.appendingPathComponent("\(trimmedID).log")
+        var statBuf = stat()
+        guard lstat(logURL.path, &statBuf) == 0 else {
+            return .failure(ProcessLocalization.string("未找到服务 %@ 的日志", bundle: .module, trimmedID))
+        }
+        guard (statBuf.st_mode & S_IFMT) == S_IFREG else {
+            return .failure(ProcessLocalization.string("无效的服务标识 %@", bundle: .module, trimmedID))
+        }
+
+        let lines = readTailLines(from: logURL.path, maxLines: count)
+        return .ok(ServiceLogTail(serviceID: trimmedID, logPath: logURL.path, lines: lines))
+    }
+
+    private func acquireServiceLock(_ serviceID: String) {
+        serviceCondition.lock()
+        while inFlightServiceIDs.contains(serviceID) {
+            serviceCondition.wait()
+        }
+        inFlightServiceIDs.insert(serviceID)
+        serviceCondition.unlock()
+    }
+
+    private func releaseServiceLock(_ serviceID: String) {
+        serviceCondition.lock()
+        inFlightServiceIDs.remove(serviceID)
+        serviceCondition.broadcast()
+        serviceCondition.unlock()
+    }
+
+    private enum ProjectResolution {
+        case ok(ProjectSummary)
+        case failure(String)
+    }
+
+    private func resolveProjectWithRetry(_ query: String) -> ProjectResolution {
+        stateLock.lock()
+        let projects = cachedProjects
+        let dirs = scanDirectories
+        stateLock.unlock()
+
+        if !projects.isEmpty {
+            let firstAttempt = resolveProject(query, in: projects, scanDirectories: dirs)
+            if case .ok = firstAttempt {
+                return firstAttempt
+            }
+        }
+        guard !dirs.isEmpty else {
+            return .failure(ProcessLocalization.string("尚未配置项目扫描目录，请先在设置或面板中添加目录", bundle: .module))
+        }
+        let freshSnapshot = refreshSnapshot(forceProjectRescan: true, liveOnly: false)
+        return resolveProject(query, in: freshSnapshot.projects, scanDirectories: freshSnapshot.scanDirectories)
+    }
+
+    private func resolveProject(
+        _ query: String,
+        in projects: [ProjectSummary],
+        scanDirectories dirs: [String]
+    ) -> ProjectResolution {
+        let canonicalQuery = ProjectScanner.canonicalPath(query)
+        if let exactPath = projects.first(where: { $0.path == canonicalQuery }) {
+            return .ok(exactPath)
+        }
+        let exactNames = projects.filter { $0.name == query }
+        if exactNames.count == 1, let single = exactNames.first {
+            return .ok(single)
+        }
+        if exactNames.count > 1 {
+            let paths = exactNames.map(\.path).joined(separator: ", ")
+            return .failure(ProcessLocalization.string("项目名不唯一，请传完整路径：%@", bundle: .module, paths))
+        }
+        let ciNames = projects.filter { $0.name.caseInsensitiveCompare(query) == .orderedSame }
+        if ciNames.count == 1, let single = ciNames.first {
+            return .ok(single)
+        }
+        if ciNames.count > 1 {
+            let paths = ciNames.map(\.path).joined(separator: ", ")
+            return .failure(ProcessLocalization.string("项目名不唯一，请传完整路径：%@", bundle: .module, paths))
+        }
+        let basenames = projects.filter { URL(fileURLWithPath: $0.path).lastPathComponent == query }
+        if basenames.count == 1, let single = basenames.first {
+            return .ok(single)
+        }
+        if basenames.count > 1 {
+            let paths = basenames.map(\.path).joined(separator: ", ")
+            return .failure(ProcessLocalization.string("目录名不唯一，请传完整路径：%@", bundle: .module, paths))
+        }
+        if dirs.isEmpty {
+            return .failure(ProcessLocalization.string("尚未配置项目扫描目录，请先在设置或面板中添加目录", bundle: .module))
+        }
+        return .failure(ProcessLocalization.string("未找到项目 %@", bundle: .module, query))
+    }
+
+    private static func projectSortOrder(_ lhs: ProjectSummary, _ rhs: ProjectSummary) -> Bool {
+        if lhs.lastUsedAt != rhs.lastUsedAt {
+            return lhs.lastUsedAt > rhs.lastUsedAt
+        }
+        let nameOrder = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+        if nameOrder != .orderedSame {
+            return nameOrder == .orderedAscending
+        }
+        return lhs.path < rhs.path
+    }
+
+    private func touchProjectLastUsed(_ path: String, at timestamp: TimeInterval) {
+        stateLock.lock()
+        lastUsedByProject[path] = timestamp
+        for index in cachedProjects.indices where cachedProjects[index].path == path {
+            cachedProjects[index].lastUsedAt = timestamp
+        }
+        cachedProjects.sort(by: Self.projectSortOrder)
+        stateLock.unlock()
+    }
+
+    /// 定向非阻塞回收已登记的受管服务子进程，避免 `waitpid(-1)` 误回收 `probeLoginShellPATH` 子进程。
+    func reapExitedChildren() {
+        stateLock.lock()
+        let pids = Array(knownServicePIDs)
+        stateLock.unlock()
+        var reaped: [pid_t] = []
+        for pid in pids where pid > 0 {
+            var status: Int32 = 0
+            let waited = waitpid(pid, &status, WNOHANG)
+            if waited == pid || (waited == -1 && errno == ECHILD) {
+                reaped.append(pid)
+            }
+        }
+        if !reaped.isEmpty {
+            stateLock.lock()
+            for pid in reaped {
+                knownServicePIDs.remove(pid)
+            }
+            stateLock.unlock()
+        }
+    }
+
+    private func isRecordAlive(
+        _ record: PersistedServiceRecord,
+        groupState: PortScanner.ProcessGroupState?,
+        enumeratedOK: Bool,
+        isLaunching: Bool
+    ) -> Bool {
+        switch PortScanner.readBSDInfo(forPID: record.pid) {
+        case .ok(let info):
+            if info.pbi_uid != getuid() || pid_t(info.pbi_pgid) != record.pgid {
+                return false
+            }
+            if record.startTimeSec == 0 {
+                return true
+            }
+            return info.pbi_start_tvsec == record.startTimeSec
+                && info.pbi_start_tvusec == record.startTimeUsec
+        case .failed:
+            // 读取 PID 信息异常（非 ESRCH）时保守视为存活，交由后续 stop 的 Fail-Closed 分支拦截。
+            return true
+        case .exited:
+            // 枚举 PID 失败时保守视为仍存活，避免瞬时抖动误删受管记录。
+            if !enumeratedOK {
+                return true
+            }
+            guard let members = groupState?.members, !members.isEmpty else {
+                return false
+            }
+            // 主进程已退出时，要求组内仍有启动时间不早于记录且工作目录位于项目根目录内的子进程（防止 PGID 复用误判）。
+            let canonicalProject = ProjectScanner.canonicalPath(record.projectPath)
+            return members.contains { member in
+                if record.startTimeSec != 0 && member.startTimeSec < record.startTimeSec {
+                    return false
+                }
+                if isLaunching {
+                    return true
+                }
+                let canonicalCwd = ProjectScanner.canonicalPath(member.workingDirectory)
+                return ProjectScanner.isWithinRoot(canonicalCwd, root: canonicalProject)
+            }
+        }
+    }
+
+    @discardableResult
+    private func waitForGroupExit(_ pgid: pid_t, timeout: TimeInterval, isStopping: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            reapExitedChildren()
+            if !PortScanner.hasLiveProcessInGroup(pgid) {
+                return true
+            }
+            if Date() >= deadline || isStopping() {
+                return false
+            }
+            Thread.sleep(forTimeInterval: Self.GRACEFUL_STOP_POLL_INTERVAL)
+        }
+    }
+
+    private func makeManagedService(record: PersistedServiceRecord, ports: [ListeningPort]) -> ManagedService {
+        ManagedService(
+            id: record.id,
+            projectName: record.projectName,
+            projectPath: record.projectPath,
+            script: record.script,
+            packageManager: record.packageManager,
+            pid: record.pid,
+            pgid: record.pgid,
+            startTimeSec: record.startTimeSec,
+            startTimeUsec: record.startTimeUsec,
+            startedBy: record.startedBy,
+            startedAt: record.startedAt,
+            ports: ports,
+            openURL: ports.first?.openURL,
+            logPath: record.logPath,
+            isRunning: true
+        )
+    }
+
+    @discardableResult
+    private func ensureDirectories() -> Bool {
+        for url in [rootURL, logsDirURL] {
+            var statBuf = stat()
+            if lstat(url.path, &statBuf) == 0 {
+                guard (statBuf.st_mode & S_IFMT) == S_IFDIR else {
+                    FileHandle.standardError.write(Data("[CanopyServices] refused non-directory state path: \(url.path)\n".utf8))
+                    return false
+                }
+            } else {
+                do {
+                    try fileManager.createDirectory(
+                        at: url,
+                        withIntermediateDirectories: true,
+                        attributes: [.posixPermissions: Self.DIR_MODE]
+                    )
+                } catch {
+                    FileHandle.standardError.write(Data("[CanopyServices] failed to create \(url.path): \(error)\n".utf8))
+                    return false
+                }
+            }
+            _ = chmod(url.path, Self.DIR_MODE)
+        }
+        return true
+    }
+
+    private func loadStateAndAdopt() {
+        var statBuf = stat()
+        guard lstat(stateURL.path, &statBuf) == 0,
+              (statBuf.st_mode & S_IFMT) == S_IFREG,
+              let data = ProjectScanner.readRegularFileData(at: stateURL.path, maxBytes: 4_194_304) else {
+            return
+        }
+        guard let state = try? JSONDecoder().decode(PersistedState.self, from: data) else {
+            FileHandle.standardError.write(Data("[CanopyServices] warning: state.json corrupted and ignored: \(stateURL.path)\n".utf8))
+            return
+        }
+        let candidateRecords = state.services.filter { record in
+            Self.isValidServiceID(record.id)
+                && record.pid > 1
+                && record.pgid == record.pid
+                && record.startTimeSec != 0
+        }.map { record -> PersistedServiceRecord in
+            var sanitized = record
+            sanitized.logPath = logsDirURL.appendingPathComponent("\(record.id).log").path
+            return sanitized
+        }
+
+        let groupsSnapshot = PortScanner.snapshotProcessGroups(Set(candidateRecords.map(\.pgid)))
+        var alive: [String: PersistedServiceRecord] = [:]
+        var dropped = candidateRecords.count != state.services.count
+        for record in candidateRecords {
+            if isRecordAlive(record, groupState: groupsSnapshot.groups[record.pgid], enumeratedOK: groupsSnapshot.enumeratedOK, isLaunching: false) {
+                alive[record.id] = record
+            } else {
+                dropped = true
+            }
+        }
+        stateLock.lock()
+        lastUsedByProject = state.lastUsedByProject
+        recordsByID = alive
+        stateLock.unlock()
+        if dropped {
+            _ = saveState()
+        }
+    }
+
+    @discardableResult
+    private func saveState() -> Bool {
+        // 串行化落盘（锁序固定 persistLock -> stateLock），避免并发 rename 用旧快照覆盖新状态。
+        persistLock.lock()
+        defer { persistLock.unlock() }
+        guard ensureDirectories() else { return false }
+        stateLock.lock()
+        let state = PersistedState(
+            services: Array(recordsByID.values).sorted { $0.id < $1.id },
+            lastUsedByProject: lastUsedByProject
+        )
+        stateLock.unlock()
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(state) else {
+            FileHandle.standardError.write(Data("[CanopyServices] failed to encode state.json\n".utf8))
+            return false
+        }
+        let tempPath = stateURL.path + ".\(getpid()).\(UUID().uuidString.prefix(8)).tmp"
+        let fd = Darwin.open(tempPath, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, Self.FILE_MODE)
+        guard fd >= 0 else {
+            FileHandle.standardError.write(Data("[CanopyServices] failed to open temp state file: \(String(cString: strerror(errno)))\n".utf8))
+            return false
+        }
+        let wroteOK = writeAll(data, to: fd) && fchmod(fd, Self.FILE_MODE) == 0
+        let closeOK = Darwin.close(fd) == 0
+        guard wroteOK && closeOK else {
+            unlink(tempPath)
+            FileHandle.standardError.write(Data("[CanopyServices] failed to write temp state file\n".utf8))
+            return false
+        }
+        guard rename(tempPath, stateURL.path) == 0 else {
+            let err = errno
+            unlink(tempPath)
+            FileHandle.standardError.write(Data("[CanopyServices] failed to replace state.json: \(String(cString: strerror(err)))\n".utf8))
+            return false
+        }
+        return true
+    }
+
+    private func resolvePackageManagerExecutable(_ kind: PackageManagerKind) -> String? {
+        let pathValue = resolveLoginPATH()
+        let dirs = pathValue.split(separator: ":").map(String.init)
+        let name = kind.rawValue
+        for dir in dirs where dir.hasPrefix("/") {
+            let candidate = (dir as NSString).appendingPathComponent(name)
+            if fileManager.isExecutableFile(atPath: candidate) {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    func resolveLoginPATH() -> String {
+        pathLock.lock()
+        if let cachedLoginPATH {
+            pathLock.unlock()
+            return cachedLoginPATH
+        }
+        let skipProbe = lastPATHProbeFailureAt.map { Date().timeIntervalSince($0) < Self.SHELL_PATH_RETRY_COOLDOWN } ?? false
+        pathLock.unlock()
+
+        var probedEntries: [String] = []
+        var probeSucceeded = false
+        if !skipProbe {
+            let shell = allowedLoginShell()
+            if let probed = probeLoginShellPATH(shell: shell) {
+                probedEntries = Self.sanitizePATHEntries(probed)
+                probeSucceeded = !probedEntries.isEmpty
+            } else {
+                FileHandle.standardError.write(Data("[CanopyServices] login shell PATH probe failed for \(shell); using fallback PATH with retry cooldown\n".utf8))
+            }
+        }
+
+        let currentEntries = Self.sanitizePATHEntries(ProcessInfo.processInfo.environment["PATH"] ?? "")
+        let commonDirs = Self.commonPackageManagerDirectories()
+        var seen = Set<String>()
+        var ordered: [String] = []
+        for entry in (probedEntries + currentEntries + commonDirs) where entry.hasPrefix("/") && seen.insert(entry).inserted {
+            ordered.append(entry)
+        }
+        let resolved = ordered.joined(separator: ":")
+
+        pathLock.lock()
+        if probeSucceeded {
+            cachedLoginPATH = resolved
+            lastPATHProbeFailureAt = nil
+        } else if !skipProbe {
+            lastPATHProbeFailureAt = Date()
+        }
+        pathLock.unlock()
+
+        return resolved
+    }
+
+    static func sanitizePATHEntries(_ raw: String) -> [String] {
+        // 按换行与冒号切片，过滤登录脚本横幅噪声与相对路径（如 `.`），防 PATH 劫持。
+        raw.split(whereSeparator: { $0 == ":" || $0.isNewline })
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { entry in
+                guard entry.hasPrefix("/") else { return false }
+                return !entry.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F }
+            }
+    }
+
+    private func allowedLoginShell() -> String {
+        let candidate = ProcessInfo.processInfo.environment["SHELL"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard candidate.hasPrefix("/"), fileManager.isExecutableFile(atPath: candidate) else {
+            return Self.LOGIN_SHELL_FALLBACK
+        }
+        if let shellsData = try? String(contentsOfFile: "/etc/shells", encoding: .utf8) {
+            let allowed = Set(
+                shellsData.split(whereSeparator: \.isNewline)
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+                    .filter { !$0.isEmpty && !$0.hasPrefix("#") }
+            )
+            if allowed.contains(candidate) {
+                return candidate
+            }
+        }
+        return Self.LOGIN_SHELL_FALLBACK
+    }
+
+    private static func commonPackageManagerDirectories() -> [String] {
+        let home = NSHomeDirectory()
+        var dirs = [
+            "\(home)/.bun/bin",
+            "\(home)/Library/pnpm",
+            "\(home)/.volta/bin",
+            "\(home)/.local/share/fnm/aliases/default/bin",
+            "\(home)/.asdf/shims",
+            "\(home)/.local/share/mise/shims"
+        ]
+        // 兼容未将 nvm 写入 .zprofile 的场景，追加最新安装的 node 版本目录。
+        let nvmRoot = "\(home)/.nvm/versions/node"
+        if let versions = try? FileManager.default.contentsOfDirectory(atPath: nvmRoot) {
+            let sorted = versions.filter { !$0.hasPrefix(".") }.sorted()
+            if let latest = sorted.last {
+                dirs.append("\(nvmRoot)/\(latest)/bin")
+            }
+        }
+        dirs.append(contentsOf: [
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+            "/usr/bin",
+            "/bin"
+        ])
+        return dirs
+    }
+
+    /// 在独立进程组内异步读取登录 Shell 的 `PATH`，防 >64KB 管道死锁或后台子进程继承 stdout 永挂。
+    private func probeLoginShellPATH(shell: String) -> String? {
+        let isFish = URL(fileURLWithPath: shell).lastPathComponent == "fish"
+        let script = isFish ? "string join : $PATH" : "printf '%s' \"$PATH\""
+        var pipeFDs: [Int32] = [0, 0]
+        guard pipe(&pipeFDs) == 0 else { return nil }
+        let readFD = pipeFDs[0]
+        let writeFD = pipeFDs[1]
+
+        var attr: posix_spawnattr_t?
+        guard posix_spawnattr_init(&attr) == 0 else {
+            Darwin.close(readFD)
+            Darwin.close(writeFD)
+            return nil
+        }
+        defer { posix_spawnattr_destroy(&attr) }
+        guard posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP)) == 0,
+              posix_spawnattr_setpgroup(&attr, 0) == 0 else {
+            Darwin.close(readFD)
+            Darwin.close(writeFD)
+            return nil
+        }
+
+        var actions: posix_spawn_file_actions_t?
+        guard posix_spawn_file_actions_init(&actions) == 0 else {
+            Darwin.close(readFD)
+            Darwin.close(writeFD)
+            return nil
+        }
+        defer { posix_spawn_file_actions_destroy(&actions) }
+
+        guard "/dev/null".withCString({ posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, $0, O_RDONLY, 0) }) == 0,
+              "/dev/null".withCString({ posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, $0, O_WRONLY, 0) }) == 0,
+              posix_spawn_file_actions_adddup2(&actions, writeFD, STDOUT_FILENO) == 0,
+              posix_spawn_file_actions_addclose(&actions, readFD) == 0,
+              posix_spawn_file_actions_addclose(&actions, writeFD) == 0 else {
+            Darwin.close(readFD)
+            Darwin.close(writeFD)
+            return nil
+        }
+
+        let arguments = [shell, "-l", "-c", script]
+        let cArgs = arguments.map { strdup($0) }
+        defer { cArgs.forEach { if let ptr = $0 { free(ptr) } } }
+        var argv = cArgs
+        argv.append(nil)
+
+        var pid: pid_t = 0
+        let spawnStatus = shell.withCString { posix_spawn(&pid, $0, &actions, &attr, &argv, environ) }
+        Darwin.close(writeFD)
+        guard spawnStatus == 0 else {
+            Darwin.close(readFD)
+            return nil
+        }
+
+        let flags = fcntl(readFD, F_GETFL, 0)
+        if flags >= 0 {
+            _ = fcntl(readFD, F_SETFL, flags | O_NONBLOCK)
+        }
+
+        var collected = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        let deadline = Date().addingTimeInterval(Self.SHELL_PATH_PROBE_TIMEOUT)
+        var exitStatus: Int32 = -1
+        var exited = false
+
+        while true {
+            while collected.count < Self.MAX_PATH_PROBE_BYTES {
+                let n = Darwin.read(readFD, &buffer, min(buffer.count, Self.MAX_PATH_PROBE_BYTES - collected.count))
+                if n > 0 {
+                    collected.append(contentsOf: buffer[0..<n])
+                } else {
+                    break
+                }
+            }
+            if !exited {
+                var status: Int32 = 0
+                let waited = waitpid(pid, &status, WNOHANG)
+                if waited == pid {
+                    exited = true
+                    exitStatus = (status & 0x7f) == 0 ? ((status >> 8) & 0xff) : -1
+                } else if waited == -1 && errno == ECHILD {
+                    Darwin.close(readFD)
+                    return nil
+                }
+            }
+            if exited {
+                // 进程已退出，再非阻塞排空一次残留输出，绝不无限等待可能被后台子进程继承的写端。
+                while collected.count < Self.MAX_PATH_PROBE_BYTES {
+                    let n = Darwin.read(readFD, &buffer, min(buffer.count, Self.MAX_PATH_PROBE_BYTES - collected.count))
+                    if n > 0 {
+                        collected.append(contentsOf: buffer[0..<n])
+                    } else {
+                        break
+                    }
+                }
+                break
+            }
+            if Date() >= deadline {
+                _ = kill(-pid, SIGTERM)
+                Thread.sleep(forTimeInterval: 0.1)
+                _ = kill(-pid, SIGKILL)
+                var status: Int32 = 0
+                _ = waitpid(pid, &status, 0)
+                Darwin.close(readFD)
+                return nil
+            }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        Darwin.close(readFD)
+        guard exited, exitStatus == 0 else { return nil }
+        return String(data: collected, encoding: .utf8)
+    }
+
+    private func childEnvironment() -> [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = resolveLoginPATH()
+        // 剥离内部语言变量与动态库注入环境变量。
+        env.removeValue(forKey: ProcessLocalization.environmentKey)
+        for key in Array(env.keys) where key.hasPrefix("DYLD_") || key.hasPrefix("LD_") {
+            env.removeValue(forKey: key)
+        }
+        return env
+    }
+
+    private enum SpawnResult {
+        case success(Int32)
+        case failure(String)
+    }
+
+    private func spawnProcessGroup(
+        executable: String,
+        arguments: [String],
+        workingDirectory: String,
+        logPath: String,
+        environment: [String: String]
+    ) -> SpawnResult {
+        var attr: posix_spawnattr_t?
+        guard posix_spawnattr_init(&attr) == 0 else {
+            return .failure("posix_spawnattr_init failed: \(String(cString: strerror(errno)))")
+        }
+        defer { posix_spawnattr_destroy(&attr) }
+
+        let flagsStatus = posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP))
+        guard flagsStatus == 0 else {
+            return .failure("posix_spawnattr_setflags failed: \(String(cString: strerror(flagsStatus)))")
+        }
+        let pgroupStatus = posix_spawnattr_setpgroup(&attr, 0)
+        guard pgroupStatus == 0 else {
+            return .failure("posix_spawnattr_setpgroup failed: \(String(cString: strerror(pgroupStatus)))")
+        }
+
+        var actions: posix_spawn_file_actions_t?
+        guard posix_spawn_file_actions_init(&actions) == 0 else {
+            return .failure("posix_spawn_file_actions_init failed: \(String(cString: strerror(errno)))")
+        }
+        defer { posix_spawn_file_actions_destroy(&actions) }
+
+        let openStdinStatus = "/dev/null".withCString { path in
+            posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, path, O_RDONLY, 0)
+        }
+        guard openStdinStatus == 0 else {
+            return .failure("redirect stdin failed: \(String(cString: strerror(openStdinStatus)))")
+        }
+
+        let openLogStatus = logPath.withCString { path in
+            posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, path, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, Self.FILE_MODE)
+        }
+        guard openLogStatus == 0 else {
+            return .failure("open log file failed: \(String(cString: strerror(openLogStatus)))")
+        }
+
+        let dupStderrStatus = posix_spawn_file_actions_adddup2(&actions, STDOUT_FILENO, STDERR_FILENO)
+        guard dupStderrStatus == 0 else {
+            return .failure("redirect stderr failed: \(String(cString: strerror(dupStderrStatus)))")
+        }
+
+        let chdirStatus = workingDirectory.withCString { path in
+            posix_spawn_file_actions_addchdir_np(&actions, path)
+        }
+        guard chdirStatus == 0 else {
+            return .failure("chdir failed: \(String(cString: strerror(chdirStatus)))")
+        }
+
+        let cArgs = arguments.map { strdup($0) }
+        defer { cArgs.forEach { if let ptr = $0 { free(ptr) } } }
+        var argv = cArgs
+        argv.append(nil)
+
+        let envStrings = environment.map { "\($0.key)=\($0.value)" }
+        let cEnv = envStrings.map { strdup($0) }
+        defer { cEnv.forEach { if let ptr = $0 { free(ptr) } } }
+        var envp = cEnv
+        envp.append(nil)
+
+        var pid: pid_t = 0
+        let spawnStatus = executable.withCString { path in
+            posix_spawn(&pid, path, &actions, &attr, &argv, &envp)
+        }
+        guard spawnStatus == 0 else {
+            return .failure("posix_spawn failed: \(String(cString: strerror(spawnStatus)))")
+        }
+        return .success(pid)
+    }
+
+    private func writeAll(_ data: Data, to fd: Int32) -> Bool {
+        data.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else { return true }
+            var offset = 0
+            while offset < raw.count {
+                let n = Darwin.write(fd, base.advanced(by: offset), raw.count - offset)
+                if n < 0 {
+                    if errno == EINTR { continue }
+                    return false
+                }
+                if n == 0 { return false }
+                offset += n
+            }
+            return true
+        }
+    }
+
+    /// 跳过可能被截断的 UTF-8 续字节（`10xxxxxx`），避免尾部切片产生 `U+FFFD`。
+    private static func trimLeadingUTF8ContinuationBytes(_ data: Data) -> Data {
+        var idx = data.startIndex
+        while idx < data.endIndex && (data[idx] & 0xC0) == 0x80 {
+            idx = data.index(after: idx)
+        }
+        return idx == data.startIndex ? data : data.subdata(in: idx..<data.endIndex)
+    }
+
+    private func rotateLogIfOversized(_ path: String, threshold: UInt64) {
+        logLock.lock()
+        defer { logLock.unlock() }
+        let readFD = Darwin.open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard readFD >= 0 else { return }
+        var statBuf = stat()
+        guard fstat(readFD, &statBuf) == 0,
+              (statBuf.st_mode & S_IFMT) == S_IFREG,
+              statBuf.st_size > 0,
+              UInt64(statBuf.st_size) > threshold else {
+            Darwin.close(readFD)
+            return
+        }
+        let size = UInt64(statBuf.st_size)
+        let keepBytes = UInt64(Self.LOG_KEEP_TAIL_BYTES)
+        let offset = size > keepBytes ? size - keepBytes : 0
+        guard lseek(readFD, off_t(offset), SEEK_SET) >= 0 else {
+            Darwin.close(readFD)
+            return
+        }
+        var tailData = readBounded(from: readFD, maxBytes: Self.LOG_KEEP_TAIL_BYTES)
+        Darwin.close(readFD)
+
+        if offset > 0 {
+            if let newlineIndex = tailData.firstIndex(of: 0x0A) {
+                tailData = tailData.subdata(in: (newlineIndex + 1)..<tailData.endIndex)
+            } else {
+                tailData = Self.trimLeadingUTF8ContinuationBytes(tailData)
+            }
+        }
+
+        let writeFD = Darwin.open(path, O_WRONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard writeFD >= 0 else { return }
+        defer { Darwin.close(writeFD) }
+        var writeStat = stat()
+        guard fstat(writeFD, &writeStat) == 0,
+              (writeStat.st_mode & S_IFMT) == S_IFREG else {
+            return
+        }
+        guard lseek(writeFD, 0, SEEK_SET) == 0,
+              writeAll(tailData, to: writeFD),
+              ftruncate(writeFD, off_t(tailData.count)) == 0 else {
+            return
+        }
+        _ = fchmod(writeFD, Self.FILE_MODE)
+    }
+
+    private func appendLaunchBanner(
+        to path: String,
+        project: ProjectSummary,
+        script: String,
+        source: ServiceStarter
+    ) -> Bool {
+        logLock.lock()
+        defer { logLock.unlock() }
+        let fd = Darwin.open(path, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, Self.FILE_MODE)
+        guard fd >= 0 else { return false }
+        defer { Darwin.close(fd) }
+        var statBuf = stat()
+        guard fstat(fd, &statBuf) == 0, (statBuf.st_mode & S_IFMT) == S_IFREG else {
+            return false
+        }
+        _ = fchmod(fd, Self.FILE_MODE)
+        let formatter = ISO8601DateFormatter()
+        let stamp = formatter.string(from: Date())
+        let banner = "\n--- [\(stamp)] \(project.packageManager.rawValue) run \(script) (\(source.rawValue)) ---\n"
+        return writeAll(Data(banner.utf8), to: fd)
+    }
+
+    private func readBounded(from fd: Int32, maxBytes: Int) -> Data {
+        var result = Data()
+        var buffer = [UInt8](repeating: 0, count: 16_384)
+        while result.count < maxBytes {
+            let remaining = min(buffer.count, maxBytes - result.count)
+            let count = Darwin.read(fd, &buffer, remaining)
+            if count < 0 {
+                if errno == EINTR { continue }
+                break
+            }
+            if count == 0 { break }
+            result.append(contentsOf: buffer[0..<count])
+        }
+        return result
+    }
+
+    private func readTailLines(from path: String, maxLines: Int) -> [String] {
+        logLock.lock()
+        defer { logLock.unlock() }
+        let fd = Darwin.open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { return [] }
+        defer { Darwin.close(fd) }
+
+        var statBuf = stat()
+        guard fstat(fd, &statBuf) == 0,
+              (statBuf.st_mode & S_IFMT) == S_IFREG,
+              statBuf.st_size > 0 else {
+            return []
+        }
+
+        let size = UInt64(statBuf.st_size)
+        let startOffset = size > Self.MAX_LOG_READ_BYTES ? size - Self.MAX_LOG_READ_BYTES : 0
+        guard lseek(fd, off_t(startOffset), SEEK_SET) >= 0 else { return [] }
+        var data = readBounded(from: fd, maxBytes: Int(Self.MAX_LOG_READ_BYTES))
+        if startOffset > 0 {
+            if let newlineIndex = data.firstIndex(of: 0x0A) {
+                data = data.subdata(in: (newlineIndex + 1)..<data.endIndex)
+            } else {
+                data = Self.trimLeadingUTF8ContinuationBytes(data)
+            }
+        }
+        let text = String(decoding: data, as: UTF8.self)
+        var lines = text.components(separatedBy: .newlines)
+        while lines.last == "" {
+            lines.removeLast()
+        }
+        if lines.count > maxLines {
+            lines = Array(lines.suffix(maxLines))
+        }
+        return lines
+    }
+}

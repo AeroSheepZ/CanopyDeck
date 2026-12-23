@@ -47,6 +47,9 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         kernel.onOpenSettings = { [weak self] in
             self?.presentSettings()
         }
+        kernel.hooks.chooseDirectory = { [weak self] in
+            self?.presentDirectoryPickerWithoutClosingPopover()
+        }
         kernel.addResultHandler(id: id) { [weak self] title, message, isFailure in
             self?.presentDirectResult(title: title, message: message, isFailure: isFailure)
         }
@@ -76,6 +79,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         closeHUD()
         MessageCenter.shared.onPresentationChange = nil
         Kernel.shared.removeResultHandler(id: id)
+        Kernel.shared.hooks.chooseDirectory = nil
         refreshTimer?.invalidate()
         refreshTimer = nil
         if let appearanceObserver {
@@ -242,6 +246,22 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
             popoverDefaultLevel = window.level
         }
         window.level = presenting ? .floating : (popoverDefaultLevel ?? .popUpMenu)
+    }
+
+    private func presentDirectoryPickerWithoutClosingPopover() -> String? {
+        let wasShown = popover?.isShown == true
+        let previousBehavior = popover?.behavior ?? .transient
+        if wasShown {
+            // 临时切换为 applicationDefined，防止 NSOpenPanel 抢走焦点触发 .transient 自动收起。
+            popover?.behavior = .applicationDefined
+        }
+        let chosen = ServiceDirectoryPicker.chooseDirectoryDirect()
+        // 模态运行循环期间 Popover 可能已被外部关闭，仅在仍处于展开态时恢复 behavior 与焦点。
+        if wasShown, popover?.isShown == true {
+            popover?.behavior = previousBehavior
+            popover?.contentViewController?.view.window?.makeKey()
+        }
+        return chosen
     }
 
     private func closePopover() {
@@ -534,6 +554,36 @@ private enum PopoverLayout {
                 + CGFloat(rows) * FluidTheme.Dimension.POPOVER_SHELF_ROW_HEIGHT
             return min(FluidTheme.Dimension.POPOVER_SHELF_MAX_HEIGHT, max(FluidTheme.Dimension.POPOVER_SHELF_EMPTY_HEIGHT, raw))
         }
+        if panels.contains(where: \.services) {
+            let dirs = SettingsStore.shared.settings.serviceScanDirectories
+            let snapshot = kernel.servicesSnapshot
+            let uiState = ServicesPanelUIState.shared
+            // 仍有运行中服务时不得收窄为空态，保留查看与停止入口。
+            guard !dirs.isEmpty || !snapshot.services.isEmpty else {
+                return FluidTheme.Dimension.POPOVER_SERVICES_EMPTY_HEIGHT
+            }
+            if uiState.isSearching {
+                return min(FluidTheme.Dimension.POPOVER_SERVICES_MAX_HEIGHT, FluidTheme.Dimension.POPOVER_SERVICES_SEARCH_HEIGHT)
+            }
+            let running = snapshot.services
+            let runningPaths = Set(running.map(\.projectPath))
+            let recentCount = min(
+                FluidTheme.Dimension.SERVICES_RECENT_PROJECT_LIMIT,
+                snapshot.projects.filter { !runningPaths.contains($0.path) }.count
+            )
+            let runningHeader = running.isEmpty ? 0 : FluidTheme.Dimension.POPOVER_SERVICES_HEADER_HEIGHT
+            let recentHeader = recentCount == 0 ? 0 : FluidTheme.Dimension.POPOVER_SERVICES_HEADER_HEIGHT
+            let logExtra = uiState.expandedLogKey == nil ? 0 : FluidTheme.Dimension.POPOVER_SERVICES_LOG_EXTRA_HEIGHT
+            let errorExtra = uiState.hasErrorBanner ? FluidTheme.Dimension.POPOVER_SERVICES_ERROR_EXTRA_HEIGHT : 0
+            let bodyHeight = runningHeader
+                + CGFloat(running.count) * FluidTheme.Dimension.POPOVER_SERVICES_RUNNING_ROW_HEIGHT
+                + recentHeader
+                + CGFloat(recentCount) * FluidTheme.Dimension.POPOVER_SERVICES_PROJECT_ROW_HEIGHT
+                + logExtra
+                + errorExtra
+            let raw = FluidTheme.Dimension.POPOVER_SERVICES_BASE_HEIGHT + max(FluidTheme.Dimension.POPOVER_SERVICES_MIN_BODY_HEIGHT, bodyHeight)
+            return min(FluidTheme.Dimension.POPOVER_SERVICES_MAX_HEIGHT, max(FluidTheme.Dimension.POPOVER_SERVICES_EMPTY_HEIGHT, raw))
+        }
         if let listPanel = panels.first {
             let items = kernel.items(for: listPanel.id)
             guard !items.isEmpty else { return FluidTheme.Dimension.POPOVER_MIN_HEIGHT }
@@ -576,6 +626,11 @@ private struct MenuBarPopoverView: View {
 
     var body: some View {
         let _ = kernel.resultGeneration
+        let _ = kernel.servicesSnapshot
+        let _ = ServicesPanelUIState.shared.expandedLogKey
+        let _ = ServicesPanelUIState.shared.isSearching
+        let _ = ServicesPanelUIState.shared.hasErrorBanner
+        let _ = settings.settings.serviceScanDirectories
         let _ = ShelfHost.itemCount
         let targetHeight = PopoverLayout.height(ownerID: activeOwnerID, kernel: kernel)
         VStack(spacing: 0) {

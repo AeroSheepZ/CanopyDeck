@@ -560,8 +560,11 @@ private struct PluginSettingsCard: View {
     @State private var shortcutErrors: [String: String] = [:]
 
     private static let openShortcutErrorKey = "plugin-open"
+    private static let servicesPluginID = "com.canopydeck.plugin.services"
 
     private var pluginID: String { plugin.id }
+
+    private var isServicesPlugin: Bool { pluginID == Self.servicesPluginID }
 
     private var page: PluginPreferencePage? {
         kernel.preferencePages.first { $0.pluginID == pluginID }
@@ -584,7 +587,7 @@ private struct PluginSettingsCard: View {
     }
 
     private var hasDetails: Bool {
-        page != nil || !commands.isEmpty
+        isServicesPlugin || page != nil || !commands.isEmpty
     }
 
     private var showsOpenShortcut: Bool {
@@ -678,6 +681,9 @@ private struct PluginSettingsCard: View {
 
     @ViewBuilder
     private var details: some View {
+        if isServicesPlugin {
+            serviceDirectoriesSection
+        }
         if let page {
             SettingsInsetLabel(String(localized: "偏好", bundle: .module))
             ForEach(page.fields) { field in
@@ -792,6 +798,37 @@ private struct PluginSettingsCard: View {
                 settings.commandShortcutOverrides[key] = raw
             } else {
                 settings.commandShortcutOverrides.removeValue(forKey: key)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var serviceDirectoriesSection: some View {
+        let directories = settingsStore.settings.serviceScanDirectories
+        SettingsInsetLabel(String(localized: "扫描目录", bundle: .module))
+        SettingsFootnote(text: String(localized: "默认不自动扫描任何目录。添加后自动识别 package.json、Workspace 与包管理器。", bundle: .module))
+        if directories.isEmpty {
+            SettingsRow(String(localized: "尚未添加目录", bundle: .module)) {
+                SettingsActionButton(String(localized: "添加目录…", bundle: .module), isProminent: true) {
+                    if let path = ServiceDirectoryPicker.chooseDirectory() {
+                        ServiceDirectoryPicker.addDirectory(path, to: settingsStore)
+                    }
+                }
+            }
+        } else {
+            ForEach(directories, id: \.self) { directory in
+                SettingsRow(directory) {
+                    SettingsActionButton(String(localized: "移除", bundle: .module)) {
+                        ServiceDirectoryPicker.removeDirectory(directory, from: settingsStore)
+                    }
+                }
+            }
+            SettingsRow("") {
+                SettingsActionButton(String(localized: "添加目录…", bundle: .module)) {
+                    if let path = ServiceDirectoryPicker.chooseDirectory() {
+                        ServiceDirectoryPicker.addDirectory(path, to: settingsStore)
+                    }
+                }
             }
         }
     }

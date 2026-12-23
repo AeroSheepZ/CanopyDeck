@@ -1,4 +1,5 @@
 import AppKit
+import CanopyProcessKit
 import CanopyToolWire
 import Foundation
 
@@ -227,13 +228,14 @@ enum PortsToolMain {
                 expectedStartTimeSec: expectedSec,
                 expectedStartTimeUsec: expectedUsec
             )
+            let formatted = formatStopOutcome(outcome)
             peer.send(.result(
                 requestID: requestID,
-                message: outcome.message,
+                message: formatted.message,
                 items: [],
-                isFailure: outcome.isFailure
+                isFailure: formatted.isFailure
             ))
-            if !outcome.isFailure {
+            if !formatted.isFailure {
                 scanQueue.asyncAfter(deadline: .now() + POST_STOP_RESCAN_DELAY) {
                     guard !stopFlag.isStopping else { return }
                     _ = publishScan(peer: peer, state: state, forcePush: false, emitPortsFrame: true)
@@ -247,6 +249,33 @@ enum PortsToolMain {
                 items: [],
                 isFailure: true
             ))
+        }
+    }
+
+    private static func formatStopOutcome(_ outcome: PortProcessKiller.Outcome) -> (message: String, isFailure: Bool) {
+        switch outcome {
+        case .sent(let pid, let port, let signalName):
+            return (ProcessLocalization.string("已向 %@（:%@）发送 %@", bundle: .module, String(pid), String(port), signalName), false)
+        case .invalidTarget:
+            return (ProcessLocalization.string("无效的 PID 或端口", bundle: .module), true)
+        case .protectedSelfOrAncestor:
+            return (ProcessLocalization.string("不能停止 CanopyDeck 自身或祖先进程", bundle: .module), true)
+        case .protectedCompanion:
+            return (ProcessLocalization.string("不能停止 CanopyDeck 同组进程", bundle: .module), true)
+        case .protectedSystem(let pid):
+            return (ProcessLocalization.string("已阻止停止系统或受保护进程 %@", bundle: .module, String(pid)), true)
+        case .exited(let pid):
+            return (ProcessLocalization.string("进程 %@ 已退出", bundle: .module, String(pid)), true)
+        case .infoFailed(let pid):
+            return (ProcessLocalization.string("无法读取进程 %@ 信息", bundle: .module, String(pid)), true)
+        case .permissionDenied(let pid):
+            return (ProcessLocalization.string("无权停止其他用户的进程 %@", bundle: .module, String(pid)), true)
+        case .identityChanged(let pid):
+            return (ProcessLocalization.string("进程 %@ 身份已变化，已取消", bundle: .module, String(pid)), true)
+        case .notListening(let pid, let port):
+            return (ProcessLocalization.string("进程 %@ 当前未监听端口 %@，已取消", bundle: .module, String(pid), String(port)), true)
+        case .killFailed(let pid, let reason):
+            return (ProcessLocalization.string("停止进程 %@ 失败：%@", bundle: .module, String(pid), reason), true)
         }
     }
 

@@ -148,6 +148,8 @@ public struct PanelContribution: Identifiable {
     public var openCommandID: String?
     /// 为真时这一页是暂存架，不画成普通列表。
     public var shelf: Bool
+    /// 为真时这一页是受管前端服务启动器。
+    public var services: Bool
     /// 列表为空时的提示文案。
     public var emptyHint: String?
     /// 行尾删除/停止按钮图标。缺省为 `trash`。
@@ -173,6 +175,7 @@ public struct PanelContribution: Identifiable {
         toolbarCommandID: String? = nil,
         openCommandID: String? = nil,
         shelf: Bool = false,
+        services: Bool = false,
         emptyHint: String? = nil,
         deleteIcon: String? = nil,
         deleteHelp: String? = nil,
@@ -192,6 +195,7 @@ public struct PanelContribution: Identifiable {
         self.toolbarCommandID = toolbarCommandID
         self.openCommandID = openCommandID
         self.shelf = shelf
+        self.services = services
         self.emptyHint = emptyHint
         self.deleteIcon = deleteIcon
         self.deleteHelp = deleteHelp
@@ -330,6 +334,8 @@ public struct ServiceHooks {
     public var share: (@MainActor ([URL]) -> Bool)?
     /// 把快捷键绑定表交给热键实现。卸下后清空。
     public var hotKey: (@MainActor ([HotKeyBinding]) -> Void)?
+    /// 由外壳托管模态目录选择（避免 `.transient` Popover 失焦自动收起）。
+    public var chooseDirectory: (@MainActor () -> String?)?
 
     public init() {}
 }
@@ -338,10 +344,19 @@ public struct ServiceHooks {
 public struct CommandRunResult: Equatable, Sendable {
     public var message: String
     public var isFailure: Bool
+    public var serviceEnsure: ServiceEnsureResult?
+    public var serviceLogs: ServiceLogTail?
 
-    public init(message: String, isFailure: Bool) {
+    public init(
+        message: String,
+        isFailure: Bool,
+        serviceEnsure: ServiceEnsureResult? = nil,
+        serviceLogs: ServiceLogTail? = nil
+    ) {
         self.message = message
         self.isFailure = isFailure
+        self.serviceEnsure = serviceEnsure
+        self.serviceLogs = serviceLogs
     }
 }
 
@@ -362,6 +377,9 @@ public final class Kernel {
     /// 当前由工具进程推送的监听 TCP 端口快照。
     public private(set) var listeningPorts: [ListeningPort] = []
     private var portsOwnerID: String?
+    /// 当前由工具进程推送的前端服务与项目快照。
+    public private(set) var servicesSnapshot: ServicesSnapshot = ServicesSnapshot()
+    private var servicesOwnerID: String?
     /// 有字段的插件把字段表留在这里。停用后保留，避免字段跟着进程一起消失。设置窗口画在该插件下面。
     public private(set) var preferencePages: [PluginPreferencePage] = []
     public var selectedStatusID: String?
@@ -691,6 +709,11 @@ public final class Kernel {
         listeningPorts = next
     }
 
+    public func replaceServicesSnapshot(owner: String, with next: ServicesSnapshot) {
+        servicesOwnerID = owner
+        servicesSnapshot = next
+    }
+
     /// 用工具登记的字段表替换该插件的设置页。空表表示这个插件没有自己的偏好。
     public func replacePreferenceFields(owner: String, title: String, fields: [PluginPreferenceField]) {
         preferencePages.removeAll { $0.pluginID == owner }
@@ -914,6 +937,10 @@ public final class Kernel {
         if portsOwnerID == owner {
             portsOwnerID = nil
             listeningPorts = []
+        }
+        if servicesOwnerID == owner {
+            servicesOwnerID = nil
+            servicesSnapshot = ServicesSnapshot()
         }
         if !removedPanelIDs.isEmpty || !removedCommandIDs.isEmpty {
             resultGeneration += 1

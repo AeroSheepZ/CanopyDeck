@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 /// 控制面协议版本号。宿主、CLI 与 MCP 严格校验一致。
-public let CONTROL_PROTOCOL_VERSION = 2
+public let CONTROL_PROTOCOL_VERSION = 3
 
 /// 控制面单帧字节上限，与工具管道保持一致。
 public let CONTROL_MAX_FRAME_BYTES = ToolFraming.maxFrameBytes
@@ -29,6 +29,11 @@ public enum ControlOperation: Codable, Sendable, Equatable {
     case readLogs(limit: Int?)
     case listPorts(loopbackOnly: Bool)
     case stopPort(pid: Int32, port: Int, force: Bool, expectedStartTimeSec: UInt64? = nil, expectedStartTimeUsec: UInt64? = nil)
+    case listServices
+    case listProjects(query: String?)
+    case ensureService(project: String, script: String, source: ServiceStarter)
+    case stopService(serviceID: String, force: Bool)
+    case readServiceLogs(serviceID: String, lines: Int?)
 }
 
 /// 控制面请求信封。
@@ -281,6 +286,141 @@ public struct ListeningPort: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+/// 前端项目包管理器枚举。
+public enum PackageManagerKind: String, Codable, Sendable, Equatable {
+    case bun
+    case pnpm
+    case yarn
+    case npm
+}
+
+/// 受管服务启动来源，用于 UI 展示低调 `AI` 标记。
+public enum ServiceStarter: String, Codable, Sendable, Equatable {
+    case user
+    case ai
+}
+
+/// 自动发现的一个前端项目（含 workspace 子包）。
+public struct ProjectSummary: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var name: String
+    public var path: String
+    public var packageManager: PackageManagerKind
+    public var scripts: [String]
+    public var lastUsedAt: TimeInterval
+
+    public init(
+        name: String,
+        path: String,
+        packageManager: PackageManagerKind,
+        scripts: [String],
+        lastUsedAt: TimeInterval = 0
+    ) {
+        self.id = path
+        self.name = name
+        self.path = path
+        self.packageManager = packageManager
+        self.scripts = scripts
+        self.lastUsedAt = lastUsedAt
+    }
+}
+
+/// 一个由 `CanopyServices` 托管的运行中开发服务实例。
+public struct ManagedService: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var projectName: String
+    public var projectPath: String
+    public var script: String
+    public var packageManager: PackageManagerKind
+    public var pid: Int32
+    public var pgid: Int32
+    public var startTimeSec: UInt64
+    public var startTimeUsec: UInt64
+    public var startedBy: ServiceStarter
+    public var startedAt: TimeInterval
+    public var ports: [ListeningPort]
+    public var openURL: String?
+    public var logPath: String
+    public var isRunning: Bool
+
+    public init(
+        id: String,
+        projectName: String,
+        projectPath: String,
+        script: String,
+        packageManager: PackageManagerKind,
+        pid: Int32,
+        pgid: Int32,
+        startTimeSec: UInt64,
+        startTimeUsec: UInt64,
+        startedBy: ServiceStarter,
+        startedAt: TimeInterval,
+        ports: [ListeningPort] = [],
+        openURL: String? = nil,
+        logPath: String,
+        isRunning: Bool = true
+    ) {
+        self.id = id
+        self.projectName = projectName
+        self.projectPath = projectPath
+        self.script = script
+        self.packageManager = packageManager
+        self.pid = pid
+        self.pgid = pgid
+        self.startTimeSec = startTimeSec
+        self.startTimeUsec = startTimeUsec
+        self.startedBy = startedBy
+        self.startedAt = startedAt
+        self.ports = ports
+        self.openURL = openURL
+        self.logPath = logPath
+        self.isRunning = isRunning
+    }
+}
+
+/// `ensureService` 的幂等返回：复用已有实例时 `reused == true`。
+public struct ServiceEnsureResult: Codable, Sendable, Equatable {
+    public var service: ManagedService
+    public var reused: Bool
+    public var logTail: [String]
+
+    public init(service: ManagedService, reused: Bool, logTail: [String] = []) {
+        self.service = service
+        self.reused = reused
+        self.logTail = logTail
+    }
+}
+
+/// 受管服务日志尾读取结果。
+public struct ServiceLogTail: Codable, Sendable, Equatable {
+    public var serviceID: String
+    public var logPath: String
+    public var lines: [String]
+
+    public init(serviceID: String, logPath: String, lines: [String]) {
+        self.serviceID = serviceID
+        self.logPath = logPath
+        self.lines = lines
+    }
+}
+
+/// `CanopyServices` 向宿主推送的完整服务与项目快照。
+public struct ServicesSnapshot: Codable, Sendable, Equatable {
+    public var scanDirectories: [String]
+    public var projects: [ProjectSummary]
+    public var services: [ManagedService]
+
+    public init(
+        scanDirectories: [String] = [],
+        projects: [ProjectSummary] = [],
+        services: [ManagedService] = []
+    ) {
+        self.scanDirectories = scanDirectories
+        self.projects = projects
+        self.services = services
+    }
+}
+
 public enum ControlPayload: Codable, Sendable, Equatable {
     case ping(ControlPingInfo)
     case plugins([ControlPluginSummary])
@@ -289,6 +429,10 @@ public enum ControlPayload: Codable, Sendable, Equatable {
     case status([ControlStatusSummary])
     case logs(ControlLogsSummary)
     case ports([ListeningPort])
+    case services([ManagedService])
+    case projects([ProjectSummary])
+    case serviceEnsure(ServiceEnsureResult)
+    case serviceLogs(ServiceLogTail)
 
     private enum CodingKeys: String, CodingKey {
         case ping
@@ -298,6 +442,10 @@ public enum ControlPayload: Codable, Sendable, Equatable {
         case status
         case logs
         case ports
+        case services
+        case projects
+        case serviceEnsure
+        case serviceLogs
     }
 
     public init(from decoder: Decoder) throws {
@@ -322,6 +470,14 @@ public enum ControlPayload: Codable, Sendable, Equatable {
             self = .logs(try container.decode(ControlLogsSummary.self, forKey: .logs))
         case .ports:
             self = .ports(try container.decode([ListeningPort].self, forKey: .ports))
+        case .services:
+            self = .services(try container.decode([ManagedService].self, forKey: .services))
+        case .projects:
+            self = .projects(try container.decode([ProjectSummary].self, forKey: .projects))
+        case .serviceEnsure:
+            self = .serviceEnsure(try container.decode(ServiceEnsureResult.self, forKey: .serviceEnsure))
+        case .serviceLogs:
+            self = .serviceLogs(try container.decode(ServiceLogTail.self, forKey: .serviceLogs))
         }
     }
 
@@ -342,6 +498,14 @@ public enum ControlPayload: Codable, Sendable, Equatable {
             try container.encode(value, forKey: .logs)
         case .ports(let value):
             try container.encode(value, forKey: .ports)
+        case .services(let value):
+            try container.encode(value, forKey: .services)
+        case .projects(let value):
+            try container.encode(value, forKey: .projects)
+        case .serviceEnsure(let value):
+            try container.encode(value, forKey: .serviceEnsure)
+        case .serviceLogs(let value):
+            try container.encode(value, forKey: .serviceLogs)
         }
     }
 }

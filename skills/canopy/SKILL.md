@@ -23,6 +23,11 @@ description: 查询或调用本机 CanopyDeck 菜单栏状态控制面。需要�
 | `canopy logs [--limit <n>] [--json]` | `read_logs` | 读取最近日志 |
 | `canopy ports [--loopback] [--json]` | `list_ports` | 列出当前用户监听的 TCP 端口（含进程启动时间） |
 | `canopy port-stop <pid> <port> [--force] [--start-sec <n> --start-usec <n>] [--json]` | `stop_port` | 停止监听进程（`SIGTERM` 与 `SIGKILL`/`--force` 分级授权，默认均关闭） |
+| `canopy services list [--json]` | `list_services` | 列出运行中的受管前端服务及端口 |
+| `canopy services projects [--query <q>] [--json]` | `list_projects` | 列出用户配置目录中已扫描的前端项目与脚本 |
+| `canopy services ensure <project> <script> [--json]` | `ensure_service` | 幂等启动或复用前端开发服务（已运行时直接返回复用实例，来源强制标记为 `ai`） |
+| `canopy services stop <serviceID> [--force] [--json]` | `stop_service` | 停止受管服务进程组（优雅 `SIGTERM` 默认开放，`--force` 立即 `SIGKILL` 需显式开启） |
+| `canopy services logs <serviceID> [--lines <n>] [--json]` | `read_service_logs` | 读取受管服务最近日志尾（`--lines` 限 `1...500`） |
 
 CLI 退出码：`0` 成功，`1` 执行/协议/权限失败，`2` 参数错误，`3` 宿主未运行。
 
@@ -31,5 +36,8 @@ CLI 退出码：`0` 成功，`1` 执行/协议/权限失败，`2` 参数错误�
 - 只通过 `canopy` 或 `CanopyMCP` 调用，不要直接读写 `~/Library/Application Support/CanopyDeck/canopy.sock` 内部帧。
 - 遇到 `command_not_allowed` 或 `command_not_found` 时直接如实汇报，不绕过设置窗「助手」页开关。
 - 执行 `port-stop` / `stop_port` 前必须先查 `ports` / `list_ports`、向用户确认目标 PID/端口/进程名/工作目录，并尽量一并传入返回的 `startTimeSec`/`startTimeUsec` 防 PID 复用；`--force` / `force: true`（`SIGKILL`）需额外显式开启「强制终止进程」。
+- 启动或检查前端开发服务前优先调用 `canopy services ensure <project> <script>`（或 `ensure_service`），避免重复启动多个实例抢端口或盲目 `kill -9`；若返回 `reused: true`，直接复用其 `openURL`（`logTail` 仅在设置窗开启「读取服务日志」时返回）。
+- 不要通过 `canopy call` / `call_command` 调用 `services.ensure` / `services.stop` / `services.kill` / `services.logs`（会被拒绝，请改用上述专用子命令与工具）。
+- `services stop` 默认仅发优雅 `SIGTERM`（超时升级 `SIGKILL`），`--force` 需额外显式开启「强制终止服务」。
 - 执行会打开外部应用、分享文件、清空剪贴板或其他有副作用的命令前同样先向用户确认。
 - 若退出码为 `3` 或错误码为 `not_running`，提示用户先启动 CanopyDeck，不要自行启动替代进程。

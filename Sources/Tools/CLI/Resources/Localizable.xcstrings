@@ -17,6 +17,70 @@
         }
       }
     },
+    "--lines 必须是 1 到 500 的整数": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "--lines 必须是 1 到 500 的整数"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "--lines must be an integer between 1 and 500"
+          }
+        }
+      }
+    },
+    "--path 缺少路径值": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "--path 缺少路径值"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "--path requires a path value"
+          }
+        }
+      }
+    },
+    "--query 缺少关键词": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "--query 缺少关键词"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "--query requires a search value"
+          }
+        }
+      }
+    },
+    "--start-sec 与 --start-usec 必须同时提供": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "--start-sec 与 --start-usec 必须同时提供"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "--start-sec and --start-usec must be provided together"
+          }
+        }
+      }
+    },
     "--start-sec 必须是非负整数": {
       "localizations": {
         "zh-Hans": {
@@ -45,54 +109,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "--start-usec must be a non-negative integer"
-          }
-        }
-      }
-    },
-    "--start-sec 与 --start-usec 必须同时提供": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "--start-sec 与 --start-usec 必须同时提供"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "--start-sec and --start-usec must be provided together"
-          }
-        }
-      }
-    },
-    "用法：canopy port-stop <pid> <port> [--force] [--start-sec <n> --start-usec <n>]": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用法：canopy port-stop <pid> <port> [--force] [--start-sec <n> --start-usec <n>]"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Usage: canopy port-stop <pid> <port> [--force] [--start-sec <n> --start-usec <n>]"
-          }
-        }
-      }
-    },
-    "--path 缺少路径值": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "--path 缺少路径值"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "--path requires a path value"
           }
         }
       }
@@ -145,6 +161,38 @@
         }
       }
     },
+    "services list 不接受额外参数": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "services list 不接受额外参数"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "services list does not accept extra arguments"
+          }
+        }
+      }
+    },
+    "未知 services 子命令：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知 services 子命令：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown services subcommand: %@"
+          }
+        }
+      }
+    },
     "未知参数：%@": {
       "localizations": {
         "zh-Hans": {
@@ -193,6 +241,22 @@
         }
       }
     },
+    "没有对本机助手开放的命令": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有对本机助手开放的命令"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No commands exposed to local assistants"
+          }
+        }
+      }
+    },
     "没有已安装插件": {
       "localizations": {
         "zh-Hans": {
@@ -209,18 +273,18 @@
         }
       }
     },
-    "没有对本机助手开放的命令": {
+    "没有已扫描到的前端项目": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没有对本机助手开放的命令"
+            "value": "没有已扫描到的前端项目"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No commands exposed to local assistants"
+            "value": "No scanned frontend projects"
           }
         }
       }
@@ -241,22 +305,6 @@
         }
       }
     },
-    "没有正在监听的 TCP 端口": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "没有正在监听的 TCP 端口"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No listening TCP ports"
-          }
-        }
-      }
-    },
     "没有正在登记的状态": {
       "localizations": {
         "zh-Hans": {
@@ -273,18 +321,50 @@
         }
       }
     },
-    "用法：canopy <ping|plugins|commands|call|status|logs|ports|port-stop> [--json]\n  ping                                                             检查运行状态与协议版本\n  plugins                                                          列出插件与启用状态\n  commands                                                         列出对本机助手开放的命令\n  call <commandID> [--path p]                                      执行已开放命令\n  status [--no-alerts]                                             读取状态摘要\n  logs [--limit n]                                                 读取最近日志\n  ports [--loopback]                                               列出监听 TCP 端口\n  port-stop <pid> <port> [--force] [--start-sec n --start-usec n]  停止监听进程（需在助手页显式开启）": {
+    "没有正在监听的 TCP 端口": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "用法：canopy <ping|plugins|commands|call|status|logs|ports|port-stop> [--json]\n  ping                                                             检查运行状态与协议版本\n  plugins                                                          列出插件与启用状态\n  commands                                                         列出对本机助手开放的命令\n  call <commandID> [--path p]                                      执行已开放命令\n  status [--no-alerts]                                             读取状态摘要\n  logs [--limit n]                                                 读取最近日志\n  ports [--loopback]                                               列出监听 TCP 端口\n  port-stop <pid> <port> [--force] [--start-sec n --start-usec n]  停止监听进程（需在助手页显式开启）"
+            "value": "没有正在监听的 TCP 端口"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Usage: canopy <ping|plugins|commands|call|status|logs|ports|port-stop> [--json]\n  ping                                                             Check host status and protocol version\n  plugins                                                          List plugins and enabled state\n  commands                                                         List commands exposed to local assistants\n  call <commandID> [--path p]                                      Run an exposed command\n  status [--no-alerts]                                             Read status summaries\n  logs [--limit n]                                                 Read recent logs\n  ports [--loopback]                                               List listening TCP ports\n  port-stop <pid> <port> [--force] [--start-sec n --start-usec n]  Stop a listening process (opt-in in Settings)"
+            "value": "No listening TCP ports"
+          }
+        }
+      }
+    },
+    "没有运行中的受管服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有运行中的受管服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No running managed services"
+          }
+        }
+      }
+    },
+    "用法：canopy <ping|plugins|commands|call|status|logs|ports|port-stop|services> [--json]\n  ping                                                             检查运行状态与协议版本\n  plugins                                                          列出插件与启用状态\n  commands                                                         列出对本机助手开放的命令\n  call <commandID> [--path p]                                      执行已开放命令\n  status [--no-alerts]                                             读取状态摘要\n  logs [--limit n]                                                 读取最近日志\n  ports [--loopback]                                               列出监听 TCP 端口\n  port-stop <pid> <port> [--force] [--start-sec n --start-usec n]  停止监听进程（需在助手页显式开启）\n  services list                                                    列出运行中的受管前端服务\n  services projects [--query q]                                    列出已扫描的前端项目与脚本\n  services ensure <project> <script>                               幂等启动或复用前端服务\n  services stop <serviceID> [--force]                              停止受管服务（--force 需在助手页开启）\n  services logs <serviceID> [--lines n]                            读取受管服务日志尾": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用法：canopy <ping|plugins|commands|call|status|logs|ports|port-stop|services> [--json]\n  ping                                                             检查运行状态与协议版本\n  plugins                                                          列出插件与启用状态\n  commands                                                         列出对本机助手开放的命令\n  call <commandID> [--path p]                                      执行已开放命令\n  status [--no-alerts]                                             读取状态摘要\n  logs [--limit n]                                                 读取最近日志\n  ports [--loopback]                                               列出监听 TCP 端口\n  port-stop <pid> <port> [--force] [--start-sec n --start-usec n]  停止监听进程（需在助手页显式开启）\n  services list                                                    列出运行中的受管前端服务\n  services projects [--query q]                                    列出已扫描的前端项目与脚本\n  services ensure <project> <script>                               幂等启动或复用前端服务\n  services stop <serviceID> [--force]                              停止受管服务（--force 需在助手页开启）\n  services logs <serviceID> [--lines n]                            读取受管服务日志尾"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usage: canopy <ping|plugins|commands|call|status|logs|ports|port-stop|services> [--json]\n  ping                                                             Check host status and protocol version\n  plugins                                                          List plugins and enabled state\n  commands                                                         List commands exposed to local assistants\n  call <commandID> [--path p]                                      Run an exposed command\n  status [--no-alerts]                                             Read status summaries\n  logs [--limit n]                                                 Read recent logs\n  ports [--loopback]                                               List listening TCP ports\n  port-stop <pid> <port> [--force] [--start-sec n --start-usec n]  Stop a listening process (opt-in in Settings)\n  services list                                                    List running managed dev services\n  services projects [--query q]                                    List scanned frontend projects and scripts\n  services ensure <project> <script>                               Idempotently start or reuse a dev service\n  services stop <serviceID> [--force]                              Stop a managed service (--force requires opt-in)\n  services logs <serviceID> [--lines n]                            Read managed service log tail"
           }
         }
       }
@@ -301,6 +381,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "Usage: canopy call <commandID> [--path <path> ...]"
+          }
+        }
+      }
+    },
+    "用法：canopy port-stop <pid> <port> [--force] [--start-sec <n> --start-usec <n>]": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用法：canopy port-stop <pid> <port> [--force] [--start-sec <n> --start-usec <n>]"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usage: canopy port-stop <pid> <port> [--force] [--start-sec <n> --start-usec <n>]"
+          }
+        }
+      }
+    },
+    "用法：canopy services <list|projects|ensure|stop|logs> ...": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用法：canopy services <list|projects|ensure|stop|logs> ..."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usage: canopy services <list|projects|ensure|stop|logs> ..."
+          }
+        }
+      }
+    },
+    "用法：canopy services ensure <project> <script>": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用法：canopy services ensure <project> <script>"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usage: canopy services ensure <project> <script>"
+          }
+        }
+      }
+    },
+    "用法：canopy services logs <serviceID> [--lines <n>]": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用法：canopy services logs <serviceID> [--lines <n>]"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usage: canopy services logs <serviceID> [--lines <n>]"
+          }
+        }
+      }
+    },
+    "用法：canopy services stop <serviceID> [--force]": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用法：canopy services stop <serviceID> [--force]"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usage: canopy services stop <serviceID> [--force]"
           }
         }
       }

@@ -237,6 +237,8 @@ public struct DeckContentView: View {
                 Group {
                     if panel.shelf {
                         ShelfPage()
+                    } else if panel.services {
+                        ServicesPage(kernel: kernel)
                     } else {
                         PanelContentView(kernel: kernel, panelID: shownID, fillsContainer: true)
                     }

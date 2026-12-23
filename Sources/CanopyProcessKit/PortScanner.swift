@@ -2,8 +2,8 @@ import CanopyToolWire
 import Darwin
 import Foundation
 
-/// 监听端口扫描与进程终止工具。仅由独立的 `CanopyPorts` 进程调用。
-enum PortScanner {
+/// 监听端口扫描与进程终止原语。仅由独立工具进程（`CanopyPorts`、`CanopyServices`）依赖。
+public enum PortScanner {
     /// 单进程文件描述符枚举上限，避免异常进程耗尽内存。
     private static let MAX_FDS_PER_PROCESS = 65_536
     private static let INITIAL_PID_HEADROOM = 128
@@ -15,8 +15,69 @@ enum PortScanner {
     private static let INI_FLAG_IPV4: UInt8 = 0x1
     private static let INI_FLAG_IPV6: UInt8 = 0x2
 
+    /// 等价于 `<sys/proc.h>` 中的 `SZOMB`。
+    private static let BSD_STATUS_ZOMBIE: UInt32 = 5
+
+    /// 当前进程所属 `.app/Contents/MacOS/` 前缀，用于保护宿主及同组工具不被误杀。
+    static let selfBundleMacOSPrefix: String = {
+        let selfPath = readExecutablePath(forPID: getpid())
+        guard let slash = selfPath.lastIndex(of: "/") else { return "" }
+        let directory = String(selfPath[...slash])
+        guard directory.contains(".app/Contents/MacOS/") else { return "" }
+        return directory
+    }()
+
+    /// 一个存活于目标进程组内的当前用户进程快照。
+    public struct GroupMemberInfo: Sendable, Equatable {
+        public var pid: Int32
+        public var pgid: Int32
+        public var startTimeSec: UInt64
+        public var startTimeUsec: UInt64
+        public var executablePath: String
+        public var workingDirectory: String
+        public var isSystemProcess: Bool
+
+        public init(
+            pid: Int32,
+            pgid: Int32,
+            startTimeSec: UInt64,
+            startTimeUsec: UInt64,
+            executablePath: String,
+            workingDirectory: String,
+            isSystemProcess: Bool
+        ) {
+            self.pid = pid
+            self.pgid = pgid
+            self.startTimeSec = startTimeSec
+            self.startTimeUsec = startTimeUsec
+            self.executablePath = executablePath
+            self.workingDirectory = workingDirectory
+            self.isSystemProcess = isSystemProcess
+        }
+    }
+
+    public struct ProcessGroupState: Sendable, Equatable {
+        public var members: [GroupMemberInfo]
+        public var ports: [ListeningPort]
+
+        public init(members: [GroupMemberInfo] = [], ports: [ListeningPort] = []) {
+            self.members = members
+            self.ports = ports
+        }
+    }
+
+    public struct ProcessGroupsSnapshot: Sendable, Equatable {
+        public var enumeratedOK: Bool
+        public var groups: [pid_t: ProcessGroupState]
+
+        public init(enumeratedOK: Bool, groups: [pid_t: ProcessGroupState]) {
+            self.enumeratedOK = enumeratedOK
+            self.groups = groups
+        }
+    }
+
     /// 扫描当前用户有权限读取的全部监听 TCP 端口，并按 `(pid, port)` 合并双栈条目。
-    static func scanListeningPorts() -> [ListeningPort] {
+    public static func scanListeningPorts() -> [ListeningPort] {
         guard let pids = enumeratePIDs() else { return [] }
         var results: [ListeningPort] = []
         for pid in pids where pid > 0 {
@@ -28,8 +89,85 @@ enum PortScanner {
         }
     }
 
+    /// 单趟枚举全部进程并按 `pbi_pgid` 聚合成员与监听端口，避免多服务轮询 `O(N × PIDs)` 放大。
+    public static func snapshotProcessGroups(_ targetPGIDs: Set<pid_t>) -> ProcessGroupsSnapshot {
+        let filteredTargets = targetPGIDs.filter { $0 > 0 }
+        guard !filteredTargets.isEmpty else {
+            return ProcessGroupsSnapshot(enumeratedOK: true, groups: [:])
+        }
+        guard let pids = enumeratePIDs() else {
+            return ProcessGroupsSnapshot(enumeratedOK: false, groups: [:])
+        }
+        let uid = getuid()
+        var groups: [pid_t: ProcessGroupState] = [:]
+        for pid in pids where pid > 0 {
+            guard let info = readBSDInfo(forPID: pid).info,
+                  info.pbi_uid == uid else { continue }
+            let pgid = pid_t(info.pbi_pgid)
+            guard filteredTargets.contains(pgid) else { continue }
+            let execPath = readExecutablePath(forPID: pid)
+            let cwd = readWorkingDirectory(forPID: pid)
+            let member = GroupMemberInfo(
+                pid: pid,
+                pgid: pgid,
+                startTimeSec: info.pbi_start_tvsec,
+                startTimeUsec: info.pbi_start_tvusec,
+                executablePath: execPath,
+                workingDirectory: cwd,
+                isSystemProcess: isProtectedSystemPath(execPath)
+            )
+            var state = groups[pgid] ?? ProcessGroupState()
+            state.members.append(member)
+            state.ports.append(contentsOf: listeningPorts(forPID: pid))
+            groups[pgid] = state
+        }
+        for (pgid, var state) in groups {
+            state.ports.sort { lhs, rhs in
+                if lhs.port != rhs.port { return lhs.port < rhs.port }
+                return lhs.pid < rhs.pid
+            }
+            groups[pgid] = state
+        }
+        return ProcessGroupsSnapshot(enumeratedOK: true, groups: groups)
+    }
+
+    /// 扫描指定进程组（`pbi_pgid == pgid`）内所有进程正在监听的 TCP 端口。
+    public static func listeningPorts(forProcessGroup pgid: pid_t) -> [ListeningPort] {
+        snapshotProcessGroups([pgid]).groups[pgid]?.ports ?? []
+    }
+
+    /// 判断进程组是否与 CanopyDeck 自身、祖先进程或其同组工具进程重叠（枚举失败时 Fail-Closed 返回 true）。
+    public static func isProtectedProcessGroup(_ pgid: pid_t, members: [GroupMemberInfo]? = nil) -> Bool {
+        if pgid <= 1 || pgid == getpgrp() {
+            return true
+        }
+        let ancestors = ancestorPIDs(startingFrom: getpid())
+        if ancestors.contains(pgid) {
+            return true
+        }
+        for ancestor in ancestors {
+            if let info = readBSDInfo(forPID: ancestor).info, pid_t(info.pbi_pgid) == pgid {
+                return true
+            }
+        }
+        let groupMembers: [GroupMemberInfo]
+        if let members {
+            groupMembers = members
+        } else {
+            let snap = snapshotProcessGroups([pgid])
+            guard snap.enumeratedOK else { return true }
+            groupMembers = snap.groups[pgid]?.members ?? []
+        }
+        if !selfBundleMacOSPrefix.isEmpty {
+            for member in groupMembers where member.executablePath.hasPrefix(selfBundleMacOSPrefix) {
+                return true
+            }
+        }
+        return false
+    }
+
     /// 仅扫描指定 PID 的监听 TCP 端口。
-    static func listeningPorts(forPID pid: pid_t) -> [ListeningPort] {
+    public static func listeningPorts(forPID pid: pid_t) -> [ListeningPort] {
         let sockets = listeningSockets(forPID: pid)
         guard !sockets.isEmpty else { return [] }
 
@@ -72,12 +210,12 @@ enum PortScanner {
     }
 
     /// 仅检查指定 PID 是否正在监听目标端口，供终止前最小化 TOCTOU 窗口复核使用。
-    static func isPIDListening(_ pid: pid_t, on port: Int) -> Bool {
+    public static func isPIDListening(_ pid: pid_t, on port: Int) -> Bool {
         listeningSockets(forPID: pid).contains { $0.port == port }
     }
 
     /// 系统路径 Fail-Closed 判定：空路径一律受保护；`/usr/local/` 视为用户软件。
-    static func isProtectedSystemPath(_ path: String) -> Bool {
+    public static func isProtectedSystemPath(_ path: String) -> Bool {
         guard !path.isEmpty else { return true }
         if path.hasPrefix("/usr/local/") { return false }
         return path.hasPrefix("/System/")
@@ -87,31 +225,35 @@ enum PortScanner {
             || path.hasPrefix("/Library/Apple/")
     }
 
-    static func readExecutablePath(forPID pid: pid_t) -> String {
+    public static func readExecutablePath(forPID pid: pid_t) -> String {
         var buffer = [CChar](repeating: 0, count: PID_PATH_MAX_BYTES)
         let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
         guard length > 0 else { return "" }
         return decodeCString(buffer)
     }
 
-    enum BSDInfoResult {
+    public enum BSDInfoResult {
         case ok(proc_bsdinfo)
         case exited
         case failed
 
-        var info: proc_bsdinfo? {
+        public var info: proc_bsdinfo? {
             if case .ok(let value) = self { return value }
             return nil
         }
     }
 
-    static func readBSDInfo(forPID pid: pid_t) -> BSDInfoResult {
+    public static func isZombie(_ info: proc_bsdinfo) -> Bool {
+        info.pbi_status == BSD_STATUS_ZOMBIE
+    }
+
+    public static func readBSDInfo(forPID pid: pid_t) -> BSDInfoResult {
         var bsdInfo = proc_bsdinfo()
         let bsdSize = Int32(MemoryLayout<proc_bsdinfo>.size)
         errno = 0
         let readBytes = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bsdInfo, bsdSize)
         if readBytes == bsdSize {
-            return .ok(bsdInfo)
+            return isZombie(bsdInfo) ? .exited : .ok(bsdInfo)
         }
         if readBytes <= 0 && errno == ESRCH {
             return .exited
@@ -119,7 +261,7 @@ enum PortScanner {
         return .failed
     }
 
-    static func ancestorPIDs(startingFrom pid: pid_t) -> Set<pid_t> {
+    public static func ancestorPIDs(startingFrom pid: pid_t) -> Set<pid_t> {
         var result: Set<pid_t> = [pid]
         var current = pid
         for _ in 0..<MAX_ANCESTOR_DEPTH {
@@ -130,6 +272,13 @@ enum PortScanner {
             current = parent
         }
         return result
+    }
+
+    /// 检查进程组中是否仍存在任意属于当前用户的存活（非僵尸）成员。
+    public static func hasLiveProcessInGroup(_ pgid: pid_t) -> Bool {
+        let snapshot = snapshotProcessGroups([pgid])
+        guard snapshot.enumeratedOK else { return true }
+        return !(snapshot.groups[pgid]?.members.isEmpty ?? true)
     }
 
     private static func enumeratePIDs() -> [pid_t]? {
@@ -189,7 +338,7 @@ enum PortScanner {
 
         let fdCount = min(Int(bytesWritten) / stride, estimatedCount)
         if neededCount >= MAX_FDS_PER_PROCESS {
-            FileHandle.standardError.write(Data("[CanopyPorts] fd list truncated at \(MAX_FDS_PER_PROCESS) for pid \(pid)\n".utf8))
+            FileHandle.standardError.write(Data("[CanopyProcessKit] fd list truncated at \(MAX_FDS_PER_PROCESS) for pid \(pid)\n".utf8))
         }
 
         var sockets: [RawListeningSocket] = []
@@ -282,7 +431,7 @@ enum PortScanner {
         return "pid-\(pid)"
     }
 
-    private static func readWorkingDirectory(forPID pid: pid_t) -> String {
+    public static func readWorkingDirectory(forPID pid: pid_t) -> String {
         var vnodeInfo = proc_vnodepathinfo()
         let size = Int32(MemoryLayout<proc_vnodepathinfo>.size)
         let written = proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &vnodeInfo, size)
@@ -314,22 +463,26 @@ enum PortScanner {
 }
 
 /// 在发信号前现场复核 UID、祖先/兄弟保护、系统路径 Fail-Closed 与进程启动时间，防止 PID 复用误杀。
-enum PortProcessKiller {
-    struct Outcome {
-        let message: String
-        let isFailure: Bool
+public enum PortProcessKiller {
+    public enum Outcome: Sendable, Equatable {
+        case sent(pid: Int32, port: Int, signalName: String)
+        case invalidTarget
+        case protectedSelfOrAncestor
+        case protectedCompanion
+        case protectedSystem(pid: Int32)
+        case exited(pid: Int32)
+        case infoFailed(pid: Int32)
+        case permissionDenied(pid: Int32)
+        case identityChanged(pid: Int32)
+        case notListening(pid: Int32, port: Int)
+        case killFailed(pid: Int32, reason: String)
     }
 
-    private static let selfBundleMacOSPrefix: String = {
-        // 与 readExecutablePath(forPID:) 保持同源（保留 /private 等内核规范前缀），避免 URL.resolvingSymlinksInPath 剥离前缀失配。
-        let selfPath = PortScanner.readExecutablePath(forPID: getpid())
-        guard let slash = selfPath.lastIndex(of: "/") else { return "" }
-        let directory = String(selfPath[...slash])
-        guard directory.contains(".app/Contents/MacOS/") else { return "" }
-        return directory
-    }()
+    private static var selfBundleMacOSPrefix: String {
+        PortScanner.selfBundleMacOSPrefix
+    }
 
-    static func stop(
+    public static func stop(
         pid: Int32,
         port: Int,
         force: Bool,
@@ -337,18 +490,12 @@ enum PortProcessKiller {
         expectedStartTimeUsec: UInt64? = nil
     ) -> Outcome {
         guard pid > 0, (1...65535).contains(port) else {
-            return Outcome(
-                message: ProcessLocalization.string("无效的 PID 或端口", bundle: .module),
-                isFailure: true
-            )
+            return .invalidTarget
         }
 
         let protectedPIDs = PortScanner.ancestorPIDs(startingFrom: getpid())
         guard !protectedPIDs.contains(pid) else {
-            return Outcome(
-                message: ProcessLocalization.string("不能停止 CanopyDeck 自身或祖先进程", bundle: .module),
-                isFailure: true
-            )
+            return .protectedSelfOrAncestor
         }
 
         let initialInfo: proc_bsdinfo
@@ -356,78 +503,46 @@ enum PortProcessKiller {
         case .ok(let info):
             initialInfo = info
         case .exited:
-            return Outcome(
-                message: ProcessLocalization.string("进程 %@ 已退出", bundle: .module, String(pid)),
-                isFailure: true
-            )
+            return .exited(pid: pid)
         case .failed:
-            return Outcome(
-                message: ProcessLocalization.string("无法读取进程 %@ 信息", bundle: .module, String(pid)),
-                isFailure: true
-            )
+            return .infoFailed(pid: pid)
         }
 
         guard initialInfo.pbi_uid == getuid() else {
-            return Outcome(
-                message: ProcessLocalization.string("无权停止其他用户的进程 %@", bundle: .module, String(pid)),
-                isFailure: true
-            )
+            return .permissionDenied(pid: pid)
         }
 
         let startSec = initialInfo.pbi_start_tvsec
         let startUsec = initialInfo.pbi_start_tvusec
         if let expectedSec = expectedStartTimeSec, let expectedUsec = expectedStartTimeUsec,
            (startSec != expectedSec || startUsec != expectedUsec) {
-            return Outcome(
-                message: ProcessLocalization.string("进程 %@ 身份已变化，已取消", bundle: .module, String(pid)),
-                isFailure: true
-            )
+            return .identityChanged(pid: pid)
         }
 
         let executablePath = PortScanner.readExecutablePath(forPID: pid)
         if !selfBundleMacOSPrefix.isEmpty && executablePath.hasPrefix(selfBundleMacOSPrefix) {
-            return Outcome(
-                message: ProcessLocalization.string("不能停止 CanopyDeck 同组进程", bundle: .module),
-                isFailure: true
-            )
+            return .protectedCompanion
         }
         guard !PortScanner.isProtectedSystemPath(executablePath) else {
-            return Outcome(
-                message: ProcessLocalization.string("已阻止停止系统或受保护进程 %@", bundle: .module, String(pid)),
-                isFailure: true
-            )
+            return .protectedSystem(pid: pid)
         }
 
         guard PortScanner.isPIDListening(pid, on: port) else {
-            return Outcome(
-                message: ProcessLocalization.string("进程 %@ 当前未监听端口 %@，已取消", bundle: .module, String(pid), String(port)),
-                isFailure: true
-            )
+            return .notListening(pid: pid, port: port)
         }
 
         // 发信号前再复核一次进程启动时间，尽可能压缩 PID 复用窗口。
         guard case .ok(let finalInfo) = PortScanner.readBSDInfo(forPID: pid),
               finalInfo.pbi_start_tvsec == startSec,
               finalInfo.pbi_start_tvusec == startUsec else {
-            return Outcome(
-                message: ProcessLocalization.string("进程 %@ 身份已变化，已取消", bundle: .module, String(pid)),
-                isFailure: true
-            )
+            return .identityChanged(pid: pid)
         }
 
         let signalNumber = force ? SIGKILL : SIGTERM
         guard kill(pid, signalNumber) == 0 else {
-            let reason = String(cString: strerror(errno))
-            return Outcome(
-                message: ProcessLocalization.string("停止进程 %@ 失败：%@", bundle: .module, String(pid), reason),
-                isFailure: true
-            )
+            return .killFailed(pid: pid, reason: String(cString: strerror(errno)))
         }
 
-        let signalLabel = force ? "SIGKILL" : "SIGTERM"
-        return Outcome(
-            message: ProcessLocalization.string("已向 %@（:%@）发送 %@", bundle: .module, String(pid), String(port), signalLabel),
-            isFailure: false
-        )
+        return .sent(pid: pid, port: port, signalName: force ? "SIGKILL" : "SIGTERM")
     }
 }

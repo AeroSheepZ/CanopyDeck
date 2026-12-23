@@ -9,8 +9,21 @@ public enum ToolEnvelope: Codable, Sendable, Equatable {
     /// `share` 为真时，宿主用隔空投送发送这次命令带回的路径。缺省不分享。
     /// `isFailure` 为真时表示命令执行失败，内核与控制面据此原样透传。
     /// `ports` 非空时随本次结果同步更新内核监听端口快照，消除与 `.ports` 帧的竞态。
-    case result(requestID: String, message: String, items: [ToolListItem], paste: Bool = false, share: Bool = false, isFailure: Bool = false, ports: [ListeningPort]? = nil)
+    case result(
+        requestID: String,
+        message: String,
+        items: [ToolListItem],
+        paste: Bool = false,
+        share: Bool = false,
+        isFailure: Bool = false,
+        ports: [ListeningPort]? = nil,
+        servicesSnapshot: ServicesSnapshot? = nil,
+        serviceEnsure: ServiceEnsureResult? = nil,
+        serviceLogs: ServiceLogTail? = nil
+    )
     case ports([ListeningPort])
+    case servicesSnapshot(ServicesSnapshot)
+    case scanDirectories([String])
     case log(String)
     case perform(requestID: String, commandID: String, paths: [String])
     case dropFiles(requestID: String, dropID: String, paths: [String])
@@ -181,6 +194,8 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
     public var showToolbarWhenEmpty: Bool
     /// 为真时行尾删除/停止动作启用两段式确认。
     public var confirmsDelete: Bool
+    /// 为真时外壳把这一页画成受管前端服务启动器。
+    public var services: Bool
 
     public init(
         id: String,
@@ -199,7 +214,8 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         deleteIcon: String? = nil,
         deleteHelp: String? = nil,
         showToolbarWhenEmpty: Bool = false,
-        confirmsDelete: Bool = false
+        confirmsDelete: Bool = false,
+        services: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -218,6 +234,7 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         self.deleteHelp = deleteHelp
         self.showToolbarWhenEmpty = showToolbarWhenEmpty
         self.confirmsDelete = confirmsDelete
+        self.services = services
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -238,6 +255,7 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         case deleteHelp
         case showToolbarWhenEmpty
         case confirmsDelete
+        case services
     }
 
     public init(from decoder: Decoder) throws {
@@ -259,6 +277,7 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         deleteHelp = try container.decodeIfPresent(String.self, forKey: .deleteHelp)
         showToolbarWhenEmpty = try container.decodeIfPresent(Bool.self, forKey: .showToolbarWhenEmpty) ?? false
         confirmsDelete = try container.decodeIfPresent(Bool.self, forKey: .confirmsDelete) ?? false
+        services = try container.decodeIfPresent(Bool.self, forKey: .services) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -285,6 +304,9 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         }
         if confirmsDelete {
             try container.encode(confirmsDelete, forKey: .confirmsDelete)
+        }
+        if services {
+            try container.encode(services, forKey: .services)
         }
     }
 }

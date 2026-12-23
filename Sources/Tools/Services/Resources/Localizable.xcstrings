@@ -1,0 +1,790 @@
+{
+  "sourceLanguage": "zh-Hans",
+  "strings": {
+    "停止服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop Service"
+          }
+        }
+      }
+    },
+    "停止服务 %@ 失败：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止服务 %@ 失败：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to stop service %@: %@"
+          }
+        }
+      }
+    },
+    "共 %lld 个项目，%lld 个运行中": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共 %lld 个项目，%lld 个运行中"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld projects, %lld running"
+          }
+        }
+      }
+    },
+    "共 %lld 行日志": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共 %lld 行日志"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld log lines"
+          }
+        }
+      }
+    },
+    "刷新服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh Services"
+          }
+        }
+      }
+    },
+    "前端服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前端服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dev Services"
+          }
+        }
+      }
+    },
+    "参数格式应为 project、script 及可选来源": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "参数格式应为 project、script 及可选来源"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expected project, script, and optional starter source"
+          }
+        }
+      }
+    },
+    "参数格式应为 serviceID 及可选行数": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "参数格式应为 serviceID 及可选行数"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expected serviceID and optional line count"
+          }
+        }
+      }
+    },
+    "启动或复用服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动或复用服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ensure Service"
+          }
+        }
+      }
+    },
+    "启动服务失败：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动服务失败：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to start service: %@"
+          }
+        }
+      }
+    },
+    "在浏览器打开": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在浏览器打开"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in Browser"
+          }
+        }
+      }
+    },
+    "尚未配置项目扫描目录，请先在设置或面板中添加目录": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未配置项目扫描目录，请先在设置或面板中添加目录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No scan directories configured yet; add one in Settings or the panel"
+          }
+        }
+      }
+    },
+    "工具正在退出": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具正在退出"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tool is shutting down"
+          }
+        }
+      }
+    },
+    "已停止 %@（%@）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已停止 %@（%@）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped %@ (%@)"
+          }
+        }
+      }
+    },
+    "已停止 %@（%@，超时后升级 SIGKILL）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已停止 %@（%@，超时后升级 SIGKILL）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped %@ (%@, escalated to SIGKILL)"
+          }
+        }
+      }
+    },
+    "已启动 %@（%@）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已启动 %@（%@）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Started %@ (%@)"
+          }
+        }
+      }
+    },
+    "已复用 %@（%@）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复用 %@（%@）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reused %@ (%@)"
+          }
+        }
+      }
+    },
+    "已强制终止 %@（%@）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已强制终止 %@（%@）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Force killed %@ (%@)"
+          }
+        }
+      }
+    },
+    "已打开 %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已打开 %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opened %@"
+          }
+        }
+      }
+    },
+    "已阻止停止受保护进程组 %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已阻止停止受保护进程组 %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blocked stopping protected process group %@"
+          }
+        }
+      }
+    },
+    "强制终止服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "强制终止服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Force Kill Service"
+          }
+        }
+      }
+    },
+    "无效的启动来源 %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无效的启动来源 %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid starter source %@"
+          }
+        }
+      }
+    },
+    "无效的服务标识 %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无效的服务标识 %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid service ID %@"
+          }
+        }
+      }
+    },
+    "无法创建服务状态目录": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法创建服务状态目录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not create services state directory"
+          }
+        }
+      }
+    },
+    "无法安全写入日志文件（请检查是否为符号链接或权限不足）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法安全写入日志文件（请检查是否为符号链接或权限不足）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not safely write log file (check symlink or permissions)"
+          }
+        }
+      }
+    },
+    "无法打开 %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法打开 %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not open %@"
+          }
+        }
+      }
+    },
+    "无法枚举进程组状态，已取消停止 %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法枚举进程组状态，已取消停止 %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not enumerate process group state; aborted stop for %@"
+          }
+        }
+      }
+    },
+    "无法读取服务 %@ 进程信息，已取消停止": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取服务 %@ 进程信息，已取消停止"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not read process info for service %@; aborted stop"
+          }
+        }
+      }
+    },
+    "日志行数必须为 1 到 %lld 的整数": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日志行数必须为 1 到 %lld 的整数"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Line count must be an integer between 1 and %lld"
+          }
+        }
+      }
+    },
+    "服务 %@ 已退出，已清理记录": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务 %@ 已退出，已清理记录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Service %@ already exited; record cleared"
+          }
+        }
+      }
+    },
+    "服务 %@ 缺少启动时间指纹，已取消并清理记录": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务 %@ 缺少启动时间指纹，已取消并清理记录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Service %@ is missing start time fingerprint; aborted and cleared record"
+          }
+        }
+      }
+    },
+    "服务 %@ 进程身份已变化，已取消并清理记录": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务 %@ 进程身份已变化，已取消并清理记录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Service %@ process identity changed; aborted and cleared record"
+          }
+        }
+      }
+    },
+    "服务 %@（%@）启动后立即退出%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务 %@（%@）启动后立即退出%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Service %@ (%@) exited immediately after launch%@"
+          }
+        }
+      }
+    },
+    "服务已启动，但写入状态文件失败": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务已启动，但写入状态文件失败"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Service started, but failed to persist state.json"
+          }
+        }
+      }
+    },
+    "服务快照超出传输上限，无法同步": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务快照超出传输上限，无法同步"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Services snapshot exceeded frame size limit"
+          }
+        }
+      }
+    },
+    "服务结果超出传输上限，无法同步": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务结果超出传输上限，无法同步"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Service result exceeded frame size limit"
+          }
+        }
+      }
+    },
+    "未找到包管理器 %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到包管理器 %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Package manager %@ not found"
+          }
+        }
+      }
+    },
+    "未找到受管服务 %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到受管服务 %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Managed service %@ not found"
+          }
+        }
+      }
+    },
+    "未找到可打开的服务地址": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到可打开的服务地址"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No openable service URL found"
+          }
+        }
+      }
+    },
+    "未找到服务 %@ 的日志": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到服务 %@ 的日志"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No logs found for service %@"
+          }
+        }
+      }
+    },
+    "未找到项目 %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到项目 %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project %@ not found"
+          }
+        }
+      }
+    },
+    "未知命令": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知命令"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown command"
+          }
+        }
+      }
+    },
+    "目录名不唯一，请传完整路径：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目录名不唯一，请传完整路径：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Directory name is ambiguous; pass full path: %@"
+          }
+        }
+      }
+    },
+    "脚本名不能以 - 开头": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "脚本名不能以 - 开头"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Script name cannot start with -"
+          }
+        }
+      }
+    },
+    "请提供服务标识": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请提供服务标识"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Service ID is required"
+          }
+        }
+      }
+    },
+    "读取服务日志": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取服务日志"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read Service Logs"
+          }
+        }
+      }
+    },
+    "项目 %@ 中未找到脚本 %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "项目 %@ 中未找到脚本 %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Script %2$@ not found in project %1$@"
+          }
+        }
+      }
+    },
+    "项目名不唯一，请传完整路径：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "项目名不唯一，请传完整路径：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project name is ambiguous; pass full path: %@"
+          }
+        }
+      }
+    },
+    "项目路径与脚本名不能为空": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "项目路径与脚本名不能为空"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project path and script name cannot be empty"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

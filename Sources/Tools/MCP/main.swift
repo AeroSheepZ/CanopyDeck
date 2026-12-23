@@ -335,6 +335,121 @@ enum CanopyMCPMain {
                 expectedStartTimeUsec: expectedStartTimeUsec
             )
 
+        case "list_services":
+            operation = .listServices
+
+        case "list_projects":
+            let query: String?
+            if let raw = arguments["query"] {
+                guard let text = raw as? String else {
+                    return errorObject(
+                        id: id,
+                        code: -32602,
+                        message: ProcessLocalization.string("query 必须是字符串", bundle: .module)
+                    )
+                }
+                query = text
+            } else {
+                query = nil
+            }
+            operation = .listProjects(query: query)
+
+        case "ensure_service":
+            guard let rawProject = arguments["project"] as? String else {
+                return errorObject(
+                    id: id,
+                    code: -32602,
+                    message: ProcessLocalization.string("project 必须是非空字符串", bundle: .module)
+                )
+            }
+            let project = rawProject.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !project.isEmpty else {
+                return errorObject(
+                    id: id,
+                    code: -32602,
+                    message: ProcessLocalization.string("project 必须是非空字符串", bundle: .module)
+                )
+            }
+            guard let rawScript = arguments["script"] as? String else {
+                return errorObject(
+                    id: id,
+                    code: -32602,
+                    message: ProcessLocalization.string("script 必须是非空字符串", bundle: .module)
+                )
+            }
+            let script = rawScript.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !script.isEmpty else {
+                return errorObject(
+                    id: id,
+                    code: -32602,
+                    message: ProcessLocalization.string("script 必须是非空字符串", bundle: .module)
+                )
+            }
+            operation = .ensureService(project: project, script: script, source: .ai)
+
+        case "stop_service":
+            guard let rawServiceID = arguments["serviceID"] as? String else {
+                return errorObject(
+                    id: id,
+                    code: -32602,
+                    message: ProcessLocalization.string("serviceID 必须是非空字符串", bundle: .module)
+                )
+            }
+            let serviceID = rawServiceID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !serviceID.isEmpty else {
+                return errorObject(
+                    id: id,
+                    code: -32602,
+                    message: ProcessLocalization.string("serviceID 必须是非空字符串", bundle: .module)
+                )
+            }
+            let force: Bool
+            if let raw = arguments["force"] {
+                guard CFGetTypeID(raw as CFTypeRef) == CFBooleanGetTypeID(),
+                      let flag = raw as? Bool else {
+                    return errorObject(
+                        id: id,
+                        code: -32602,
+                        message: ProcessLocalization.string("force 必须是布尔值", bundle: .module)
+                    )
+                }
+                force = flag
+            } else {
+                force = false
+            }
+            operation = .stopService(serviceID: serviceID, force: force)
+
+        case "read_service_logs":
+            guard let rawServiceID = arguments["serviceID"] as? String else {
+                return errorObject(
+                    id: id,
+                    code: -32602,
+                    message: ProcessLocalization.string("serviceID 必须是非空字符串", bundle: .module)
+                )
+            }
+            let serviceID = rawServiceID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !serviceID.isEmpty else {
+                return errorObject(
+                    id: id,
+                    code: -32602,
+                    message: ProcessLocalization.string("serviceID 必须是非空字符串", bundle: .module)
+                )
+            }
+            let lines: Int?
+            if let raw = arguments["lines"] {
+                guard let value = parseNonNegativeInt(raw), value > 0, value <= 500 else {
+                    return errorObject(
+                        id: id,
+                        code: -32602,
+                        message: ProcessLocalization.string("lines 必须是 1 到 500 的整数", bundle: .module)
+                    )
+                }
+                lines = value
+            } else {
+                lines = nil
+            }
+            operation = .readServiceLogs(serviceID: serviceID, lines: lines)
+
         default:
             return errorObject(
                 id: id,
@@ -404,6 +519,44 @@ enum CanopyMCPMain {
                 description = ProcessLocalization.string("优雅停止监听指定端口的进程（SIGTERM）", bundle: .module)
             }
             tools.append(tool("stop_port", description, properties, required: required))
+        }
+        if openIDs.contains("com.canopydeck.plugin.services.refresh") {
+            tools.append(tool("list_services", ProcessLocalization.string("列出运行中的受管前端开发服务及端口", bundle: .module), [:]))
+            tools.append(tool("list_projects", ProcessLocalization.string("列出用户配置目录中已扫描的前端项目与脚本", bundle: .module), [
+                "query": ["type": "string"]
+            ]))
+        }
+        if openIDs.contains("com.canopydeck.plugin.services.ensure") {
+            tools.append(tool("ensure_service", ProcessLocalization.string("幂等启动或复用前端开发服务（已运行时直接返回复用实例）", bundle: .module), [
+                "project": ["type": "string"],
+                "script": ["type": "string"]
+            ], required: ["project", "script"]))
+        }
+        let allowsServiceStop = openIDs.contains("com.canopydeck.plugin.services.stop")
+        let allowsServiceKill = openIDs.contains("com.canopydeck.plugin.services.kill")
+        if allowsServiceStop || allowsServiceKill {
+            var properties: [String: Any] = [
+                "serviceID": ["type": "string"]
+            ]
+            var required = ["serviceID"]
+            let description: String
+            if allowsServiceStop && allowsServiceKill {
+                properties["force"] = ["type": "boolean"]
+                description = ProcessLocalization.string("停止受管前端服务进程组（force=true 立即发送 SIGKILL）", bundle: .module)
+            } else if allowsServiceKill {
+                properties["force"] = ["type": "boolean", "enum": [true]]
+                required.append("force")
+                description = ProcessLocalization.string("当前仅授权强制终止服务（SIGKILL），须传 force=true", bundle: .module)
+            } else {
+                description = ProcessLocalization.string("优雅停止受管前端服务进程组（SIGTERM，超时升级 SIGKILL）", bundle: .module)
+            }
+            tools.append(tool("stop_service", description, properties, required: required))
+        }
+        if openIDs.contains("com.canopydeck.plugin.services.logs") {
+            tools.append(tool("read_service_logs", ProcessLocalization.string("读取受管前端服务的最近日志输出", bundle: .module), [
+                "serviceID": ["type": "string"],
+                "lines": ["type": "integer", "minimum": 1, "maximum": 500]
+            ], required: ["serviceID"]))
         }
         return tools
     }

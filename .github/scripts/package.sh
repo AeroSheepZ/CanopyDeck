@@ -89,6 +89,7 @@ RESOURCE_BUNDLES=(
     CanopyDeck_CanopyClipboard.bundle
     CanopyDeck_CanopyAirDrop.bundle
     CanopyDeck_CanopyPorts.bundle
+    CanopyDeck_CanopyServices.bundle
     CanopyDeck_CanopyMCP.bundle
     CanopyDeck_canopy.bundle
 )
@@ -104,7 +105,7 @@ done
 ditto "${SPARKLE_FRAMEWORK_SRC}" "${FRAMEWORKS_DIR}/Sparkle.framework"
 
 # 拷贝独立工具进程与控制面命令行工具，与主程序并排
-TOOLS=(CanopyOpenInTerminal CanopyClipboard CanopyAirDrop CanopyPorts CanopyMCP canopy)
+TOOLS=(CanopyOpenInTerminal CanopyClipboard CanopyAirDrop CanopyPorts CanopyServices CanopyMCP canopy)
 for tool in "${TOOLS[@]}"; do
     cp "${BIN_DIR}/${tool}" "${MACOS_DIR}/${tool}"
 done

@@ -81,6 +81,54 @@
         }
       }
     },
+    "includeAlertsOnly 必须是布尔值": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "includeAlertsOnly 必须是布尔值"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "includeAlertsOnly must be a boolean"
+          }
+        }
+      }
+    },
+    "limit 必须是非负整数": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "limit 必须是非负整数"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "limit must be a non-negative integer"
+          }
+        }
+      }
+    },
+    "lines 必须是 1 到 500 的整数": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "lines 必须是 1 到 500 的整数"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "lines must be an integer between 1 and 500"
+          }
+        }
+      }
+    },
     "loopbackOnly 必须是布尔值": {
       "localizations": {
         "zh-Hans": {
@@ -93,6 +141,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "loopbackOnly must be a boolean"
+          }
+        }
+      }
+    },
+    "paths 必须是字符串数组": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "paths 必须是字符串数组"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "paths must be an array of strings"
           }
         }
       }
@@ -129,50 +193,66 @@
         }
       }
     },
-    "includeAlertsOnly 必须是布尔值": {
+    "project 必须是非空字符串": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "includeAlertsOnly 必须是布尔值"
+            "value": "project 必须是非空字符串"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "includeAlertsOnly must be a boolean"
+            "value": "project must be a non-empty string"
           }
         }
       }
     },
-    "limit 必须是非负整数": {
+    "query 必须是字符串": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "limit 必须是非负整数"
+            "value": "query 必须是字符串"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "limit must be a non-negative integer"
+            "value": "query must be a string"
           }
         }
       }
     },
-    "paths 必须是字符串数组": {
+    "script 必须是非空字符串": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "paths 必须是字符串数组"
+            "value": "script 必须是非空字符串"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "paths must be an array of strings"
+            "value": "script must be a non-empty string"
+          }
+        }
+      }
+    },
+    "serviceID 必须是非空字符串": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "serviceID 必须是非空字符串"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "serviceID must be a non-empty string"
           }
         }
       }
@@ -193,6 +273,70 @@
         }
       }
     },
+    "优雅停止受管前端服务进程组（SIGTERM，超时升级 SIGKILL）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "优雅停止受管前端服务进程组（SIGTERM，超时升级 SIGKILL）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gracefully stop a managed frontend service process group (SIGTERM, escalating to SIGKILL)"
+          }
+        }
+      }
+    },
+    "优雅停止监听指定端口的进程（SIGTERM）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "优雅停止监听指定端口的进程（SIGTERM）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gracefully stop the process listening on a port (SIGTERM)"
+          }
+        }
+      }
+    },
+    "停止受管前端服务进程组（force=true 立即发送 SIGKILL）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止受管前端服务进程组（force=true 立即发送 SIGKILL）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop a managed frontend service process group (force=true sends SIGKILL)"
+          }
+        }
+      }
+    },
+    "停止监听指定端口的进程（force=true 为 SIGKILL）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止监听指定端口的进程（force=true 为 SIGKILL）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop the process listening on a port (force=true sends SIGKILL)"
+          }
+        }
+      }
+    },
     "列出已安装插件、启用状态与依赖状态": {
       "localizations": {
         "zh-Hans": {
@@ -205,6 +349,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "List installed plugins with enabled and dependency state"
+          }
+        }
+      }
+    },
+    "列出当前用户正在监听的 TCP 端口": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列出当前用户正在监听的 TCP 端口"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List listening TCP ports owned by the current user"
+          }
+        }
+      }
+    },
+    "列出用户配置目录中已扫描的前端项目与脚本": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列出用户配置目录中已扫描的前端项目与脚本"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List scanned frontend projects and scripts from configured directories"
           }
         }
       }
@@ -225,6 +401,22 @@
         }
       }
     },
+    "列出运行中的受管前端开发服务及端口": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列出运行中的受管前端开发服务及端口"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List running managed frontend dev services and ports"
+          }
+        }
+      }
+    },
     "单条消息超过大小上限": {
       "localizations": {
         "zh-Hans": {
@@ -237,6 +429,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "Message exceeds size limit"
+          }
+        }
+      }
+    },
+    "幂等启动或复用前端开发服务（已运行时直接返回复用实例）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "幂等启动或复用前端开发服务（已运行时直接返回复用实例）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idempotently start or reuse a frontend dev service"
+          }
+        }
+      }
+    },
+    "当前仅授权强制终止服务（SIGKILL），须传 force=true": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前仅授权强制终止服务（SIGKILL），须传 force=true"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only force kill (SIGKILL) is authorized for services; pass force=true"
+          }
+        }
+      }
+    },
+    "当前仅授权强制终止（SIGKILL），须传 force=true": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前仅授权强制终止（SIGKILL），须传 force=true"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only force kill (SIGKILL) is authorized; pass force=true"
           }
         }
       }
@@ -337,6 +577,22 @@
         }
       }
     },
+    "读取受管前端服务的最近日志输出": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取受管前端服务的最近日志输出"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read recent log tail lines for a managed frontend service"
+          }
+        }
+      }
+    },
     "读取已登记状态摘要": {
       "localizations": {
         "zh-Hans": {
@@ -365,70 +621,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Read recent logs"
-          }
-        }
-      }
-    },
-    "列出当前用户正在监听的 TCP 端口": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "列出当前用户正在监听的 TCP 端口"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "List listening TCP ports owned by the current user"
-          }
-        }
-      }
-    },
-    "停止监听指定端口的进程（force=true 为 SIGKILL）": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "停止监听指定端口的进程（force=true 为 SIGKILL）"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stop the process listening on a port (force=true sends SIGKILL)"
-          }
-        }
-      }
-    },
-    "优雅停止监听指定端口的进程（SIGTERM）": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "优雅停止监听指定端口的进程（SIGTERM）"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gracefully stop the process listening on a port (SIGTERM)"
-          }
-        }
-      }
-    },
-    "当前仅授权强制终止（SIGKILL），须传 force=true": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前仅授权强制终止（SIGKILL），须传 force=true"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Only force kill (SIGKILL) is authorized; pass force=true"
           }
         }
       }

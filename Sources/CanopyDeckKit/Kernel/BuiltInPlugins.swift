@@ -27,5 +27,11 @@ extension Kernel {
             displayName: String(localized: "端口", bundle: .module),
             executableName: "CanopyPorts"
         ))
+        install(ExternalToolPlugin(
+            id: "com.canopydeck.plugin.services",
+            displayName: String(localized: "前端服务", bundle: .module),
+            executableName: "CanopyServices",
+            receivesScanDirectories: true
+        ))
     }
 }

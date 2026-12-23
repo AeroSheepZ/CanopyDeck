@@ -645,6 +645,22 @@
         }
       }
     },
+    "命令行": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命令行"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CLI"
+          }
+        }
+      }
+    },
     "命令面板与设置窗口共用此项。刘海始终是深色，和物理刘海同色。": {
       "localizations": {
         "zh-Hans": {
@@ -833,6 +849,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "It will be placed in Applications. %@"
+          }
+        }
+      }
+    },
+    "尚未添加目录": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未添加目录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No folders added yet"
           }
         }
       }
@@ -1138,6 +1170,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open page"
+          }
+        }
+      }
+    },
+    "扫描目录": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描目录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan Folders"
           }
         }
       }
@@ -1707,54 +1755,6 @@
         }
       }
     },
-    "命令行": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "命令行"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CLI"
-          }
-        }
-      }
-    },
-    "这里同时控制 canopy CLI 与 CanopyMCP 可见并可执行的命令。关掉只影响本机助手，不影响菜单栏面板和快捷键。工具页里停用的工具不会出现在这里。": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "这里同时控制 canopy CLI 与 CanopyMCP 可见并可执行的命令。关掉只影响本机助手，不影响菜单栏面板和快捷键。工具页里停用的工具不会出现在这里。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Controls which commands are visible and runnable from both canopy CLI and CanopyMCP. Turning one off only affects local assistants, not the popover or shortcuts. Disabled tools are hidden."
-          }
-        }
-      }
-    },
-    "默认关闭，开启后允许本机助手调用": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "默认关闭，开启后允许本机助手调用"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Off by default; enable to allow local assistants"
-          }
-        }
-      }
-    },
     "权限引导": {
       "localizations": {
         "zh-Hans": {
@@ -2158,6 +2158,22 @@
         }
       }
     },
+    "添加目录…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加目录…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Folder…"
+          }
+        }
+      }
+    },
     "点下面的按钮，系统会询问是否允许控制访达。": {
       "localizations": {
         "zh-Hans": {
@@ -2298,6 +2314,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Collapse after leaving"
+          }
+        }
+      }
+    },
+    "移除": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove"
           }
         }
       }
@@ -2786,6 +2818,22 @@
         }
       }
     },
+    "这里同时控制 canopy CLI 与 CanopyMCP 可见并可执行的命令。关掉只影响本机助手，不影响菜单栏面板和快捷键。工具页里停用的工具不会出现在这里。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这里同时控制 canopy CLI 与 CanopyMCP 可见并可执行的命令。关掉只影响本机助手，不影响菜单栏面板和快捷键。工具页里停用的工具不会出现在这里。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controls which commands are visible and runnable from both canopy CLI and CanopyMCP. Turning one off only affects local assistants, not the popover or shortcuts. Disabled tools are hidden."
+          }
+        }
+      }
+    },
     "进入设置": {
       "localizations": {
         "zh-Hans": {
@@ -3007,6 +3055,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Default"
+          }
+        }
+      }
+    },
+    "默认不自动扫描任何目录。添加后自动识别 package.json、Workspace 与包管理器。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认不自动扫描任何目录。添加后自动识别 package.json、Workspace 与包管理器。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No folders are scanned by default. Add folders to detect package.json, Workspaces, and package managers."
+          }
+        }
+      }
+    },
+    "默认关闭，开启后允许本机助手调用": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认关闭，开启后允许本机助手调用"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off by default; enable to allow local assistants"
           }
         }
       }

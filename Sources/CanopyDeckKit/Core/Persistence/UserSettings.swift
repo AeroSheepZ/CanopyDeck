@@ -26,6 +26,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
     public var assistantHiddenCommandIDs: Set<String>
     /// 需显式授权的高危命令集合（如停止监听进程）。空集合表示全部默认关闭。
     public var assistantAllowedCommandIDs: Set<String>
+    /// 前端服务扫描目录。默认为空，由用户主动添加后才扫描。
+    public var serviceScanDirectories: [String]
     /// 权限引导是否已经走完或跳过。
     public var hasFinishedPermissionOnboarding: Bool
     /// 界面语言。默认跟随系统。
@@ -53,6 +55,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         pluginOpenShortcuts: [String: String] = [:],
         assistantHiddenCommandIDs: Set<String> = [],
         assistantAllowedCommandIDs: Set<String> = [],
+        serviceScanDirectories: [String] = [],
         hasFinishedPermissionOnboarding: Bool = false,
         appLanguage: AppLanguagePreference = .system,
         appAppearance: AppAppearancePreference = .system
@@ -68,6 +71,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.pluginOpenShortcuts = pluginOpenShortcuts
         self.assistantHiddenCommandIDs = assistantHiddenCommandIDs
         self.assistantAllowedCommandIDs = assistantAllowedCommandIDs
+        self.serviceScanDirectories = serviceScanDirectories
         self.hasFinishedPermissionOnboarding = hasFinishedPermissionOnboarding
         self.appLanguage = appLanguage
         self.appAppearance = appAppearance
@@ -85,6 +89,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         case pluginOpenShortcuts
         case assistantHiddenCommandIDs
         case assistantAllowedCommandIDs
+        case serviceScanDirectories
         case hasFinishedPermissionOnboarding
         case appLanguage
         case appAppearance
@@ -135,6 +140,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
             ?? defaults.assistantHiddenCommandIDs
         self.assistantAllowedCommandIDs = try container.decodeIfPresent(Set<String>.self, forKey: .assistantAllowedCommandIDs)
             ?? defaults.assistantAllowedCommandIDs
+        self.serviceScanDirectories = try container.decodeIfPresent([String].self, forKey: .serviceScanDirectories)
+            ?? defaults.serviceScanDirectories
         self.hasFinishedPermissionOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasFinishedPermissionOnboarding) ?? defaults.hasFinishedPermissionOnboarding
         self.appLanguage = try container.decodeIfPresent(AppLanguagePreference.self, forKey: .appLanguage) ?? defaults.appLanguage
         self.appAppearance = try container.decodeIfPresent(AppAppearancePreference.self, forKey: .appAppearance) ?? defaults.appAppearance
@@ -171,6 +178,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         try container.encode(pluginOpenShortcuts, forKey: .pluginOpenShortcuts)
         try container.encode(assistantHiddenCommandIDs, forKey: .assistantHiddenCommandIDs)
         try container.encode(assistantAllowedCommandIDs, forKey: .assistantAllowedCommandIDs)
+        try container.encode(serviceScanDirectories, forKey: .serviceScanDirectories)
         try container.encode(hasFinishedPermissionOnboarding, forKey: .hasFinishedPermissionOnboarding)
         try container.encode(appLanguage, forKey: .appLanguage)
         try container.encode(appAppearance, forKey: .appAppearance)

@@ -209,6 +209,22 @@
         }
       }
     },
+    "停止服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop Service"
+          }
+        }
+      }
+    },
     "全部": {
       "localizations": {
         "zh-Hans": {
@@ -221,6 +237,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "All"
+          }
+        }
+      }
+    },
+    "关闭提示": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭提示"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dismiss notice"
+          }
+        }
+      }
+    },
+    "再点一次确认停止": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再点一次确认停止"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click again to stop"
           }
         }
       }
@@ -269,6 +317,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Delete"
+          }
+        }
+      }
+    },
+    "刷新服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh Services"
+          }
+        }
+      }
+    },
+    "前端服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前端服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dev Services"
           }
         }
       }
@@ -353,6 +433,22 @@
         }
       }
     },
+    "启动中": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动中"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting"
+          }
+        }
+      }
+    },
     "启用指标和甲板": {
       "localizations": {
         "zh-Hans": {
@@ -401,6 +497,22 @@
         }
       }
     },
+    "在浏览器打开": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在浏览器打开"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in Browser"
+          }
+        }
+      }
+    },
     "在终端打开": {
       "localizations": {
         "zh-Hans": {
@@ -433,38 +545,6 @@
         }
       }
     },
-    "再点一次确认停止": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "再点一次确认停止"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Click again to stop"
-          }
-        }
-      }
-    },
-    "端口": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "端口"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ports"
-          }
-        }
-      }
-    },
     "复制 %lld 条路径": {
       "localizations": {
         "zh-Hans": {
@@ -477,22 +557,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Copy %lld paths"
-          }
-        }
-      }
-    },
-    "没有条目": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "没有条目"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No items"
           }
         }
       }
@@ -557,6 +621,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Live"
+          }
+        }
+      }
+    },
+    "尚未添加项目目录": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未添加项目目录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No project folders yet"
           }
         }
       }
@@ -653,6 +733,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sharing opened"
+          }
+        }
+      }
+    },
+    "已拷贝地址": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已拷贝地址"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL copied"
           }
         }
       }
@@ -881,6 +977,22 @@
         }
       }
     },
+    "拷贝地址": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝地址"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy URL"
+          }
+        }
+      }
+    },
     "拷贝路径": {
       "localizations": {
         "zh-Hans": {
@@ -925,6 +1037,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Search"
+          }
+        }
+      }
+    },
+    "搜索项目或脚本": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索项目或脚本"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search projects or scripts"
           }
         }
       }
@@ -1009,6 +1137,22 @@
         }
       }
     },
+    "日志尾": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日志尾"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log tail"
+          }
+        }
+      }
+    },
     "暂存架": {
       "localizations": {
         "zh-Hans": {
@@ -1021,6 +1165,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Shelf"
+          }
+        }
+      }
+    },
+    "暂无日志输出": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无日志输出"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No log output yet"
           }
         }
       }
@@ -1105,6 +1265,54 @@
         }
       }
     },
+    "最近活跃": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近活跃"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recent"
+          }
+        }
+      }
+    },
+    "未在配置目录中找到前端项目": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未在配置目录中找到前端项目"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No frontend projects found in configured folders"
+          }
+        }
+      }
+    },
+    "未找到命令：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到命令：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Command not found: %@"
+          }
+        }
+      }
+    },
     "未知操作": {
       "localizations": {
         "zh-Hans": {
@@ -1117,6 +1325,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unknown action"
+          }
+        }
+      }
+    },
+    "查看日志尾": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看日志尾"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View log tail"
           }
         }
       }
@@ -1218,6 +1442,22 @@
         }
       }
     },
+    "正在运行": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在运行"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Running"
+          }
+        }
+      }
+    },
     "正在采样": {
       "localizations": {
         "zh-Hans": {
@@ -1250,6 +1490,38 @@
         }
       }
     },
+    "没有匹配的项目或脚本": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有匹配的项目或脚本"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching projects or scripts"
+          }
+        }
+      }
+    },
+    "没有可展示的项目": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有可展示的项目"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No projects to display"
+          }
+        }
+      }
+    },
     "没有打开的 Finder 窗口": {
       "localizations": {
         "zh-Hans": {
@@ -1262,6 +1534,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "No Finder window is open"
+          }
+        }
+      }
+    },
+    "没有条目": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有条目"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No items"
           }
         }
       }
@@ -1330,6 +1618,54 @@
         }
       }
     },
+    "添加后自动识别 package.json 与包管理器": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加后自动识别 package.json 与包管理器"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detects package.json and package managers automatically after adding"
+          }
+        }
+      }
+    },
+    "添加目录": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加目录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Folder"
+          }
+        }
+      }
+    },
+    "添加项目目录…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加项目目录…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Project Folder…"
+          }
+        }
+      }
+    },
     "清单里的标识或可执行文件名不能包含路径": {
       "localizations": {
         "zh-Hans": {
@@ -1342,6 +1678,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Manifest id and executable name must not contain path separators"
+          }
+        }
+      }
+    },
+    "点击两次停止服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击两次停止服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click twice to stop service"
           }
         }
       }
@@ -1439,6 +1791,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Space"
+          }
+        }
+      }
+    },
+    "端口": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端口"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ports"
           }
         }
       }
@@ -1603,6 +1971,22 @@
         }
       }
     },
+    "读取中…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取中…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading…"
+          }
+        }
+      }
+    },
     "跟随系统": {
       "localizations": {
         "zh-Hans": {
@@ -1679,22 +2063,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "This commit has no usable canopy.json at the repo root"
-          }
-        }
-      }
-    },
-    "未找到命令：%@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未找到命令：%@"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Command not found: %@"
           }
         }
       }
@@ -1823,6 +2191,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Selected files will be sent with %@"
+          }
+        }
+      }
+    },
+    "选择包含前端项目的目录（支持 Workspace，最多向下扫描 2 层）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择包含前端项目的目录（支持 Workspace，最多向下扫描 2 层）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a folder containing frontend projects (supports Workspaces, up to 2 levels deep)"
           }
         }
       }
