@@ -2,8 +2,15 @@ import CanopyToolWire
 import Darwin
 import Foundation
 
+/// 项目查询解析结果，供 `CanopyServices` 与单元测试共享统一消歧逻辑。
+public enum ProjectResolutionResult: Equatable, Sendable {
+    case found(ProjectSummary)
+    case ambiguous([ProjectSummary])
+    case notFound
+}
+
 /// 扫描用户配置的根目录及其声明的 Workspace，发现前端项目与脚本。
-enum ProjectScanner {
+public enum ProjectScanner {
     /// 默认扫描最大深度（根目录为 0，最多向下 2 层）。
     static let MAX_SCAN_DEPTH = 2
     /// Workspace glob 展开最大递归深度与最大匹配目录数，防符号链接环与 `**/**` 组合爆炸。
@@ -24,7 +31,7 @@ enum ProjectScanner {
     ]
 
     /// 使用 POSIX `realpath` 归一化路径（保留 `/private` 等内核前缀），与 `proc_pidpath` 保持一致。
-    static func canonicalPath(_ rawPath: String) -> String {
+    public static func canonicalPath(_ rawPath: String) -> String {
         let expanded = (rawPath as NSString).expandingTildeInPath
         guard !expanded.isEmpty else { return "" }
         if let resolved = realpath(expanded, nil) {
@@ -34,13 +41,13 @@ enum ProjectScanner {
         return URL(fileURLWithPath: expanded).standardizedFileURL.path
     }
 
-    static func isWithinRoot(_ candidate: String, root: String) -> Bool {
+    public static func isWithinRoot(_ candidate: String, root: String) -> Bool {
         guard !candidate.isEmpty, !root.isEmpty else { return false }
         if root == "/" { return candidate.hasPrefix("/") }
         return candidate == root || candidate.hasPrefix(root + "/")
     }
 
-    static func scan(
+    public static func scan(
         directories: [String],
         lastUsedByProject: [String: TimeInterval]
     ) -> [ProjectSummary] {
@@ -111,6 +118,7 @@ enum ProjectScanner {
                 let sortedScripts = sortScripts(manifest.scripts)
                 discovered[directory] = ProjectSummary(
                     name: name,
+                    packageName: manifest.name,
                     path: directory,
                     packageManager: detected,
                     scripts: sortedScripts,
@@ -182,11 +190,39 @@ enum ProjectScanner {
         let name = displayName(for: canonical, manifestName: manifest.name)
         discovered[canonical] = ProjectSummary(
             name: name,
+            packageName: manifest.name,
             path: canonical,
             packageManager: detected,
             scripts: sortScripts(manifest.scripts),
             lastUsedAt: lastUsedByProject[canonical] ?? 0
         )
+    }
+
+    /// 解析项目查询：路径查询（`/`、`~` 或 `~/`）仅匹配规范化路径且失败即止；名称查询跨目录名与 `packageName` 统一做大小写不敏感消歧。
+    public static func resolveProject(_ rawQuery: String, in projects: [ProjectSummary]) -> ProjectResolutionResult {
+        let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return .notFound }
+
+        let isPathQuery = query.hasPrefix("/") || query == "~" || query.hasPrefix("~/")
+        if isPathQuery {
+            let canonicalQuery = canonicalPath(query)
+            if let exactPath = projects.first(where: { $0.path == canonicalQuery }) {
+                return .found(exactPath)
+            }
+            return .notFound
+        }
+
+        let matches = projects.filter { project in
+            project.name.caseInsensitiveCompare(query) == .orderedSame
+                || project.packageName?.caseInsensitiveCompare(query) == .orderedSame
+        }
+        if matches.count == 1, let single = matches.first {
+            return .found(single)
+        }
+        if matches.count > 1 {
+            return .ambiguous(matches)
+        }
+        return .notFound
     }
 
     /// 优先展示目录名，目录名为空时再回退到 `package.json` 的 `name` 或完整路径。
@@ -206,7 +242,7 @@ enum ProjectScanner {
     }
 
     /// 仅读取常规文件（拒绝符号链接与 FIFO/设备文件）且限制字节上限，防止挂死或内存耗尽。
-    static func readRegularFileData(at path: String, maxBytes: Int) -> Data? {
+    public static func readRegularFileData(at path: String, maxBytes: Int) -> Data? {
         let fd = Darwin.open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
         guard fd >= 0 else { return nil }
         defer { Darwin.close(fd) }
@@ -694,7 +730,7 @@ enum ProjectScanner {
         return Int.max
     }
 
-    private static func sortScripts(_ scripts: [String]) -> [String] {
+    static func sortScripts(_ scripts: [String]) -> [String] {
         scripts.sorted { lhs, rhs in
             let leftRank = scriptRank(lhs)
             let rightRank = scriptRank(rhs)

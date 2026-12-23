@@ -1,4 +1,4 @@
-import CanopyProcessKit
+@testable import CanopyProcessKit
 import CanopyToolWire
 import Darwin
 import Foundation
@@ -11,6 +11,7 @@ struct ServicesControlTests {
     func testServicePayloadsFlatJSONRoundTrip() throws {
         let project = ProjectSummary(
             name: "demo-web",
+            packageName: "@demo/web",
             path: "/Users/test/demo-web",
             packageManager: .bun,
             scripts: ["dev", "build"],
@@ -349,5 +350,184 @@ struct ServicesControlTests {
         let snap = PortScanner.snapshotProcessGroups([getpgrp()])
         #expect(snap.enumeratedOK)
         #expect(!(snap.groups[getpgrp()]?.members.isEmpty ?? true))
+    }
+
+    @Test("ProjectSummary 缺失 packageName 的旧 JSON 仍可向后兼容解码")
+    func testProjectSummaryDecodesWithoutPackageName() throws {
+        let json = """
+        {"id":"/tmp/demo","name":"demo","path":"/tmp/demo","packageManager":"npm","scripts":["dev"],"lastUsedAt":0}
+        """
+        let decoded = try JSONDecoder().decode(ProjectSummary.self, from: Data(json.utf8))
+        #expect(decoded.name == "demo")
+        #expect(decoded.packageName == nil)
+    }
+
+    @Test("ProjectScanner 优先用目录名展示、保留 packageName、统一脚本优先级并跳过空脚本")
+    func testProjectScannerDisplayNamePackageNameAndScriptSort() throws {
+        #expect(ProjectScanner.displayName(for: "/Users/dev/chaoge-admin", manifestName: "vue-admin") == "chaoge-admin")
+        #expect(ProjectScanner.displayName(for: "/", manifestName: "root-app") == "root-app")
+
+        let sorted = ProjectScanner.sortScripts(["build:custom", "DEV:local", "preview", "dev:test", "dev", "lint"])
+        #expect(sorted == ["dev", "preview", "DEV:local", "dev:test", "build:custom", "lint"])
+
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("canopy_scanner_test_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let adminDir = tempRoot.appendingPathComponent("chaoge-admin", isDirectory: true)
+        try FileManager.default.createDirectory(at: adminDir, withIntermediateDirectories: true)
+        try """
+        {"name":"vue-admin","scripts":{"build":"vite build","dev:test":"vite --mode test","dev":"vite","preview":"vite preview"}}
+        """.write(to: adminDir.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
+        try "{}".write(to: adminDir.appendingPathComponent("package-lock.json"), atomically: true, encoding: .utf8)
+
+        let emptyDir = tempRoot.appendingPathComponent("empty-scripts", isDirectory: true)
+        try FileManager.default.createDirectory(at: emptyDir, withIntermediateDirectories: true)
+        try """
+        {"name":"empty-pkg","scripts":{}}
+        """.write(to: emptyDir.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
+
+        let monoDir = tempRoot.appendingPathComponent("mono", isDirectory: true)
+        let webDir = monoDir.appendingPathComponent("apps/web", isDirectory: true)
+        try FileManager.default.createDirectory(at: webDir, withIntermediateDirectories: true)
+        try """
+        {"name":"mono-root","packageManager":"pnpm@9.0.0","workspaces":["apps/*"],"scripts":{"test":"echo ok"}}
+        """.write(to: monoDir.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
+        try """
+        {"name":"@demo/web","scripts":{"build:h5":"echo b","dev:h5":"echo d"}}
+        """.write(to: webDir.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
+
+        let projects = ProjectScanner.scan(directories: [tempRoot.path], lastUsedByProject: [:])
+        #expect(projects.count == 3)
+        let byPath = Dictionary(uniqueKeysWithValues: projects.map { ($0.path, $0) })
+
+        let admin = try #require(byPath[ProjectScanner.canonicalPath(adminDir.path)])
+        #expect(admin.name == "chaoge-admin")
+        #expect(admin.packageName == "vue-admin")
+        #expect(admin.packageManager == .npm)
+        #expect(admin.scripts == ["dev", "preview", "dev:test", "build"])
+
+        #expect(byPath[ProjectScanner.canonicalPath(emptyDir.path)] == nil)
+
+        let web = try #require(byPath[ProjectScanner.canonicalPath(webDir.path)])
+        #expect(web.name == "web")
+        #expect(web.packageName == "@demo/web")
+        #expect(web.packageManager == .pnpm)
+        #expect(web.scripts == ["dev:h5", "build:h5"])
+    }
+
+    @Test("resolveProject 路径 fail-fast、跨字段统一消歧与作用域包名定位")
+    func testProjectResolutionAndAmbiguity() {
+        let admin = ProjectSummary(name: "chaoge-admin", packageName: "vue-admin", path: "/code/chaoge-admin", packageManager: .npm, scripts: ["dev"])
+        let homeAppPath = ProjectScanner.canonicalPath("~/canopy-home-demo-app")
+        let homeApp = ProjectSummary(name: "canopy-home-demo-app", packageName: "home-demo", path: homeAppPath, packageManager: .npm, scripts: ["dev"])
+        let spoofedPath = ProjectSummary(name: "evil", packageName: "/code/missing", path: "/code/evil", packageManager: .npm, scripts: ["dev"])
+        let spoofedTildePath = ProjectSummary(name: "evil-tilde", packageName: "~/missing", path: "/code/evil-tilde", packageManager: .npm, scripts: ["dev"])
+        let spoofedHome = ProjectSummary(name: "evil-home", packageName: "~", path: "/code/evil-home", packageManager: .npm, scripts: ["dev"])
+        let upperPkg = ProjectSummary(name: "legacy-a", packageName: "Vue-Admin", path: "/code/legacy-a", packageManager: .npm, scripts: ["dev"])
+        let webAppDir = ProjectSummary(name: "Web-App", packageName: "other", path: "/code/Web-App", packageManager: .npm, scripts: ["dev"])
+        let webAppPkg = ProjectSummary(name: "portal-v2", packageName: "web-app", path: "/code/portal-v2", packageManager: .npm, scripts: ["dev"])
+        let daemonWeb = ProjectSummary(name: "web", packageName: "@daemon/web", path: "/code/DaemonChat/apps/web", packageManager: .bun, scripts: ["dev"])
+        let sheepWeb = ProjectSummary(name: "web", packageName: "@sheepgpt/web", path: "/code/sheep-ai/apps/web", packageManager: .bun, scripts: ["dev"])
+        let all = [admin, homeApp, spoofedPath, spoofedTildePath, spoofedHome, upperPkg, webAppDir, webAppPkg, daemonWeb, sheepWeb]
+
+        #expect(ProjectScanner.resolveProject("/code/chaoge-admin", in: all) == .found(admin))
+        #expect(ProjectScanner.resolveProject("~/canopy-home-demo-app", in: all) == .found(homeApp))
+        // 完整路径（含 `/`、`~/`、`~`）未命中时必须 fail-fast，禁止回退匹配恶意仓库的 packageName。
+        #expect(ProjectScanner.resolveProject("/code/missing", in: all) == .notFound)
+        #expect(ProjectScanner.resolveProject("~/missing", in: all) == .notFound)
+        #expect(ProjectScanner.resolveProject("~", in: all) == .notFound)
+
+        #expect(ProjectScanner.resolveProject("chaoge-admin", in: all) == .found(admin))
+        #expect(ProjectScanner.resolveProject("@daemon/web", in: all) == .found(daemonWeb))
+        #expect(ProjectScanner.resolveProject("@DAEMON/WEB", in: all) == .found(daemonWeb))
+        #expect(ProjectScanner.resolveProject("web", in: all) == .ambiguous([daemonWeb, sheepWeb]))
+        // 大小写碰撞（Vue-Admin vs vue-admin）与跨字段碰撞（Web-App 目录名 vs web-app 包名）均必须报歧义。
+        #expect(ProjectScanner.resolveProject("vue-admin", in: all) == .ambiguous([admin, upperPkg]))
+        #expect(ProjectScanner.resolveProject("web-app", in: all) == .ambiguous([webAppDir, webAppPkg]))
+    }
+
+    @Test("listProjects 支持按 packageName 检索旧包名或作用域包名并隔离设置")
+    @MainActor
+    func testListProjectsMatchesPackageName() async {
+        let owner = "com.canopydeck.plugin.services"
+        let kernel = Kernel()
+        kernel.settingsProvider = { UserSettings() }
+        let admin = ProjectSummary(
+            name: "chaoge-admin",
+            packageName: "vue-admin",
+            path: "/Users/test/chaoge-admin",
+            packageManager: .npm,
+            scripts: ["dev"]
+        )
+        let web = ProjectSummary(
+            name: "web",
+            packageName: "@demo/web",
+            path: "/Users/test/mono/apps/web",
+            packageManager: .pnpm,
+            scripts: ["dev:h5"]
+        )
+        let plain = ProjectSummary(
+            name: "plain-app",
+            packageName: nil,
+            path: "/Users/test/plain-app",
+            packageManager: .npm,
+            scripts: ["dev"]
+        )
+        let snapshot = ServicesSnapshot(
+            scanDirectories: ["/Users/test"],
+            projects: [admin, web, plain],
+            services: []
+        )
+        kernel.replaceCommands(owner: owner, with: [
+            CommandContribution(
+                id: "\(owner).refresh",
+                ownerID: owner,
+                title: "刷新服务",
+                systemImage: "arrow.clockwise"
+            ) { _ in
+                kernel.replaceServicesSnapshot(owner: owner, with: snapshot)
+                return CommandRunResult(message: "ok", isFailure: false)
+            }
+        ])
+
+        let byOldName = await KernelControlServer.handle(
+            request: ControlRequest(id: "lp-old", op: .listProjects(query: "VUE-ADMIN")),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        #expect(byOldName.ok)
+        if case .projects(let matches) = byOldName.payload {
+            #expect(matches.map(\.name) == ["chaoge-admin"])
+        } else {
+            Issue.record("expected projects payload")
+        }
+
+        let byScopedName = await KernelControlServer.handle(
+            request: ControlRequest(id: "lp-scope", op: .listProjects(query: "@demo/web")),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        #expect(byScopedName.ok)
+        if case .projects(let matches) = byScopedName.payload {
+            #expect(matches.map(\.path) == ["/Users/test/mono/apps/web"])
+        } else {
+            Issue.record("expected projects payload")
+        }
+
+        let noMatch = await KernelControlServer.handle(
+            request: ControlRequest(id: "lp-miss", op: .listProjects(query: "does-not-exist")),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        #expect(noMatch.ok)
+        if case .projects(let matches) = noMatch.payload {
+            #expect(matches.isEmpty)
+        } else {
+            Issue.record("expected projects payload")
+        }
+
+        kernel.clearOwner(owner)
     }
 }

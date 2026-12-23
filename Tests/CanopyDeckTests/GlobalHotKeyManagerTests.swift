@@ -11,10 +11,7 @@ struct GlobalHotKeyManagerTests {
     func testRegistrationAndConflict() throws {
         let manager = GlobalHotKeyManager()
         
-        var firedA = false
-        try manager.register(shortcut: "cmd+shift+k", pluginID: "pluginA", commandID: "cmdA") {
-            firedA = true
-        }
+        try manager.register(shortcut: "cmd+shift+k", pluginID: "pluginA", commandID: "cmdA") {}
         
         #expect(manager.registeredShortcuts == ["cmd+shift+k"])
         

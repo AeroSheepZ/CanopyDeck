@@ -304,6 +304,8 @@ public enum ServiceStarter: String, Codable, Sendable, Equatable {
 public struct ProjectSummary: Codable, Sendable, Equatable, Identifiable {
     public var id: String
     public var name: String
+    /// `package.json` 中的原始 `name` 字段，供按旧包名或 monorepo 作用域包名检索与消歧。
+    public var packageName: String?
     public var path: String
     public var packageManager: PackageManagerKind
     public var scripts: [String]
@@ -311,6 +313,7 @@ public struct ProjectSummary: Codable, Sendable, Equatable, Identifiable {
 
     public init(
         name: String,
+        packageName: String? = nil,
         path: String,
         packageManager: PackageManagerKind,
         scripts: [String],
@@ -318,10 +321,21 @@ public struct ProjectSummary: Codable, Sendable, Equatable, Identifiable {
     ) {
         self.id = path
         self.name = name
+        self.packageName = packageName
         self.path = path
         self.packageManager = packageManager
         self.scripts = scripts
         self.lastUsedAt = lastUsedAt
+    }
+
+    /// 按显示名（目录名）、原始包名（`package.json` `name`）、完整路径或脚本名执行大小写不敏感检索。
+    public func matches(query rawQuery: String) -> Bool {
+        let needle = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !needle.isEmpty else { return true }
+        return name.lowercased().contains(needle)
+            || (packageName?.lowercased().contains(needle) ?? false)
+            || path.lowercased().contains(needle)
+            || scripts.contains { $0.lowercased().contains(needle) }
     }
 }
 

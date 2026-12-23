@@ -94,13 +94,8 @@ struct ServicesPage: View {
     }
 
     private var filteredProjects: [ProjectSummary] {
-        let needle = trimmedQuery.lowercased()
-        guard !needle.isEmpty else { return snapshot.projects }
-        return snapshot.projects.filter { project in
-            project.name.lowercased().contains(needle)
-                || project.path.lowercased().contains(needle)
-                || project.scripts.contains { $0.lowercased().contains(needle) }
-        }
+        guard !trimmedQuery.isEmpty else { return snapshot.projects }
+        return snapshot.projects.filter { $0.matches(query: trimmedQuery) }
     }
 
     private static let LAUNCH_SCRIPT_NAMES: Set<String> = ["dev", "start", "serve", "preview"]

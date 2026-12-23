@@ -612,38 +612,18 @@ final class ServiceSupervisor: @unchecked Sendable {
         in projects: [ProjectSummary],
         scanDirectories dirs: [String]
     ) -> ProjectResolution {
-        let canonicalQuery = ProjectScanner.canonicalPath(query)
-        if let exactPath = projects.first(where: { $0.path == canonicalQuery }) {
-            return .ok(exactPath)
-        }
-        let exactNames = projects.filter { $0.name == query }
-        if exactNames.count == 1, let single = exactNames.first {
-            return .ok(single)
-        }
-        if exactNames.count > 1 {
-            let paths = exactNames.map(\.path).joined(separator: ", ")
+        switch ProjectScanner.resolveProject(query, in: projects) {
+        case .found(let project):
+            return .ok(project)
+        case .ambiguous(let matches):
+            let paths = matches.map(\.path).joined(separator: ", ")
             return .failure(ProcessLocalization.string("项目名不唯一，请传完整路径：%@", bundle: .module, paths))
+        case .notFound:
+            if dirs.isEmpty {
+                return .failure(ProcessLocalization.string("尚未配置项目扫描目录，请先在设置或面板中添加目录", bundle: .module))
+            }
+            return .failure(ProcessLocalization.string("未找到项目 %@", bundle: .module, query))
         }
-        let ciNames = projects.filter { $0.name.caseInsensitiveCompare(query) == .orderedSame }
-        if ciNames.count == 1, let single = ciNames.first {
-            return .ok(single)
-        }
-        if ciNames.count > 1 {
-            let paths = ciNames.map(\.path).joined(separator: ", ")
-            return .failure(ProcessLocalization.string("项目名不唯一，请传完整路径：%@", bundle: .module, paths))
-        }
-        let basenames = projects.filter { URL(fileURLWithPath: $0.path).lastPathComponent == query }
-        if basenames.count == 1, let single = basenames.first {
-            return .ok(single)
-        }
-        if basenames.count > 1 {
-            let paths = basenames.map(\.path).joined(separator: ", ")
-            return .failure(ProcessLocalization.string("目录名不唯一，请传完整路径：%@", bundle: .module, paths))
-        }
-        if dirs.isEmpty {
-            return .failure(ProcessLocalization.string("尚未配置项目扫描目录，请先在设置或面板中添加目录", bundle: .module))
-        }
-        return .failure(ProcessLocalization.string("未找到项目 %@", bundle: .module, query))
     }
 
     private static func projectSortOrder(_ lhs: ProjectSummary, _ rhs: ProjectSummary) -> Bool {

@@ -592,12 +592,20 @@ enum CanopyCLIMain {
             }
             return projects.map { project in
                 let scripts = sanitizeTSVField(project.scripts.joined(separator: ","))
-                return [
+                var fields = [
                     sanitizeTSVField(project.name),
                     project.packageManager.rawValue,
                     scripts,
                     sanitizeTSVField(project.path)
-                ].joined(separator: "\t")
+                ]
+                if let packageName = project.packageName {
+                    let sanitizedPackage = sanitizeTSVField(packageName).trimmingCharacters(in: .whitespaces)
+                    let sanitizedName = sanitizeTSVField(project.name).trimmingCharacters(in: .whitespaces)
+                    if !sanitizedPackage.isEmpty && sanitizedPackage != sanitizedName {
+                        fields.append("pkg:\(sanitizedPackage)")
+                    }
+                }
+                return fields.joined(separator: "\t")
             }.joined(separator: "\n")
 
         case .serviceEnsure(let ensured):

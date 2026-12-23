@@ -242,11 +242,7 @@ public enum KernelControlServer {
                 let needle = (query ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 let projects = needle.isEmpty
                     ? kernel.servicesSnapshot.projects
-                    : kernel.servicesSnapshot.projects.filter {
-                        $0.name.lowercased().contains(needle)
-                            || $0.path.lowercased().contains(needle)
-                            || $0.scripts.contains { $0.lowercased().contains(needle) }
-                    }
+                    : kernel.servicesSnapshot.projects.filter { $0.matches(query: needle) }
                 return .success(id: request.id, payload: .projects(projects))
             }
 
