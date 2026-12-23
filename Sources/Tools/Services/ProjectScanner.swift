@@ -107,7 +107,7 @@ enum ProjectScanner {
             currentPM = detected
 
             if !manifest.scripts.isEmpty {
-                let name = manifest.name ?? URL(fileURLWithPath: directory).lastPathComponent
+                let name = displayName(for: directory, manifestName: manifest.name)
                 let sortedScripts = sortScripts(manifest.scripts)
                 discovered[directory] = ProjectSummary(
                     name: name,
@@ -179,7 +179,7 @@ enum ProjectScanner {
             return
         }
         let detected = detectPackageManager(in: canonical, field: manifest.packageManager) ?? inheritedPackageManager
-        let name = manifest.name ?? URL(fileURLWithPath: canonical).lastPathComponent
+        let name = displayName(for: canonical, manifestName: manifest.name)
         discovered[canonical] = ProjectSummary(
             name: name,
             path: canonical,
@@ -187,6 +187,15 @@ enum ProjectScanner {
             scripts: sortScripts(manifest.scripts),
             lastUsedAt: lastUsedByProject[canonical] ?? 0
         )
+    }
+
+    /// 优先展示目录名，目录名为空时再回退到 `package.json` 的 `name` 或完整路径。
+    static func displayName(for directory: String, manifestName: String?) -> String {
+        let folderName = URL(fileURLWithPath: directory).lastPathComponent
+        if !folderName.isEmpty && folderName != "/" {
+            return folderName
+        }
+        return manifestName ?? directory
     }
 
     private struct PackageManifest {
@@ -674,10 +683,21 @@ enum ProjectScanner {
         return pi == p.count
     }
 
+    private static func scriptRank(_ script: String) -> Int {
+        let lowered = script.lowercased()
+        if let exact = SCRIPT_PRIORITY.firstIndex(of: lowered) {
+            return exact
+        }
+        if let prefixed = SCRIPT_PRIORITY.firstIndex(where: { lowered.hasPrefix($0 + ":") }) {
+            return SCRIPT_PRIORITY.count + prefixed
+        }
+        return Int.max
+    }
+
     private static func sortScripts(_ scripts: [String]) -> [String] {
         scripts.sorted { lhs, rhs in
-            let leftRank = SCRIPT_PRIORITY.firstIndex(of: lhs) ?? Int.max
-            let rightRank = SCRIPT_PRIORITY.firstIndex(of: rhs) ?? Int.max
+            let leftRank = scriptRank(lhs)
+            let rightRank = scriptRank(rhs)
             if leftRank != rightRank {
                 return leftRank < rightRank
             }

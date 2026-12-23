@@ -103,10 +103,38 @@ struct ServicesPage: View {
         }
     }
 
+    private static let LAUNCH_SCRIPT_NAMES: Set<String> = ["dev", "start", "serve", "preview"]
+
+    private func hasLaunchScript(_ project: ProjectSummary) -> Bool {
+        project.scripts.contains { script in
+            let lowered = script.lowercased()
+            return Self.LAUNCH_SCRIPT_NAMES.contains(lowered)
+                || lowered.hasPrefix("dev:")
+                || lowered.hasPrefix("start:")
+                || lowered.hasPrefix("serve:")
+                || lowered.hasPrefix("preview:")
+        }
+    }
+
     private var recentProjects: [ProjectSummary] {
         let runningPaths = Set(snapshot.services.map(\.projectPath))
         let idle = snapshot.projects.filter { !runningPaths.contains($0.path) }
-        return Array(idle.prefix(FluidTheme.Dimension.SERVICES_RECENT_PROJECT_LIMIT))
+        let sorted = idle.sorted { lhs, rhs in
+            if lhs.lastUsedAt != rhs.lastUsedAt {
+                return lhs.lastUsedAt > rhs.lastUsedAt
+            }
+            let lhsLaunch = hasLaunchScript(lhs)
+            let rhsLaunch = hasLaunchScript(rhs)
+            if lhsLaunch != rhsLaunch {
+                return lhsLaunch && !rhsLaunch
+            }
+            let nameOrder = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+            if nameOrder != .orderedSame {
+                return nameOrder == .orderedAscending
+            }
+            return lhs.path < rhs.path
+        }
+        return Array(sorted.prefix(FluidTheme.Dimension.SERVICES_RECENT_PROJECT_LIMIT))
     }
 
     private func instanceKey(for service: ManagedService) -> String {
@@ -402,7 +430,7 @@ struct ServicesPage: View {
                         .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
                         .foregroundStyle(FluidTheme.Ink.caption)
                         .lineLimit(1)
-                        .truncationMode(.middle)
+                        .truncationMode(.head)
                 }
                 Spacer(minLength: 0)
                 portActionButton(for: service)
@@ -536,7 +564,7 @@ struct ServicesPage: View {
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
                     .foregroundStyle(FluidTheme.Ink.caption)
                     .lineLimit(1)
-                    .truncationMode(.middle)
+                    .truncationMode(.head)
             }
             Spacer(minLength: 0)
             if let primaryScript {
@@ -569,18 +597,20 @@ struct ServicesPage: View {
 
     private func searchProjectRow(_ project: ProjectSummary) -> some View {
         VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-            HStack(spacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING) {
-                Text(project.name)
-                    .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
-                    .foregroundStyle(FluidTheme.Ink.primary)
-                    .lineLimit(1)
-                microBadge(project.packageManager.rawValue, subtle: true)
-                Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_LINE_SPACING) {
+                HStack(spacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING) {
+                    Text(project.name)
+                        .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
+                        .foregroundStyle(FluidTheme.Ink.primary)
+                        .lineLimit(1)
+                    microBadge(project.packageManager.rawValue, subtle: true)
+                    Spacer(minLength: 0)
+                }
                 Text(compactPath(project.path))
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
                     .foregroundStyle(FluidTheme.Ink.caption)
                     .lineLimit(1)
-                    .truncationMode(.middle)
+                    .truncationMode(.head)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING) {
