@@ -1,28 +1,38 @@
 import SwiftUI
 import CanopyDeckKit
 
-/// 设置窗口的页面底。度量取自 `FluidTheme.Panel`。
+/// 设置窗口的页面底。度量取自 `FluidTheme.Panel`，限定可读宽度避免宽窗拉伸。
 struct SettingsPage<Content: View>: View {
+    let title: String?
     let content: Content
 
-    init(@ViewBuilder content: () -> Content) {
+    init(title: String? = nil, @ViewBuilder content: () -> Content) {
+        self.title = title
         self.content = content()
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_GAP) {
+                if let title, !title.isEmpty {
+                    Text(title)
+                        .font(.system(size: FluidTheme.Panel.PAGE_TITLE_FONT_SIZE, weight: .semibold))
+                        .foregroundStyle(FluidTheme.Ink.primary)
+                        .padding(.bottom, 2)
+                }
                 content
             }
-            .padding(FluidTheme.Panel.CARD_PADDING)
+            .frame(maxWidth: FluidTheme.Dimension.SETTINGS_CONTENT_MAX_WIDTH, alignment: .leading)
+            .padding(.horizontal, FluidTheme.Panel.PAGE_PADDING_HORIZONTAL)
+            .padding(.vertical, FluidTheme.Panel.PAGE_PADDING_VERTICAL)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .scrollContentBackground(.hidden)
-        .background(Color.clear)
+        .background(FluidTheme.Canvas.page)
     }
 }
 
-/// 一组设置。标题在上，行间发丝线，外层 inset 圆角卡底。
+/// 一组设置。标题在上，行间发丝线，外层 inset 圆角卡底与极细描边。
 struct SettingsCard<Content: View>: View {
     let title: String
     let content: Content
@@ -42,26 +52,38 @@ struct SettingsCard<Content: View>: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(FluidTheme.Panel.CARD_PADDING)
+        .padding(FluidTheme.Panel.CARD_PADDING + 2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             RoundedRectangle(cornerRadius: FluidTheme.Panel.CARD_CORNER_RADIUS, style: .continuous)
                 .fill(FluidTheme.Surface.card)
         }
+        .overlay {
+            RoundedRectangle(cornerRadius: FluidTheme.Panel.CARD_CORNER_RADIUS, style: .continuous)
+                .strokeBorder(FluidTheme.Surface.hairline, lineWidth: 0.5)
+        }
     }
 }
 
-/// 左侧标题和说明，右侧放控件。禁用时整行变淡，控件自身仍要 `.disabled`。
+/// 左侧标题和说明，右侧放控件。末行可传 `showsDivider: false` 去掉多余发丝线。
 struct SettingsRow<Control: View>: View {
     let label: String
     let hint: String?
     let isEnabled: Bool
+    let showsDivider: Bool
     let control: Control
 
-    init(_ label: String, hint: String? = nil, isEnabled: Bool = true, @ViewBuilder control: () -> Control) {
+    init(
+        _ label: String,
+        hint: String? = nil,
+        isEnabled: Bool = true,
+        showsDivider: Bool = true,
+        @ViewBuilder control: () -> Control
+    ) {
         self.label = label
         self.hint = hint
         self.isEnabled = isEnabled
+        self.showsDivider = showsDivider
         self.control = control()
     }
 
@@ -81,9 +103,11 @@ struct SettingsRow<Control: View>: View {
                 Spacer(minLength: FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
                 control
             }
-            Rectangle()
-                .fill(FluidTheme.Surface.hairline)
-                .frame(height: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
+            if showsDivider {
+                Rectangle()
+                    .fill(FluidTheme.Surface.hairline)
+                    .frame(height: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
+            }
         }
         .opacity(isEnabled ? 1 : FluidTheme.Panel.TEXT_DISABLED_OPACITY)
     }
@@ -99,12 +123,14 @@ struct SettingsFootnote: View {
     }
 }
 
+/// 与菜单栏 Popover 对齐的 `6pt` 圆角矩形微底色操作按钮。
 struct SettingsActionButton: View {
     let title: String
     let isProminent: Bool
     let systemImage: String?
     let spins: Bool
     let action: () -> Void
+    @State private var isHovering = false
 
     init(
         _ title: String,
@@ -122,21 +148,26 @@ struct SettingsActionButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: FluidTheme.Panel.KEYCAP_SPACING) {
+            HStack(spacing: FluidTheme.Panel.KEYCAP_SPACING + 1) {
                 if let systemImage {
                     ActiveSymbol(systemName: systemImage, active: spins)
                 }
                 Text(title)
             }
-            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
-            .foregroundStyle(isProminent ? FluidTheme.ColorPalette.ON_ACCENT : FluidTheme.Ink.secondary)
-            .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
-            .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
-            .background(isProminent ? FluidTheme.ColorPalette.ACCENT : Color.clear)
-            .clipShape(Capsule())
-            .contentShape(Capsule())
+            .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
+            .foregroundStyle(isProminent ? FluidTheme.ColorPalette.ON_ACCENT : FluidTheme.Ink.primary)
+            .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
+            .padding(.vertical, FluidTheme.Panel.ACTION_CHIP_VERTICAL_PADDING + 1)
+            .background(
+                RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                    .fill(isProminent
+                        ? FluidTheme.ColorPalette.ACCENT
+                        : (isHovering ? FluidTheme.Surface.selected : FluidTheme.Surface.action))
+            )
+            .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
         }
         .buttonStyle(PressButtonStyle())
+        .onHover { isHovering = $0 }
     }
 }
 

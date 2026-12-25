@@ -58,6 +58,15 @@ public enum FluidTheme {
         public static let TOOLTIP_OFFSET_Y: CGFloat = 6.0
         public static let TOOLTIP_HORIZONTAL_PADDING: CGFloat = 7.0
         public static let TOOLTIP_VERTICAL_PADDING: CGFloat = 3.0
+        /// 统一 L3 主工作台窗口度量
+        public static let MAIN_WINDOW_WIDTH: CGFloat = 960.0
+        public static let MAIN_WINDOW_HEIGHT: CGFloat = 620.0
+        public static let MAIN_WINDOW_MIN_WIDTH: CGFloat = 840.0
+        public static let MAIN_WINDOW_MIN_HEIGHT: CGFloat = 520.0
+        public static let MAIN_NAV_SIDEBAR_WIDTH: CGFloat = 176.0
+        public static let PROJECTS_LIST_WIDTH: CGFloat = 224.0
+        public static let SETTINGS_CONTENT_MAX_WIDTH: CGFloat = 640.0
+        public static let TOOLBAR_CONTROL_HEIGHT: CGFloat = 26.0
         /// 全量项目列表窗口（L3）度量
         public static let PROJECTS_WINDOW_WIDTH: CGFloat = 820.0
         public static let PROJECTS_WINDOW_HEIGHT: CGFloat = 560.0
@@ -91,10 +100,10 @@ public enum FluidTheme {
 
     /// 颜色令牌
     public enum ColorPalette {
-        /// 工作台底色：浅近白 / 深纯黑，恒不透明。
+        /// 工作台底色：浅近白 / 深极深炭灰，恒不透明，确保卡片与侧栏分层清晰。
         public static let backgroundNSColor: NSColor = NSColor(name: nil, dynamicProvider: { appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return isDark ? NSColor.black : NSColor(calibratedWhite: 0.96, alpha: 1)
+            return isDark ? NSColor(calibratedRed: 0.055, green: 0.055, blue: 0.062, alpha: 1) : NSColor(calibratedWhite: 0.96, alpha: 1)
         })
         public static let BACKGROUND = Color(nsColor: backgroundNSColor)
         /// 琥珀主操作上的字色
@@ -191,6 +200,9 @@ public enum FluidTheme {
         public static let ROW_LABEL_FONT_SIZE: CGFloat = 12.0
         public static let ROW_VALUE_FONT_SIZE: CGFloat = 11.0
         public static let ROW_HINT_FONT_SIZE: CGFloat = 10.0
+        public static let PAGE_TITLE_FONT_SIZE: CGFloat = 15.0
+        public static let PAGE_PADDING_HORIZONTAL: CGFloat = 20.0
+        public static let PAGE_PADDING_VERTICAL: CGFloat = 16.0
         public static let READOUT_VALUE_FONT_SIZE: CGFloat = 16.0
         public static let WAVE_CHART_HEIGHT: CGFloat = 36.0
         public static let FIGURE_LABEL_WIDTH: CGFloat = 28
@@ -213,7 +225,11 @@ public enum FluidTheme {
     public enum Canvas {
         public static let page = FluidTheme.adaptiveColor(
             light: { NSColor(calibratedWhite: 0.96, alpha: 1) },
-            dark: { NSColor.black }
+            dark: { NSColor(calibratedRed: 0.055, green: 0.055, blue: 0.062, alpha: 1) }
+        )
+        public static let subtlePane = FluidTheme.adaptiveColor(
+            light: { NSColor(calibratedWhite: 0.935, alpha: 1) },
+            dark: { NSColor(calibratedRed: 0.075, green: 0.075, blue: 0.085, alpha: 1) }
         )
     }
 

@@ -933,6 +933,22 @@
         }
       }
     },
+    "启动与语言": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startup & Language"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动与语言"
+          }
+        }
+      }
+    },
     "命令行": {
       "localizations": {
         "zh-Hans": {
@@ -1217,6 +1233,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "No folders added yet"
+          }
+        }
+      }
+    },
+    "工作台": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作台"
           }
         }
       }
@@ -1666,6 +1698,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Start or reuse a dev service"
+          }
+        }
+      }
+    },
+    "开发服务": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dev Services"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开发服务"
           }
         }
       }
@@ -3596,6 +3644,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Menu bar icon and leading wing"
+          }
+        }
+      }
+    },
+    "菜单栏面板与主窗口共用此项。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared by the menu bar panel and main window."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "菜单栏面板与主窗口共用此项。"
           }
         }
       }

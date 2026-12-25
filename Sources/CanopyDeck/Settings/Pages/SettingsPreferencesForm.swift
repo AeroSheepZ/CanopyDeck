@@ -13,13 +13,14 @@ struct SettingsPreferencesForm: View {
     }
 
     var body: some View {
-        SettingsPage {
-            SettingsCard(String(localized: "通用", bundle: .module)) {
+        SettingsPage(title: String(localized: "通用", bundle: .module)) {
+            SettingsCard(String(localized: "启动与语言", bundle: .module)) {
                 settingsToggle(String(localized: "登录时自动启动", bundle: .module), isOn: launchAtLoginBinding)
                 settingsToggle(String(localized: "隐藏 Dock 图标", bundle: .module), isOn: hideDockIconBinding)
                 SettingsRow(
                     String(localized: "语言", bundle: .module),
-                    hint: String(localized: "更改后需重新打开应用才会生效；关闭设置且未重启则恢复原语言。", bundle: .module)
+                    hint: String(localized: "更改后需重新打开应用才会生效；关闭设置且未重启则恢复原语言。", bundle: .module),
+                    showsDivider: false
                 ) {
                     HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                         Picker("", selection: languageDraftBinding) {
@@ -53,7 +54,8 @@ struct SettingsPreferencesForm: View {
                     }
                     SettingsRow(
                         String(localized: "指标来源", bundle: .module),
-                        hint: String(localized: "未指定时按工具顺序取第一条可作指标的状态。", bundle: .module)
+                        hint: String(localized: "未指定时按工具顺序取第一条可作指标的状态。", bundle: .module),
+                        showsDivider: false
                     ) {
                         Picker("", selection: leadingStatusBinding) {
                             Text("按工具顺序", bundle: .module).tag(String?.none)
@@ -69,7 +71,8 @@ struct SettingsPreferencesForm: View {
             SettingsCard(String(localized: "外观", bundle: .module)) {
                 SettingsRow(
                     String(localized: "界面外观", bundle: .module),
-                    hint: String(localized: "菜单栏面板与设置窗口共用此项。", bundle: .module)
+                    hint: String(localized: "菜单栏面板与主窗口共用此项。", bundle: .module),
+                    showsDivider: false
                 ) {
                     Picker("", selection: appearanceBinding) {
                         ForEach(AppAppearancePreference.allCases) { option in

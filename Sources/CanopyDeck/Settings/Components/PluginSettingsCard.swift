@@ -149,7 +149,11 @@ struct PluginSettingsCard: View {
         if showsOpenShortcut {
             SettingsInsetLabel(String(localized: "快捷键", bundle: .module))
             SettingsFootnote(text: String(localized: "「打开」和「打开页面」会打开菜单栏面板并切到这个工具。「直接执行」只做那一件事。「关闭」是不用这个快捷键，「默认」改回工具原来的按键。", bundle: .module))
-            SettingsRow(String(localized: "打开", bundle: .module), hint: String(localized: "只展开这个工具的页面", bundle: .module)) {
+            SettingsRow(
+                String(localized: "打开", bundle: .module),
+                hint: String(localized: "只展开这个工具的页面", bundle: .module),
+                showsDivider: !commands.isEmpty
+            ) {
                 shortcutControls(
                     shortcut: openShortcut,
                     errorKey: Self.openShortcutErrorKey,
@@ -161,7 +165,11 @@ struct PluginSettingsCard: View {
         }
         if !commands.isEmpty {
             ForEach(commands) { command in
-                SettingsRow(command.title, hint: command.showsPage ? String(localized: "打开页面", bundle: .module) : String(localized: "直接执行", bundle: .module)) {
+                SettingsRow(
+                    command.title,
+                    hint: command.showsPage ? String(localized: "打开页面", bundle: .module) : String(localized: "直接执行", bundle: .module),
+                    showsDivider: command.id != commands.last?.id
+                ) {
                     shortcutControls(
                         shortcut: kernel.effectiveShortcut(for: command) ?? "",
                         errorKey: command.id,
@@ -260,7 +268,7 @@ struct PluginSettingsCard: View {
         SettingsInsetLabel(String(localized: "扫描目录", bundle: .module))
         SettingsFootnote(text: String(localized: "默认不自动扫描任何目录。添加后自动识别 package.json、Workspace 与包管理器。", bundle: .module))
         if directories.isEmpty {
-            SettingsRow(String(localized: "尚未添加目录", bundle: .module)) {
+            SettingsRow(String(localized: "尚未添加目录", bundle: .module), showsDivider: false) {
                 SettingsActionButton(String(localized: "添加目录…", bundle: .module), isProminent: true) {
                     ServiceDirectoryPicker.chooseDirectoryAsync { path in
                         if let path {
@@ -277,7 +285,7 @@ struct PluginSettingsCard: View {
                     }
                 }
             }
-            SettingsRow("") {
+            SettingsRow("", showsDivider: false) {
                 SettingsActionButton(String(localized: "添加目录…", bundle: .module)) {
                     ServiceDirectoryPicker.chooseDirectoryAsync { path in
                         if let path {

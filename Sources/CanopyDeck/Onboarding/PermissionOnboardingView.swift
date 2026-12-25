@@ -293,8 +293,8 @@ private struct OnboardingActionButton: View {
                 .padding(.horizontal, PermissionOnboardingMetrics.BUTTON_HORIZONTAL_PADDING)
                 .padding(.vertical, PermissionOnboardingMetrics.BUTTON_VERTICAL_PADDING)
                 .background(isProminent ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Surface.selected)
-                .clipShape(Capsule())
-                .contentShape(Capsule())
+                .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
         }
         .buttonStyle(PressButtonStyle())
     }

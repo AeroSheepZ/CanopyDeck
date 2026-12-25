@@ -27,8 +27,8 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
     private var statusIconKey = ""
     private var presentingChromeMenu = false
     private var refreshTimer: Timer?
-    private var settingsWindow: NSWindow?
-    private var projectsWindow: NSWindow?
+    private var mainWindow: NSWindow?
+    private let mainWindowModel = MainWindowModel()
     private var languageDraft: SettingsLanguageDraft?
     private var hudPanel: NSPanel?
     private var appearanceObserver: NSObjectProtocol?
@@ -86,14 +86,11 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         MessageCenter.shared.onPresentationChange = nil
         Kernel.shared.removeResultHandler(id: id)
         Kernel.shared.onOpenProjectsWindow = nil
-        projectsWindow?.close()
-        projectsWindow = nil
-        AppActivation.setProjectsWindowVisible(false)
-        settingsWindow?.close()
-        settingsWindow = nil
+        mainWindow?.close()
+        mainWindow = nil
         languageDraft?.discardIfNeeded()
         languageDraft = nil
-        AppActivation.setSettingsWindowVisible(false)
+        AppActivation.setMainWindowVisible(false)
         Kernel.shared.hooks.chooseDirectory = nil
         refreshTimer?.invalidate()
         refreshTimer = nil
@@ -409,8 +406,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         let appearance = SettingsStore.shared.settings.appAppearance.windowAppearance
         popover?.appearance = appearance
         AppPresentation.applyAppearance(to: popover?.contentViewController?.view.window)
-        AppPresentation.applyAppearance(to: settingsWindow)
-        AppPresentation.applyAppearance(to: projectsWindow)
+        AppPresentation.applyAppearance(to: mainWindow)
         AppPresentation.applyAppearance(to: hudPanel)
     }
 
@@ -454,108 +450,56 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
     }
 
     func presentSettings() {
+        presentMainWindow(destination: .preferences)
+    }
+
+    func presentProjects() {
+        presentMainWindow(destination: .services)
+    }
+
+    /// 统一 L3 主工作台入口：窗口已存在时原地切页前置，否则创建并加载目标页。
+    private func presentMainWindow(destination: MainWindowDestination) {
         closePopover()
-        if languageDraft != nil, let window = settingsWindow {
-            AppActivation.setSettingsWindowVisible(true)
+        mainWindowModel.destination = destination
+        if languageDraft != nil, let window = mainWindow {
+            if window.isMiniaturized {
+                window.deminiaturize(nil)
+            }
+            AppActivation.setMainWindowVisible(true)
             window.makeKeyAndOrderFront(nil)
             NSApp.activate()
             return
         }
         let draft = SettingsLanguageDraft(baseline: SettingsStore.shared.settings.appLanguage)
         languageDraft = draft
-        if let window = settingsWindow {
-            installSettingsContent(draft: draft, into: window)
+        if let window = mainWindow {
+            installMainContent(draft: draft, into: window)
         } else {
-            settingsWindow = makeSettingsWindow(languageDraft: draft)
+            mainWindow = makeMainWindow(languageDraft: draft)
         }
-        AppActivation.setSettingsWindowVisible(true)
-        settingsWindow?.makeKeyAndOrderFront(nil)
-        NSApp.activate()
-    }
-
-    func presentProjects() {
-        closePopover()
-        if let window = projectsWindow {
-            if window.isMiniaturized {
-                window.deminiaturize(nil)
-            }
-            AppActivation.setProjectsWindowVisible(true)
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate()
-            return
-        }
-        let window = makeProjectsWindow()
-        projectsWindow = window
-        AppActivation.setProjectsWindowVisible(true)
-        window.makeKeyAndOrderFront(nil)
+        AppActivation.setMainWindowVisible(true)
+        mainWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate()
     }
 
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow else { return }
-        if window === settingsWindow {
+        if window === mainWindow {
             languageDraft?.discardIfNeeded()
             languageDraft = nil
-            AppActivation.setSettingsWindowVisible(false)
-        } else if window === projectsWindow {
-            projectsWindow = nil
-            AppActivation.setProjectsWindowVisible(false)
+            AppActivation.setMainWindowVisible(false)
         }
     }
 
-    private func makeProjectsWindow() -> NSWindow {
-        let host = NSHostingView(rootView: ProjectsWindowView())
-        host.frame = NSRect(
-            x: 0,
-            y: 0,
-            width: FluidTheme.Dimension.PROJECTS_WINDOW_WIDTH,
-            height: FluidTheme.Dimension.PROJECTS_WINDOW_HEIGHT
-        )
-        host.wantsLayer = true
-        host.layer?.backgroundColor = NSColor.clear.cgColor
-
-        let window = NSWindow(
-            contentRect: host.frame,
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = String(localized: "全部项目", bundle: .module)
-        // 使用实心原生标题栏与分割线，避免透明导航栏与滚动列表穿透到红绿灯下方。
-        window.titlebarAppearsTransparent = false
-        window.titlebarSeparatorStyle = .line
-        window.isOpaque = true
-        window.backgroundColor = FluidTheme.ColorPalette.backgroundNSColor
-        AppPresentation.applyAppearance(to: window)
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.contentMinSize = NSSize(
-            width: FluidTheme.Dimension.PROJECTS_WINDOW_MIN_WIDTH,
-            height: FluidTheme.Dimension.PROJECTS_WINDOW_MIN_HEIGHT
-        )
-        let container = NSView(frame: host.frame)
-        container.wantsLayer = true
-        container.clipsToBounds = true
-        container.autoresizingMask = [.width, .height]
-        host.frame = container.bounds
-        host.autoresizingMask = [.width, .height]
-        host.clipsToBounds = true
-        container.addSubview(host)
-        window.contentView = container
-        window.setContentSize(host.frame.size)
-        window.center()
-        return window
-    }
-
-    private func makeSettingsWindow(languageDraft: SettingsLanguageDraft) -> NSWindow {
-        let host = makeSettingsHostingView(languageDraft: languageDraft)
+    private func makeMainWindow(languageDraft: SettingsLanguageDraft) -> NSWindow {
+        let host = makeMainHostingView(languageDraft: languageDraft)
         let window = NSWindow(
             contentRect: host.frame,
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
-        window.title = String(localized: "设置", bundle: .module)
+        window.title = "CanopyDeck"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.toolbarStyle = .unified
@@ -565,38 +509,38 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.contentMinSize = NSSize(
-            width: SettingsWindowMetrics.MIN_WIDTH,
-            height: SettingsWindowMetrics.MIN_HEIGHT
+            width: FluidTheme.Dimension.MAIN_WINDOW_MIN_WIDTH,
+            height: FluidTheme.Dimension.MAIN_WINDOW_MIN_HEIGHT
         )
-        window.contentView = makeSettingsRoot(hosting: host)
+        window.contentView = makeMainRoot(hosting: host)
         window.setContentSize(host.frame.size)
         window.center()
         return window
     }
 
-    private func installSettingsContent(draft: SettingsLanguageDraft, into window: NSWindow) {
-        let host = makeSettingsHostingView(languageDraft: draft)
-        window.contentView = makeSettingsRoot(hosting: host)
+    private func installMainContent(draft: SettingsLanguageDraft, into window: NSWindow) {
+        let host = makeMainHostingView(languageDraft: draft)
+        window.contentView = makeMainRoot(hosting: host)
         AppPresentation.applyAppearance(to: window)
     }
 
-    private func makeSettingsHostingView(languageDraft: SettingsLanguageDraft) -> NSHostingView<SettingsWindowView> {
-        let host = NSHostingView(rootView: SettingsWindowView(languageDraft: languageDraft))
+    private func makeMainHostingView(languageDraft: SettingsLanguageDraft) -> NSHostingView<SettingsWindowView> {
+        let host = NSHostingView(rootView: SettingsWindowView(model: mainWindowModel, languageDraft: languageDraft))
         host.frame = NSRect(
             x: 0,
             y: 0,
-            width: SettingsWindowMetrics.WIDTH,
-            height: SettingsWindowMetrics.HEIGHT
+            width: FluidTheme.Dimension.MAIN_WINDOW_WIDTH,
+            height: FluidTheme.Dimension.MAIN_WINDOW_HEIGHT
         )
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor.clear.cgColor
         return host
     }
 
-    /// 标题带与内容共用一层系统材质，避免透明标题区只有交通灯。
-    private func makeSettingsRoot(hosting: NSView) -> NSView {
+    /// 左侧导航轨透出系统 `.sidebar` 材质，右侧内容区由 SwiftUI 实心 `Canvas.page` 形成清晰亮度台阶。
+    private func makeMainRoot(hosting: NSView) -> NSView {
         let effect = NSVisualEffectView(frame: hosting.frame)
-        effect.material = .underWindowBackground
+        effect.material = .sidebar
         effect.blendingMode = .behindWindow
         effect.state = .followsWindowActiveState
         effect.autoresizingMask = [.width, .height]

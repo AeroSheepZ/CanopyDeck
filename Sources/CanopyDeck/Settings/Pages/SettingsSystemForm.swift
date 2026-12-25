@@ -19,10 +19,14 @@ struct SettingsSystemForm: View {
     }
 
     var body: some View {
-        SettingsPage {
+        SettingsPage(title: String(localized: "系统", bundle: .module)) {
             SettingsCard(String(localized: "系统权限", bundle: .module)) {
                 ForEach(PermissionType.presentedInSettings, id: \.id) { type in
-                    SettingsRow(type.displayName, hint: type.explanation) {
+                    SettingsRow(
+                        type.displayName,
+                        hint: type.explanation,
+                        showsDivider: type.id != PermissionType.presentedInSettings.last?.id
+                    ) {
                         HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                             Text(permissionManager.isGranted(type) ? String(localized: "已授权", bundle: .module) : String(localized: "未授权", bundle: .module))
                                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
@@ -43,7 +47,7 @@ struct SettingsSystemForm: View {
                 SettingsCard(String(localized: "服务", bundle: .module)) {
                     SettingsFootnote(text: String(localized: "给别的工具提供能力。关掉后，依赖它的工具会一起停。", bundle: .module))
                     ForEach(services, id: \.id) { service in
-                        SettingsRow(service.displayName) {
+                        SettingsRow(service.displayName, showsDivider: service.id != services.last?.id) {
                             Toggle("", isOn: serviceEnabled(service.id))
                                 .toggleStyle(.switch)
                                 .labelsHidden()
@@ -79,7 +83,7 @@ struct SettingsSystemForm: View {
                         PermissionOnboardingSession.shared.replaying = true
                     }
                 }
-                SettingsRow(String(localized: "恢复默认设置", bundle: .module)) {
+                SettingsRow(String(localized: "恢复默认设置", bundle: .module), showsDivider: false) {
                     SettingsActionButton(isResetArmed ? String(localized: "确认恢复", bundle: .module) : String(localized: "恢复", bundle: .module), isProminent: isResetArmed) {
                         performResetToggle()
                     }

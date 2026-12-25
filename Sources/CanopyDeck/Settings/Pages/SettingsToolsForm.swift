@@ -14,7 +14,7 @@ struct SettingsToolsForm: View {
     }
 
     var body: some View {
-        SettingsPage {
+        SettingsPage(title: String(localized: "工具", bundle: .module)) {
             SettingsCard(String(localized: "内置工具", bundle: .module)) {
                 SettingsFootnote(text: String(localized: "排在前面的工具，在菜单栏面板的切换条里也排在前面。", bundle: .module))
                 if tools.isEmpty {

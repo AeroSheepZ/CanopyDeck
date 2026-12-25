@@ -46,12 +46,13 @@ struct AssistantStatusPill: View {
     }
 }
 
-/// 助手页带轻背景胶囊的操作按钮，提升多操作并行时的可点击辨识度。
+/// 助手页统一 `6pt` 圆角微底色操作按钮，与菜单栏 Popover 视觉一致。
 struct AssistantPillButton: View {
     let title: String
     let isProminent: Bool
     let isEnabled: Bool
     let action: () -> Void
+    @State private var isHovering = false
 
     init(
         _ title: String,
@@ -68,7 +69,7 @@ struct AssistantPillButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
+                .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
                 .foregroundStyle(
                     !isEnabled
                         ? FluidTheme.Ink.disabled
@@ -76,16 +77,21 @@ struct AssistantPillButton: View {
                 )
                 .lineLimit(1)
                 .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
-                .padding(.vertical, FluidTheme.Panel.ACTION_CHIP_VERTICAL_PADDING)
+                .padding(.vertical, FluidTheme.Panel.ACTION_CHIP_VERTICAL_PADDING + 1)
                 .background(
-                    Capsule()
-                        .fill(isProminent && isEnabled ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Surface.action)
+                    RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                        .fill(
+                            isProminent && isEnabled
+                                ? FluidTheme.ColorPalette.ACCENT
+                                : (isHovering && isEnabled ? FluidTheme.Surface.selected : FluidTheme.Surface.action)
+                        )
                 )
-                .contentShape(Capsule())
+                .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
         }
         .fixedSize(horizontal: true, vertical: false)
         .buttonStyle(PressButtonStyle())
         .disabled(!isEnabled)
+        .onHover { isHovering = $0 }
     }
 }
 

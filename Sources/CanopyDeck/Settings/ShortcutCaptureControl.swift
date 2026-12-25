@@ -24,7 +24,7 @@ struct ShortcutCaptureControl: View {
                     .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
                     .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
                     .background(FluidTheme.Surface.selected)
-                    .clipShape(Capsule())
+                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
                     .opacity(recording ? 1 : 0)
                 Group {
                     if symbols.isEmpty {

@@ -7,6 +7,7 @@ import SwiftUI
 public struct ProjectsWindowView: View {
     var kernel: Kernel
     var settingsStore = SettingsStore.shared
+    var embedded: Bool = false
 
     private enum RunFilter: Hashable, CaseIterable {
         case all
@@ -48,9 +49,10 @@ public struct ProjectsWindowView: View {
     @State private var activeLogInstanceKey: String?
     @State private var hoveredRunningBarID: String?
 
-    public init(kernel: Kernel = .shared, settingsStore: SettingsStore = .shared) {
+    public init(kernel: Kernel = .shared, settingsStore: SettingsStore = .shared, embedded: Bool = false) {
         self.kernel = kernel
         self.settingsStore = settingsStore
+        self.embedded = embedded
         _viewModel = State(initialValue: ServicesViewModel(kernel: kernel, settingsStore: settingsStore))
     }
 
@@ -227,10 +229,10 @@ public struct ProjectsWindowView: View {
             .background(FluidTheme.ColorPalette.BACKGROUND)
             .zIndex(1)
         }
-        .background(FluidTheme.ColorPalette.BACKGROUND)
+        .background(FluidTheme.Canvas.page)
         .frame(
-            minWidth: FluidTheme.Dimension.PROJECTS_WINDOW_MIN_WIDTH,
-            minHeight: FluidTheme.Dimension.PROJECTS_WINDOW_MIN_HEIGHT
+            minWidth: embedded ? 0 : FluidTheme.Dimension.PROJECTS_WINDOW_MIN_WIDTH,
+            minHeight: embedded ? 0 : FluidTheme.Dimension.PROJECTS_WINDOW_MIN_HEIGHT
         )
         .onAppear {
             reconcileSelection(with: data)
@@ -422,18 +424,37 @@ public struct ProjectsWindowView: View {
                 }
             }
             .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
-            .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
+            .frame(height: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT)
             .background(FluidTheme.Surface.card)
             .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
 
-            Picker("", selection: $runFilter) {
+            HStack(spacing: FluidTheme.Panel.KEYCAP_SPACING) {
                 ForEach(RunFilter.allCases, id: \.self) { option in
-                    Text(option.title).tag(option)
+                    let selected = runFilter == option
+                    Button {
+                        runFilter = option
+                    } label: {
+                        Text(option.title)
+                            .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: selected ? .semibold : .regular))
+                            .foregroundStyle(selected ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
+                            .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING + 1)
+                            .frame(height: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT - 4)
+                            .background {
+                                if selected {
+                                    RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
+                                        .fill(FluidTheme.Surface.selected)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressButtonStyle())
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            .frame(width: FluidTheme.Dimension.PROJECTS_STATE_FILTER_WIDTH)
+            .padding(2)
+            .frame(height: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT)
+            .background(FluidTheme.Surface.card)
+            .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
 
             Picker("", selection: $pmFilter) {
                 Text("全部运行器", bundle: .module).tag(PackageManagerKind?.none)
@@ -445,6 +466,7 @@ public struct ProjectsWindowView: View {
             }
             .labelsHidden()
             .pickerStyle(.menu)
+            .controlSize(.small)
             .frame(width: FluidTheme.Dimension.PROJECTS_PM_PICKER_WIDTH)
 
             Button {
@@ -456,9 +478,9 @@ public struct ProjectsWindowView: View {
                     Text("自定义", bundle: .module)
                         .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
                 }
-                .foregroundStyle(viewModel.isServiceAvailable ? FluidTheme.Ink.secondary : FluidTheme.Ink.disabled)
+                .foregroundStyle(viewModel.isServiceAvailable ? FluidTheme.Ink.primary : FluidTheme.Ink.disabled)
                 .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
-                .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
+                .frame(height: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT)
                 .background(
                     RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
                         .fill(FluidTheme.Surface.card)
@@ -479,7 +501,7 @@ public struct ProjectsWindowView: View {
                 }
                 .foregroundStyle(showDirectoryBar ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
                 .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
-                .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
+                .frame(height: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT)
                 .background(
                     RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
                         .fill(showDirectoryBar ? FluidTheme.Surface.selected : FluidTheme.Surface.card)
@@ -495,7 +517,7 @@ public struct ProjectsWindowView: View {
                 help: String(localized: "刷新服务", bundle: .module),
                 spinning: viewModel.busyKeys.contains("refresh"),
                 disabled: viewModel.busyKeys.contains("refresh") || !viewModel.isServiceAvailable,
-                frameSize: FluidTheme.Chrome.POPOVER_ICON_BUTTON_SIZE,
+                frameSize: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT,
                 filledBackground: true
             ) {
                 viewModel.refreshServices()
@@ -609,10 +631,12 @@ public struct ProjectsWindowView: View {
         } else {
             HStack(spacing: 0) {
                 sidebar(data: data)
-                    .frame(width: FluidTheme.Dimension.PROJECTS_SIDEBAR_WIDTH)
+                    .frame(width: embedded ? FluidTheme.Dimension.PROJECTS_LIST_WIDTH : FluidTheme.Dimension.PROJECTS_SIDEBAR_WIDTH)
+                    .background(FluidTheme.Canvas.subtlePane)
                 verticalDivider
                 detailPane(data: data)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .background(FluidTheme.Canvas.page)
             }
         }
     }

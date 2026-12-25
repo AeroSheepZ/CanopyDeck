@@ -78,7 +78,7 @@ struct SettingsAssistantForm: View {
     }
 
     var body: some View {
-        SettingsPage {
+        SettingsPage(title: String(localized: "助手", bundle: .module)) {
             cliAndSkillCard
             agentIntegrationCard
             commandPermissionsCard
@@ -487,7 +487,8 @@ struct SettingsAssistantForm: View {
                         let hint = assistantCommandHint(command, missingPrereqs: missingPrereqs)
                         SettingsRow(
                             command.title,
-                            hint: hint
+                            hint: hint,
+                            showsDivider: command.id != group.commands.last?.id
                         ) {
                             Toggle("", isOn: agentBinding(command))
                                 .toggleStyle(.switch)
