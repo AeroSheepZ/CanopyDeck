@@ -46,55 +46,6 @@ struct AssistantStatusPill: View {
     }
 }
 
-/// 助手页统一 `6pt` 圆角微底色操作按钮，与菜单栏 Popover 视觉一致。
-struct AssistantPillButton: View {
-    let title: String
-    let isProminent: Bool
-    let isEnabled: Bool
-    let action: () -> Void
-    @State private var isHovering = false
-
-    init(
-        _ title: String,
-        isProminent: Bool = false,
-        isEnabled: Bool = true,
-        action: @escaping () -> Void
-    ) {
-        self.title = title
-        self.isProminent = isProminent
-        self.isEnabled = isEnabled
-        self.action = action
-    }
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
-                .foregroundStyle(
-                    !isEnabled
-                        ? FluidTheme.Ink.disabled
-                        : (isProminent ? FluidTheme.ColorPalette.ON_ACCENT : FluidTheme.Ink.primary)
-                )
-                .lineLimit(1)
-                .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
-                .padding(.vertical, FluidTheme.Panel.ACTION_CHIP_VERTICAL_PADDING + 1)
-                .background(
-                    RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                        .fill(
-                            isProminent && isEnabled
-                                ? FluidTheme.ColorPalette.ACCENT
-                                : (isHovering && isEnabled ? FluidTheme.Surface.selected : FluidTheme.Surface.action)
-                        )
-                )
-                .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
-        }
-        .fixedSize(horizontal: true, vertical: false)
-        .buttonStyle(PressButtonStyle())
-        .disabled(!isEnabled)
-        .onHover { isHovering = $0 }
-    }
-}
-
 /// 助手页就地操作反馈条（错误可选择文本便于复制排查）。
 struct AssistantNoteBanner: View {
     let text: String

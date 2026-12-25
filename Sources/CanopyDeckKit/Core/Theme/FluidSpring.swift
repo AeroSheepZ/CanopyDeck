@@ -68,13 +68,10 @@ public enum FluidTheme {
         public static let SETTINGS_CONTENT_MAX_WIDTH: CGFloat = 640.0
         public static let TOOLBAR_CONTROL_HEIGHT: CGFloat = 26.0
         /// 全量项目列表窗口（L3）度量
-        public static let PROJECTS_WINDOW_WIDTH: CGFloat = 820.0
-        public static let PROJECTS_WINDOW_HEIGHT: CGFloat = 560.0
         public static let PROJECTS_WINDOW_MIN_WIDTH: CGFloat = 680.0
         public static let PROJECTS_WINDOW_MIN_HEIGHT: CGFloat = 420.0
         public static let PROJECTS_SIDEBAR_WIDTH: CGFloat = 256.0
         public static let PROJECTS_LOG_PREVIEW_MAX_HEIGHT: CGFloat = 180.0
-        public static let PROJECTS_STATE_FILTER_WIDTH: CGFloat = 228.0
         public static let PROJECTS_PM_PICKER_WIDTH: CGFloat = 104.0
         public static let CUSTOM_SERVICE_SHEET_WIDTH: CGFloat = 460.0
         public static let CUSTOM_SERVICE_SHEET_MAX_HEIGHT: CGFloat = 340.0

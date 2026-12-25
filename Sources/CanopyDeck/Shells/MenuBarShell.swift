@@ -191,7 +191,8 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
             onQuit: { NSApp.terminate(nil) },
             onHeightChange: { [weak self] height in self?.updatePopoverHeight(height) }
         ))
-        controller.preferredContentSize = initialSize
+        // 统一由 popover.contentSize 驱动尺寸，关闭 NSHostingController 自动回写 preferredContentSize，避免切页时窗口先缩而视图仍旧高导致内容下移与命中偏移。
+        controller.sizingOptions = []
         controller.view.wantsLayer = true
         controller.view.layer?.backgroundColor = NSColor.clear.cgColor
         created.contentViewController = controller
@@ -205,7 +206,6 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         let target = NSSize(width: FluidTheme.Dimension.POPOVER_WIDTH, height: height)
         guard abs(popover.contentSize.height - target.height) > 0.5 else { return }
         popover.contentSize = target
-        popover.contentViewController?.preferredContentSize = target
     }
 
     private func togglePopover() {
@@ -636,7 +636,7 @@ private struct MenuBarPopoverView: View {
             contentArea
                 .frame(height: contentHeight, alignment: .top)
         }
-        .frame(width: FluidTheme.Dimension.POPOVER_WIDTH, alignment: .top)
+        .frame(width: FluidTheme.Dimension.POPOVER_WIDTH, height: totalHeight, alignment: .top)
         .onPreferenceChange(PopoverContentHeightKey.self) { raw in
             guard raw > 0, let ownerID = activeOwnerID else { return }
             let clamped = PopoverLayout.clampedContentHeight(raw)
@@ -753,6 +753,7 @@ private struct MenuBarPopoverView: View {
     private var contentArea: some View {
         if let ownerID = activeOwnerID {
             ToolPageView(kernel: kernel, ownerID: ownerID, showsTitle: false)
+                .id(ownerID)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
             Text(String(localized: "没有已启用的工具", bundle: .module))

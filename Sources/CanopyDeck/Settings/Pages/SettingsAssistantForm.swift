@@ -96,7 +96,7 @@ struct SettingsAssistantForm: View {
             HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                 SettingsFootnote(text: String(localized: "管理随应用分发的 CLI、MCP 与内置 SKILL.md，不改动 shell 启动文件。", bundle: .module))
                 Spacer(minLength: FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
-                AssistantPillButton(String(localized: "刷新", bundle: .module)) {
+                SettingsActionButton(String(localized: "刷新", bundle: .module)) {
                     refreshState(probeShell: true)
                 }
             }
@@ -129,7 +129,7 @@ struct SettingsAssistantForm: View {
                                 .lineLimit(1)
                         }
                         Spacer(minLength: FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
-                        AssistantPillButton(String(localized: "拷贝", bundle: .module)) {
+                        SettingsActionButton(String(localized: "拷贝", bundle: .module)) {
                             copyCLINote(item.command, note: String(localized: "已拷贝命令", bundle: .module))
                         }
                     }
@@ -152,24 +152,24 @@ struct SettingsAssistantForm: View {
                 AssistantStatusPill(label: badge.label, color: badge.color)
                 Spacer(minLength: FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
                 if cliStatus == .notLinked {
-                    AssistantPillButton(String(localized: "安装", bundle: .module), isProminent: true) {
+                    SettingsActionButton(String(localized: "安装", bundle: .module), isProminent: true) {
                         linkCLI()
                     }
                 } else if cliStatus == .dangling {
-                    AssistantPillButton(String(localized: "修复", bundle: .module), isProminent: true) {
+                    SettingsActionButton(String(localized: "修复", bundle: .module), isProminent: true) {
                         linkCLI()
                     }
                 } else if cliStatus == .linked {
-                    AssistantPillButton(String(localized: "卸载", bundle: .module)) {
+                    SettingsActionButton(String(localized: "卸载", bundle: .module)) {
                         unlinkCLI()
                     }
                 }
                 if let revealURL {
-                    AssistantPillButton(String(localized: "打开目录", bundle: .module)) {
+                    SettingsActionButton(String(localized: "打开目录", bundle: .module)) {
                         NSWorkspace.shared.activateFileViewerSelecting([revealURL])
                     }
                 }
-                AssistantPillButton(String(localized: "拷贝路径", bundle: .module), isEnabled: isCLIReadyForCopy) {
+                SettingsActionButton(String(localized: "拷贝路径", bundle: .module), isEnabled: isCLIReadyForCopy) {
                     copyCLINote(cliPath, note: String(localized: "已拷贝 CLI 路径", bundle: .module))
                 }
             }
@@ -201,7 +201,7 @@ struct SettingsAssistantForm: View {
                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
                 .foregroundStyle(FluidTheme.ColorPalette.ACCENT)
             Spacer(minLength: FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
-            AssistantPillButton(String(localized: "拷贝 export", bundle: .module)) {
+            SettingsActionButton(String(localized: "拷贝 export", bundle: .module)) {
                 copyCLINote(
                     AssistantCLILinker.PATH_EXPORT_COMMAND,
                     note: String(localized: "已拷贝 PATH 导出命令", bundle: .module)
@@ -224,10 +224,10 @@ struct SettingsAssistantForm: View {
                     .foregroundStyle(FluidTheme.Ink.primary)
                 AssistantStatusPill(label: badge.label, color: badge.color)
                 Spacer(minLength: FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
-                AssistantPillButton(String(localized: "拷贝 JSON", bundle: .module), isEnabled: isMCPReadyForCopy) {
+                SettingsActionButton(String(localized: "拷贝 JSON", bundle: .module), isEnabled: isMCPReadyForCopy) {
                     copyMCPConfig(scope: .cli)
                 }
-                AssistantPillButton(String(localized: "拷贝路径", bundle: .module), isEnabled: isMCPReadyForCopy) {
+                SettingsActionButton(String(localized: "拷贝路径", bundle: .module), isEnabled: isMCPReadyForCopy) {
                     copyCLINote(mcpPath, note: String(localized: "已拷贝 MCP 路径", bundle: .module))
                 }
             }
@@ -254,10 +254,10 @@ struct SettingsAssistantForm: View {
                 AssistantStatusPill(label: badge.label, color: badge.color)
                 Spacer(minLength: FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
                 if let fileURL = skillFileURL, !isSkillTranslocated {
-                    AssistantPillButton(String(localized: "打开目录", bundle: .module)) {
+                    SettingsActionButton(String(localized: "打开目录", bundle: .module)) {
                         NSWorkspace.shared.activateFileViewerSelecting([fileURL])
                     }
-                    AssistantPillButton(String(localized: "拷贝路径", bundle: .module)) {
+                    SettingsActionButton(String(localized: "拷贝路径", bundle: .module)) {
                         copyCLINote(fileURL.path, note: String(localized: "已拷贝 SKILL.md 路径", bundle: .module))
                     }
                 }
@@ -282,14 +282,14 @@ struct SettingsAssistantForm: View {
                 SettingsFootnote(text: String(localized: "Skill 以软链安装，仅移除指向当前应用的链接；MCP 仅写入 Cursor / Gemini 的合法 JSON，Claude / Codex 复制官方命令。", bundle: .module))
                 HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                     Spacer(minLength: 0)
-                    AssistantPillButton(
+                    SettingsActionButton(
                         String(localized: "安装至已检测", bundle: .module),
                         isProminent: canBatchInstall,
                         isEnabled: canBatchInstall
                     ) {
                         installDetectedSkills()
                     }
-                    AssistantPillButton(String(localized: "刷新", bundle: .module)) {
+                    SettingsActionButton(String(localized: "刷新", bundle: .module)) {
                         refreshState(probeShell: true)
                     }
                 }
@@ -337,20 +337,20 @@ struct SettingsAssistantForm: View {
                 AssistantStatusPill(label: badge.label, color: badge.color)
                 Spacer(minLength: FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
                 if snapshot.skillStatus == .notInstalled {
-                    AssistantPillButton(String(localized: "安装", bundle: .module)) {
+                    SettingsActionButton(String(localized: "安装", bundle: .module)) {
                         installSkill(snapshot.id)
                     }
                 } else if snapshot.skillStatus == .dangling {
-                    AssistantPillButton(String(localized: "修复", bundle: .module)) {
+                    SettingsActionButton(String(localized: "修复", bundle: .module)) {
                         installSkill(snapshot.id)
                     }
                 } else if snapshot.skillStatus == .installed {
-                    AssistantPillButton(String(localized: "卸载", bundle: .module)) {
+                    SettingsActionButton(String(localized: "卸载", bundle: .module)) {
                         uninstallSkill(snapshot.id)
                     }
                 }
                 if let revealURL {
-                    AssistantPillButton(String(localized: "打开目录", bundle: .module)) {
+                    SettingsActionButton(String(localized: "打开目录", bundle: .module)) {
                         NSWorkspace.shared.activateFileViewerSelecting([revealURL])
                     }
                 }
@@ -378,21 +378,21 @@ struct SettingsAssistantForm: View {
                     AssistantStatusPill(label: badge.label, color: badge.color)
                     Spacer(minLength: FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
                     if snapshot.mcpStatus == .notConfigured {
-                        AssistantPillButton(String(localized: "安装", bundle: .module)) {
+                        SettingsActionButton(String(localized: "安装", bundle: .module)) {
                             installMCP(snapshot.id)
                         }
                     } else if snapshot.mcpStatus == .configured {
-                        AssistantPillButton(String(localized: "卸载", bundle: .module)) {
+                        SettingsActionButton(String(localized: "卸载", bundle: .module)) {
                             uninstallMCP(snapshot.id)
                         }
                     }
                     if let configURL = snapshot.mcpConfigURL,
                        let revealURL = existingRevealURL(for: configURL) {
-                        AssistantPillButton(String(localized: "打开目录", bundle: .module)) {
+                        SettingsActionButton(String(localized: "打开目录", bundle: .module)) {
                             NSWorkspace.shared.activateFileViewerSelecting([revealURL])
                         }
                     }
-                    AssistantPillButton(String(localized: "拷贝 JSON", bundle: .module), isEnabled: isMCPReadyForCopy) {
+                    SettingsActionButton(String(localized: "拷贝 JSON", bundle: .module), isEnabled: isMCPReadyForCopy) {
                         copyMCPConfig(scope: .agents)
                     }
                 case .cliCommand:
@@ -407,7 +407,7 @@ struct SettingsAssistantForm: View {
                     }
                     Spacer(minLength: FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
                     if let command = AssistantAgentIntegration.mcpAddCommand(for: snapshot.id, mcpPath: mcpPath) {
-                        AssistantPillButton(String(localized: "拷贝命令", bundle: .module), isEnabled: isMCPReadyForCopy) {
+                        SettingsActionButton(String(localized: "拷贝命令", bundle: .module), isEnabled: isMCPReadyForCopy) {
                             copyAgentNote(
                                 command,
                                 note: String(localized: "已拷贝 \(snapshot.displayName) MCP 添加命令", bundle: .module)
@@ -415,14 +415,14 @@ struct SettingsAssistantForm: View {
                         }
                     }
                     if snapshot.id == .codex {
-                        AssistantPillButton(String(localized: "拷贝 TOML", bundle: .module), isEnabled: isMCPReadyForCopy) {
+                        SettingsActionButton(String(localized: "拷贝 TOML", bundle: .module), isEnabled: isMCPReadyForCopy) {
                             copyAgentNote(
                                 AssistantAgentIntegration.codexTOMLSnippet(mcpPath: mcpPath),
                                 note: String(localized: "已拷贝 Codex TOML 配置", bundle: .module)
                             )
                         }
                     } else if snapshot.id == .claude {
-                        AssistantPillButton(String(localized: "拷贝 JSON", bundle: .module), isEnabled: isMCPReadyForCopy) {
+                        SettingsActionButton(String(localized: "拷贝 JSON", bundle: .module), isEnabled: isMCPReadyForCopy) {
                             copyMCPConfig(scope: .agents)
                         }
                     }
@@ -437,7 +437,7 @@ struct SettingsAssistantForm: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
-                    AssistantPillButton(String(localized: "拷贝 JSON", bundle: .module), isEnabled: isMCPReadyForCopy) {
+                    SettingsActionButton(String(localized: "拷贝 JSON", bundle: .module), isEnabled: isMCPReadyForCopy) {
                         copyMCPConfig(scope: .agents)
                     }
                 }

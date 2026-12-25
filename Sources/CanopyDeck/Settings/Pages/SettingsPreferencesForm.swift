@@ -84,7 +84,7 @@ struct SettingsPreferencesForm: View {
                     .fixedSize()
                 }
             }
-            SettingsFootnote(text: String(localized: "隐藏 Dock 图标打开后，平时不在 Dock 显示。设置窗口打开时会暂时出现，方便使用顶部菜单。", bundle: .module))
+            SettingsFootnote(text: String(localized: "隐藏 Dock 图标打开后，平时不在 Dock 显示。主窗口打开时会暂时出现，方便使用顶部菜单。", bundle: .module))
         }
     }
 

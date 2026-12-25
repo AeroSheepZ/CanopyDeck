@@ -397,148 +397,99 @@ public struct ProjectsWindowView: View {
     }
 
     private var headerBar: some View {
-        HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+        VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_SPACING) {
             HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                    .foregroundStyle(FluidTheme.Ink.caption)
-                TextField(
-                    "",
-                    text: $query,
-                    prompt: Text("搜索目录名、包名、路径或脚本", bundle: .module)
-                )
-                .textFieldStyle(.plain)
-                .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
-                .foregroundStyle(FluidTheme.Ink.primary)
-                if !query.isEmpty {
-                    Button {
-                        query = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                            .foregroundStyle(FluidTheme.Ink.caption)
+                HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                        .foregroundStyle(FluidTheme.Ink.caption)
+                    TextField(
+                        "",
+                        text: $query,
+                        prompt: Text("搜索目录名、包名、路径或脚本", bundle: .module)
+                    )
+                    .textFieldStyle(.plain)
+                    .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
+                    .foregroundStyle(FluidTheme.Ink.primary)
+                    if !query.isEmpty {
+                        Button {
+                            query = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                                .foregroundStyle(FluidTheme.Ink.caption)
+                        }
+                        .buttonStyle(PressButtonStyle())
+                        .help(String(localized: "清空搜索", bundle: .module))
+                        .accessibilityLabel(String(localized: "清空搜索", bundle: .module))
                     }
-                    .buttonStyle(PressButtonStyle())
-                    .help(String(localized: "清空搜索", bundle: .module))
-                    .accessibilityLabel(String(localized: "清空搜索", bundle: .module))
+                }
+                .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
+                .frame(maxWidth: .infinity)
+                .frame(height: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT)
+                .background(FluidTheme.Surface.card)
+                .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+
+                WorkbenchToolbarButton(
+                    systemName: "plus",
+                    title: String(localized: "自定义", bundle: .module),
+                    isActive: false,
+                    isEnabled: viewModel.isServiceAvailable,
+                    help: String(localized: "添加自定义服务", bundle: .module)
+                ) {
+                    editingCustomService = CustomServiceSheetRequest(spec: nil)
+                }
+
+                WorkbenchToolbarButton(
+                    systemName: "folder",
+                    title: String(localized: "目录", bundle: .module),
+                    isActive: showDirectoryBar,
+                    isEnabled: true,
+                    help: showDirectoryBar
+                        ? String(localized: "收起扫描目录", bundle: .module)
+                        : String(localized: "展开扫描目录", bundle: .module)
+                ) {
+                    showDirectoryBar.toggle()
+                }
+
+                HoverIconButton(
+                    systemName: "arrow.clockwise",
+                    help: String(localized: "刷新服务", bundle: .module),
+                    spinning: viewModel.busyKeys.contains("refresh"),
+                    disabled: viewModel.busyKeys.contains("refresh") || !viewModel.isServiceAvailable,
+                    frameSize: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT,
+                    filledBackground: true
+                ) {
+                    viewModel.refreshServices()
                 }
             }
-            .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
-            .frame(height: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT)
-            .background(FluidTheme.Surface.card)
-            .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
 
-            HStack(spacing: FluidTheme.Panel.KEYCAP_SPACING) {
-                ForEach(RunFilter.allCases, id: \.self) { option in
-                    let selected = runFilter == option
-                    Button {
-                        runFilter = option
-                    } label: {
-                        Text(option.title)
-                            .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: selected ? .semibold : .regular))
-                            .foregroundStyle(selected ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
-                            .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING + 1)
-                            .frame(height: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT - 4)
-                            .background {
-                                if selected {
-                                    RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                                        .fill(FluidTheme.Surface.selected)
-                                }
-                            }
-                            .contentShape(Rectangle())
+            HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                HStack(spacing: FluidTheme.Panel.KEYCAP_SPACING) {
+                    ForEach(RunFilter.allCases, id: \.self) { option in
+                        WorkbenchFilterChip(
+                            title: option.title,
+                            selected: runFilter == option
+                        ) {
+                            runFilter = option
+                        }
                     }
-                    .buttonStyle(PressButtonStyle())
-                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
-            }
-            .padding(2)
-            .frame(height: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT)
-            .background(FluidTheme.Surface.card)
-            .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
-
-            Picker("", selection: $pmFilter) {
-                Text("全部运行器", bundle: .module).tag(PackageManagerKind?.none)
-                Text("bun").tag(Optional(PackageManagerKind.bun))
-                Text("pnpm").tag(Optional(PackageManagerKind.pnpm))
-                Text("yarn").tag(Optional(PackageManagerKind.yarn))
-                Text("npm").tag(Optional(PackageManagerKind.npm))
-                Text("custom").tag(Optional(PackageManagerKind.custom))
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .controlSize(.small)
-            .frame(width: FluidTheme.Dimension.PROJECTS_PM_PICKER_WIDTH)
-
-            Button {
-                editingCustomService = CustomServiceSheetRequest(spec: nil)
-            } label: {
-                HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
-                    Image(systemName: "plus")
-                        .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .medium))
-                    Text("自定义", bundle: .module)
-                        .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
-                }
-                .foregroundStyle(viewModel.isServiceAvailable ? FluidTheme.Ink.primary : FluidTheme.Ink.disabled)
-                .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
+                .padding(2)
                 .frame(height: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT)
-                .background(
-                    RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                        .fill(FluidTheme.Surface.card)
-                )
-            }
-            .buttonStyle(PressButtonStyle())
-            .disabled(!viewModel.isServiceAvailable)
-            .help(String(localized: "添加自定义服务", bundle: .module))
+                .background(FluidTheme.Surface.card)
+                .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+                .fixedSize(horizontal: true, vertical: false)
 
-            Button {
-                showDirectoryBar.toggle()
-            } label: {
-                HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
-                    Image(systemName: "folder")
-                        .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .medium))
-                    Text("目录", bundle: .module)
-                        .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
-                }
-                .foregroundStyle(showDirectoryBar ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
-                .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
-                .frame(height: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT)
-                .background(
-                    RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                        .fill(showDirectoryBar ? FluidTheme.Surface.selected : FluidTheme.Surface.card)
-                )
-            }
-            .buttonStyle(PressButtonStyle())
-            .help(showDirectoryBar
-                ? String(localized: "收起扫描目录", bundle: .module)
-                : String(localized: "展开扫描目录", bundle: .module))
+                RunnerFilterMenu(selection: $pmFilter)
 
-            HoverIconButton(
-                systemName: "arrow.clockwise",
-                help: String(localized: "刷新服务", bundle: .module),
-                spinning: viewModel.busyKeys.contains("refresh"),
-                disabled: viewModel.busyKeys.contains("refresh") || !viewModel.isServiceAvailable,
-                frameSize: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT,
-                filledBackground: true
-            ) {
-                viewModel.refreshServices()
+                Spacer(minLength: 0)
             }
         }
     }
 
     private func actionButton(_ title: String, prominent: Bool = false, disabled: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
-                .foregroundStyle(prominent ? FluidTheme.ColorPalette.ON_ACCENT : FluidTheme.Ink.primary)
-                .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
-                .padding(.vertical, FluidTheme.Panel.ACTION_CHIP_VERTICAL_PADDING)
-                .background(
-                    RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                        .fill(prominent ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Surface.action)
-                )
-        }
-        .buttonStyle(PressButtonStyle())
-        .disabled(disabled)
+        WorkbenchActionButton(title, prominent: prominent, disabled: disabled, action: action)
     }
 
     private var directoryBar: some View {
@@ -573,6 +524,7 @@ public struct ProjectsWindowView: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .textSelection(.enabled)
+                            .help(directory)
                         Spacer(minLength: 0)
                         actionButton(String(localized: "移除", bundle: .module)) {
                             ServiceDirectoryPicker.removeDirectory(directory, from: settingsStore)
@@ -1371,5 +1323,185 @@ private struct ScriptLaunchChipView: View {
                 viewModel.setDefaultScript(script, for: project)
             }
         }
+    }
+}
+
+private struct WorkbenchActionButton: View {
+    let title: String
+    let prominent: Bool
+    let disabled: Bool
+    let action: () -> Void
+    @State private var isHovering = false
+
+    init(_ title: String, prominent: Bool = false, disabled: Bool = false, action: @escaping () -> Void) {
+        self.title = title
+        self.prominent = prominent
+        self.disabled = disabled
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
+                .foregroundStyle(
+                    disabled
+                        ? FluidTheme.Ink.disabled
+                        : (prominent ? FluidTheme.ColorPalette.ON_ACCENT : FluidTheme.Ink.primary)
+                )
+                .lineLimit(1)
+                .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
+                .padding(.vertical, FluidTheme.Panel.ACTION_CHIP_VERTICAL_PADDING + 1)
+                .background(
+                    RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                        .fill(
+                            prominent && !disabled
+                                ? FluidTheme.ColorPalette.ACCENT
+                                : (isHovering && !disabled ? FluidTheme.Surface.selected : FluidTheme.Surface.action)
+                        )
+                )
+                .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .buttonStyle(PressButtonStyle())
+        .disabled(disabled)
+        .onHover { isHovering = $0 }
+    }
+}
+
+private struct WorkbenchToolbarButton: View {
+    let systemName: String
+    let title: String
+    let isActive: Bool
+    let isEnabled: Bool
+    let help: String
+    let action: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+                Image(systemName: systemName)
+                    .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .medium))
+                Text(title)
+                    .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(
+                !isEnabled
+                    ? FluidTheme.Ink.disabled
+                    : (isActive || isHovering ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
+            )
+            .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
+            .frame(height: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT)
+            .background(
+                RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                    .fill(
+                        isActive
+                            ? FluidTheme.Surface.selected
+                            : (isHovering && isEnabled ? FluidTheme.Surface.action : FluidTheme.Surface.card)
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .buttonStyle(PressButtonStyle())
+        .disabled(!isEnabled)
+        .onHover { isHovering = $0 }
+        .help(help)
+    }
+}
+
+private struct WorkbenchFilterChip: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected || isHovering ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
+                .lineLimit(1)
+                .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING + 1)
+                .frame(height: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT - 4)
+                .background {
+                    if selected {
+                        RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
+                            .fill(FluidTheme.Surface.selected)
+                    } else if isHovering {
+                        RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
+                            .fill(FluidTheme.Surface.action)
+                    }
+                }
+                .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .buttonStyle(PressButtonStyle())
+        .onHover { isHovering = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private struct RunnerFilterMenu: View {
+    @Binding var selection: PackageManagerKind?
+    @State private var isHovering = false
+
+    private let options: [PackageManagerKind] = [.bun, .pnpm, .yarn, .npm, .custom]
+
+    private var labelTitle: String {
+        selection?.rawValue ?? String(localized: "全部运行器", bundle: .module)
+    }
+
+    var body: some View {
+        Menu {
+            Button {
+                selection = nil
+            } label: {
+                if selection == nil {
+                    Label(String(localized: "全部运行器", bundle: .module), systemImage: "checkmark")
+                } else {
+                    Text("全部运行器", bundle: .module)
+                }
+            }
+            Divider()
+            ForEach(options, id: \.self) { kind in
+                Button {
+                    selection = kind
+                } label: {
+                    if selection == kind {
+                        Label(kind.rawValue, systemImage: "checkmark")
+                    } else {
+                        Text(kind.rawValue)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+                Text(labelTitle)
+                    .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: selection == nil ? .regular : .medium))
+                    .foregroundStyle(selection != nil || isHovering ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: FluidTheme.Dimension.SERVICES_COMPACT_ICON_FONT_SIZE, weight: .semibold))
+                    .foregroundStyle(FluidTheme.Ink.caption)
+            }
+            .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
+            .frame(minWidth: FluidTheme.Dimension.PROJECTS_PM_PICKER_WIDTH)
+            .frame(height: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT)
+            .background(
+                RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                    .fill(isHovering ? FluidTheme.Surface.action : FluidTheme.Surface.card)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize(horizontal: true, vertical: false)
+        .onHover { isHovering = $0 }
+        .accessibilityLabel(labelTitle)
     }
 }

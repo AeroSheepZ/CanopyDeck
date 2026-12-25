@@ -101,19 +101,9 @@ struct PluginSettingsCard: View {
 
     private func orderButton(systemName: String, label: String, earlier: Bool) -> some View {
         let enabled = kernel.canMovePlugin(pluginID, earlier: earlier)
-        return Button {
+        return PluginOrderButton(systemName: systemName, label: label, enabled: enabled) {
             kernel.movePlugin(pluginID, earlier: earlier)
-        } label: {
-            Image(systemName: systemName)
-                .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
-                .foregroundStyle(enabled ? FluidTheme.Ink.secondary : FluidTheme.Ink.disabled)
-                .frame(width: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE + FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
-                .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(PressButtonStyle())
-        .disabled(!enabled)
-        .accessibilityLabel(label)
     }
 
     private var headerLabel: some View {
@@ -139,7 +129,7 @@ struct PluginSettingsCard: View {
         if let page {
             SettingsInsetLabel(String(localized: "偏好", bundle: .module))
             ForEach(page.fields) { field in
-                fieldRow(field)
+                fieldRow(field, showsDivider: (isPluginEnabled && showsOpenShortcut) || field.id != page.fields.last?.id)
                     .disabled(!isPluginEnabled)
             }
             if !isPluginEnabled {
@@ -298,10 +288,10 @@ struct PluginSettingsCard: View {
     }
 
     @ViewBuilder
-    private func fieldRow(_ field: PluginPreferenceField) -> some View {
+    private func fieldRow(_ field: PluginPreferenceField, showsDivider: Bool) -> some View {
         switch field {
         case .toggle(let id, let label, let defaultValue):
-            SettingsRow(label, isEnabled: isPluginEnabled) {
+            SettingsRow(label, isEnabled: isPluginEnabled, showsDivider: showsDivider) {
                 Toggle("", isOn: boolBinding(fieldID: id, defaultValue: defaultValue))
                     .toggleStyle(.switch)
                     .labelsHidden()
@@ -309,7 +299,7 @@ struct PluginSettingsCard: View {
             }
         case .stepper(let id, let label, let min, let max, let step, let defaultValue):
             let binding = numberBinding(fieldID: id, defaultValue: defaultValue)
-            SettingsRow(label, isEnabled: isPluginEnabled) {
+            SettingsRow(label, isEnabled: isPluginEnabled, showsDivider: showsDivider) {
                 Stepper(value: binding, in: min...max, step: step) {
                     Text(numberText(binding.wrappedValue))
                         .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, design: .monospaced))
@@ -318,7 +308,7 @@ struct PluginSettingsCard: View {
                 .disabled(!isPluginEnabled)
             }
         case .text(let id, let label, let placeholder, let defaultValue):
-            SettingsRow(label, isEnabled: isPluginEnabled) {
+            SettingsRow(label, isEnabled: isPluginEnabled, showsDivider: showsDivider) {
                 TextField("", text: textBinding(fieldID: id, defaultValue: defaultValue), prompt: Text(placeholder))
                     .textFieldStyle(.plain)
                     .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
@@ -327,7 +317,7 @@ struct PluginSettingsCard: View {
                     .disabled(!isPluginEnabled)
             }
         case .secure(let id, let label, let placeholder):
-            SettingsRow(label, isEnabled: isPluginEnabled) {
+            SettingsRow(label, isEnabled: isPluginEnabled, showsDivider: showsDivider) {
                 SecureField("", text: secureBinding(fieldID: id), prompt: Text(placeholder))
                     .textFieldStyle(.plain)
                     .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
@@ -336,7 +326,7 @@ struct PluginSettingsCard: View {
                     .disabled(!isPluginEnabled)
             }
         case .picker(let id, let label, let options, let defaultValue):
-            SettingsRow(label, isEnabled: isPluginEnabled) {
+            SettingsRow(label, isEnabled: isPluginEnabled, showsDivider: showsDivider) {
                 Picker("", selection: selectionBinding(fieldID: id, options: options, defaultValue: defaultValue)) {
                     ForEach(options) { option in
                         Text(option.label).tag(option.value)
@@ -414,5 +404,35 @@ struct PluginSettingsCard: View {
             return String(Int(value))
         }
         return String(value)
+    }
+}
+
+private struct PluginOrderButton: View {
+    let systemName: String
+    let label: String
+    let enabled: Bool
+    let action: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
+                .foregroundStyle(enabled ? (isHovering ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary) : FluidTheme.Ink.disabled)
+                .frame(
+                    width: FluidTheme.Dimension.SERVICES_INLINE_ICON_SIZE,
+                    height: FluidTheme.Dimension.SERVICES_INLINE_ICON_SIZE
+                )
+                .background(
+                    RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                        .fill(enabled && isHovering ? FluidTheme.Surface.selected : Color.clear)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+        }
+        .buttonStyle(PressButtonStyle())
+        .disabled(!enabled)
+        .onHover { isHovering = $0 }
+        .help(label)
+        .accessibilityLabel(label)
     }
 }

@@ -123,10 +123,11 @@ struct SettingsFootnote: View {
     }
 }
 
-/// 与菜单栏 Popover 对齐的 `6pt` 圆角矩形微底色操作按钮。
+/// 与菜单栏 Popover 对齐的 `6pt` 圆角矩形微底色操作按钮，统一悬停与禁用态。
 struct SettingsActionButton: View {
     let title: String
     let isProminent: Bool
+    let isEnabled: Bool
     let systemImage: String?
     let spins: Bool
     let action: () -> Void
@@ -135,12 +136,14 @@ struct SettingsActionButton: View {
     init(
         _ title: String,
         isProminent: Bool = false,
+        isEnabled: Bool = true,
         systemImage: String? = nil,
         spins: Bool = false,
         action: @escaping () -> Void
     ) {
         self.title = title
         self.isProminent = isProminent
+        self.isEnabled = isEnabled
         self.systemImage = systemImage
         self.spins = spins
         self.action = action
@@ -153,20 +156,29 @@ struct SettingsActionButton: View {
                     ActiveSymbol(systemName: systemImage, active: spins)
                 }
                 Text(title)
+                    .lineLimit(1)
             }
             .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
-            .foregroundStyle(isProminent ? FluidTheme.ColorPalette.ON_ACCENT : FluidTheme.Ink.primary)
+            .foregroundStyle(
+                !isEnabled
+                    ? FluidTheme.Ink.disabled
+                    : (isProminent ? FluidTheme.ColorPalette.ON_ACCENT : FluidTheme.Ink.primary)
+            )
             .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
             .padding(.vertical, FluidTheme.Panel.ACTION_CHIP_VERTICAL_PADDING + 1)
             .background(
                 RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                    .fill(isProminent
-                        ? FluidTheme.ColorPalette.ACCENT
-                        : (isHovering ? FluidTheme.Surface.selected : FluidTheme.Surface.action))
+                    .fill(
+                        isProminent && isEnabled
+                            ? FluidTheme.ColorPalette.ACCENT
+                            : (isHovering && isEnabled ? FluidTheme.Surface.selected : FluidTheme.Surface.action)
+                    )
             )
             .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
         }
+        .fixedSize(horizontal: true, vertical: false)
         .buttonStyle(PressButtonStyle())
+        .disabled(!isEnabled)
         .onHover { isHovering = $0 }
     }
 }

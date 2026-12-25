@@ -143,17 +143,14 @@ struct SettingsWindowView: View {
 
     private var detailPane: some View {
         VStack(spacing: 0) {
+            // 与左侧导航轨保持同一顶部安全带高度，保证两栏基线对齐且可拖动区域完整。
+            Color.clear
+                .frame(height: max(titlebarInset, FluidTheme.Panel.CARD_PADDING))
+                .frame(maxWidth: .infinity)
             if model.destination == .services {
-                // 顶部留出与标题栏对齐的可拖动带，下方直接衔接开发服务工作台。
-                Color.clear
-                    .frame(height: max(titlebarInset * 0.5, FluidTheme.Panel.SECTION_SPACING))
-                    .frame(maxWidth: .infinity)
                 ProjectsWindowView(embedded: true)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
-                Color.clear
-                    .frame(height: max(titlebarInset * 0.5, FluidTheme.Panel.SECTION_SPACING))
-                    .frame(maxWidth: .infinity)
                 settingsDetail
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }

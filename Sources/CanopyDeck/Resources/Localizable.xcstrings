@@ -1862,22 +1862,6 @@
         }
       }
     },
-    "打开后，平时不在 Dock 显示。设置窗口打开时会暂时出现，方便使用顶部菜单。": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "打开后，平时不在 Dock 显示。设置窗口打开时会暂时出现，方便使用顶部菜单。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "When on, the Dock icon stays hidden. It reappears while Settings is open so the menu bar is usable."
-          }
-        }
-      }
-    },
     "打开目录": {
       "localizations": {
         "zh-Hans": {
@@ -4162,19 +4146,19 @@
         }
       }
     },
-    "隐藏 Dock 图标打开后，平时不在 Dock 显示。设置窗口打开时会暂时出现，方便使用顶部菜单。": {
+    "隐藏 Dock 图标打开后，平时不在 Dock 显示。主窗口打开时会暂时出现，方便使用顶部菜单。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "When enabled, CanopyDeck stays hidden from the Dock except while Settings is open."
+            "value": "When enabled, CanopyDeck stays hidden from the Dock except while the main window is open."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "隐藏 Dock 图标打开后，平时不在 Dock 显示。设置窗口打开时会暂时出现，方便使用顶部菜单。"
+            "value": "隐藏 Dock 图标打开后，平时不在 Dock 显示。主窗口打开时会暂时出现，方便使用顶部菜单。"
           }
         }
       }
