@@ -61,7 +61,7 @@ CanopyDeck 是 macOS **菜单栏状态控制面 + 低侵入高频小工具箱**�
 
 - 唯一第三方依赖为 `Sparkle` 2（应用内更新与 `appcast.xml` EdDSA 验签）；其余保持零依赖、网络只用 `URLSession`，兼容 macOS 14.0+，不使用私有 CGS / SkyLight API。
 - 只锁各窗口/面板的 `appearance`，不改 `NSApp.appearance`。外观令牌统一用 `FluidTheme`。
-- 工具在入口先调用 `ProcessLocalization.bootstrapFromEnvironment()`，再发 `hello`。宿主通过 `CANOPY_APPLE_LANGUAGES` 传递语言偏好，工具不改写 `AppleLanguages`。
+- 宿主通过 `CANOPY_APPLE_LANGUAGES` 传递语言偏好；工具只通过 `ProcessLocalization.string` / `resolvedLocale()` 读取，不调用 `applyAppleLanguagesCode`，严禁改写宿主 `AppleLanguages`。
 
 ### 架构边界
 

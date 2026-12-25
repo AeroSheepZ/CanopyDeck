@@ -24,7 +24,6 @@ enum CanopyCLIMain {
     }
 
     static func run(args: [String]) -> Int32 {
-        ProcessLocalization.bootstrapFromEnvironment()
         let invocation: Invocation
         switch parse(args) {
         case .success(let value):

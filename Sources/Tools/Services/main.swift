@@ -22,7 +22,6 @@ enum ServicesToolMain {
     static let SHUTDOWN_FAST_WAIT_SECONDS: TimeInterval = 0.5
 
     static func main() {
-        ProcessLocalization.bootstrapFromEnvironment()
         let rootURL = parseStateDirArgument(CommandLine.arguments)
             ?? CanopySupportPaths.root().appendingPathComponent("Services", isDirectory: true)
 

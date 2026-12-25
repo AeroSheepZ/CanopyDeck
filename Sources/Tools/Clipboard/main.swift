@@ -63,7 +63,6 @@ enum ClipboardToolMain {
     static let historyFileName = "history.json"
 
     static func main() {
-        ProcessLocalization.bootstrapFromEnvironment()
         let peer = ToolPeer.stdio()
         let store = ClipboardStore()
         peer.send(.hello(ToolManifest(
@@ -321,7 +320,7 @@ final class ClipboardStore: @unchecked Sendable {
     private let decoder = JSONDecoder()
     private let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
-        formatter.locale = .current
+        formatter.locale = ProcessLocalization.resolvedLocale()
         formatter.setLocalizedDateFormatFromTemplate("MMMdjm")
         return formatter
     }()

@@ -22,7 +22,6 @@ enum PortsToolMain {
     static let categorySystem = ProcessLocalization.string("系统", bundle: .module)
 
     static func main() {
-        ProcessLocalization.bootstrapFromEnvironment()
         let peer = ToolPeer.stdio()
         let scanQueue = DispatchQueue(label: "com.canopydeck.ports.scan", qos: .utility)
         let stopFlag = AtomicStopFlag()

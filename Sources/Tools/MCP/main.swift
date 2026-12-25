@@ -11,7 +11,6 @@ enum CanopyMCPMain {
     static let TOOL_LIST_TIMEOUT_SECONDS = 2
 
     static func main() {
-        ProcessLocalization.bootstrapFromEnvironment()
         var buffer = Data()
         while let lineResult = readNextLine(from: STDIN_FILENO, buffer: &buffer) {
             switch lineResult {

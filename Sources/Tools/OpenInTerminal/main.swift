@@ -48,7 +48,6 @@ enum OpenInTerminalToolMain {
     }
 
     static func main() {
-        ProcessLocalization.bootstrapFromEnvironment()
         let peer = ToolPeer.stdio()
         let state = ChoiceState()
         peer.send(.hello(ToolManifest(

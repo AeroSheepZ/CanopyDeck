@@ -1,6 +1,6 @@
 import Foundation
 
-/// 工具进程与宿主共用的语言环境键。宿主写入；工具用 `resolvedLanguageCode()` 取文案，
+/// 工具进程与宿主共用的语言环境键。宿主写入；工具用 `resolvedLanguageCode()` / `resolvedLocale()` 读取，
 /// 不要依赖 `String(localized:bundle:)`——工具进程里 `Bundle.module` 的 preferredLocalizations
 /// 不跟随 `AppleLanguages`，且外部工具安装也不会附带资源包。
 public enum ProcessLocalization {
@@ -8,13 +8,8 @@ public enum ProcessLocalization {
     /// 跟随系统时环境变量取值。
     public static let systemToken = "system"
 
-    /// 工具进程入口最先调用：按宿主传入的语言偏好写入本进程 UserDefaults（供日期等 Locale 消费）。
-    public static func bootstrapFromEnvironment() {
-        guard let raw = ProcessInfo.processInfo.environment[environmentKey] else { return }
-        applyAppleLanguagesCode(raw == systemToken ? nil : raw)
-    }
-
-    /// 写入或清除本进程的 AppleLanguages。nil 表示跟随系统。
+    /// 仅限宿主应用写入或清除自身进程的 `AppleLanguages`（nil 表示跟随系统）。
+    /// 禁止在工具进程调用：工具位于 `CanopyDeck.app/Contents/MacOS/` 内，写入会污染宿主偏好文件。
     public static func applyAppleLanguagesCode(_ code: String?) {
         if let code, !code.isEmpty {
             UserDefaults.standard.set([code], forKey: "AppleLanguages")
@@ -48,17 +43,18 @@ public enum ProcessLocalization {
         _ arguments: CVarArg...
     ) -> String {
         let template = lookup(key, bundle: bundle, table: table)
-        return String(format: template, locale: formatLocale(), arguments: arguments)
+        return String(format: template, locale: resolvedLocale(), arguments: arguments)
+    }
+
+    /// 当前进程应使用的 `Locale`（优先遵循 `CANOPY_APPLE_LANGUAGES`，不读写 `UserDefaults`）。
+    public static func resolvedLocale() -> Locale {
+        Locale(identifier: resolvedLanguageCode())
     }
 
     private static func normalize(_ raw: String) -> String {
         if raw.hasPrefix("en") { return "en" }
         if raw.hasPrefix("zh") { return "zh-Hans" }
         return raw
-    }
-
-    private static func formatLocale() -> Locale {
-        Locale(identifier: resolvedLanguageCode())
     }
 
     private static func lookup(_ key: String, bundle: Bundle, table: String) -> String {

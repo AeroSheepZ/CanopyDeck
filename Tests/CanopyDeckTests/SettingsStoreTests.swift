@@ -63,6 +63,38 @@ struct SettingsStoreTests {
         }
     }
 
+    @Test("回归：ProcessLocalization.resolvedLocale 只读环境变量且不写入持久化 AppleLanguages")
+    func testProcessLocalizationResolvedLocaleDoesNotWriteDefaults() {
+        let key = ProcessLocalization.environmentKey
+        let previousEnv = getenv(key).map { String(cString: $0) }
+        func persistentAppleLanguages() -> [String]? {
+            CFPreferencesCopyValue(
+                "AppleLanguages" as CFString,
+                kCFPreferencesCurrentApplication,
+                kCFPreferencesCurrentUser,
+                kCFPreferencesAnyHost
+            ) as? [String]
+        }
+        let beforePersistent = persistentAppleLanguages()
+        defer {
+            if let previousEnv {
+                setenv(key, previousEnv, 1)
+            } else {
+                unsetenv(key)
+            }
+        }
+
+        setenv(key, "en", 1)
+        #expect(ProcessLocalization.resolvedLanguageCode() == "en")
+        #expect(ProcessLocalization.resolvedLocale().identifier == "en")
+
+        setenv(key, "zh-Hans", 1)
+        #expect(ProcessLocalization.resolvedLanguageCode() == "zh-Hans")
+        #expect(ProcessLocalization.resolvedLocale().identifier == "zh-Hans")
+
+        #expect(persistentAppleLanguages() == beforePersistent)
+    }
+
     @Test("回归：恢复默认后语言有变才需要重开进程")
     func testRelaunchPredicateForLanguageRestore() {
         #expect(AppLanguagePreference.shouldRelaunch(from: .english, to: .system))

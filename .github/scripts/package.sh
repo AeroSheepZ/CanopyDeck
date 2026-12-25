@@ -265,6 +265,154 @@ for bin_name in "${APP_NAME}" "${TOOLS[@]}"; do
 done
 "${MACOS_DIR}/canopy" --help > /dev/null
 
+# 校验所有 Localizable.xcstrings 的中英文文案完整（与 RESOURCE_BUNDLES 数量保持唯一真源）
+python3 - "${#RESOURCE_BUNDLES[@]}" <<'PY'
+import glob, json, sys
+
+expected_count = int(sys.argv[1])
+paths = sorted(glob.glob("Sources/**/Localizable.xcstrings", recursive=True))
+if len(paths) != expected_count:
+    print(f"错误：预期 {expected_count} 份 Localizable.xcstrings（与 RESOURCE_BUNDLES 对齐），实际找到 {len(paths)} 份：{paths}", file=sys.stderr)
+    sys.exit(1)
+
+def has_nonblank_text(node):
+    if not isinstance(node, dict):
+        return False
+    has_unit = "stringUnit" in node
+    if has_unit:
+        unit = node.get("stringUnit")
+        val = unit.get("value") if isinstance(unit, dict) else None
+        if not (isinstance(val, str) and bool(val.strip())):
+            return False
+    substitutions = node.get("substitutions")
+    if substitutions is not None:
+        if not isinstance(substitutions, dict) or not substitutions:
+            return False
+        if not all(has_nonblank_text(sub) for sub in substitutions.values()):
+            return False
+    variations = node.get("variations")
+    if variations is not None:
+        if not isinstance(variations, dict) or not variations:
+            return False
+        leaves = []
+        for group in variations.values():
+            if not isinstance(group, dict) or not group:
+                return False
+            for variant in group.values():
+                leaves.append(has_nonblank_text(variant))
+        if not (bool(leaves) and all(leaves)):
+            return False
+        return True
+    return has_unit
+
+errors = []
+for path in paths:
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    src_lang = data.get("sourceLanguage")
+    strings = data.get("strings")
+    if not isinstance(strings, dict):
+        errors.append(f"{path}: 缺少 strings 字典")
+        continue
+    for key, entry in strings.items():
+        if not key or not isinstance(entry, dict):
+            continue
+        if entry.get("extractionState") == "stale" or entry.get("shouldTranslate") is False:
+            continue
+        locs = entry.get("localizations")
+        locs = locs if isinstance(locs, dict) else {}
+        zh_node = locs.get("zh-Hans")
+        en_node = locs.get("en")
+        if zh_node is not None:
+            if not has_nonblank_text(zh_node):
+                errors.append(f"{path}: zh-Hans 文案为空或结构异常 -> {key!r}")
+        elif src_lang != "zh-Hans":
+            errors.append(f"{path}: 缺少 zh-Hans -> {key!r}")
+        if not has_nonblank_text(en_node):
+            errors.append(f"{path}: 缺少或空白 en -> {key!r}")
+
+if errors:
+    for msg in errors:
+        print(f"错误：{msg}", file=sys.stderr)
+    sys.exit(1)
+print(f"==> 本地化校验通过（{len(paths)} 份 Localizable.xcstrings）")
+PY
+
+# 校验 CanopyMCP 在无宿主场景下可正常启动，完成 initialize 握手、实测 Bundle.module 英文文案加载，且不污染宿主 AppleLanguages
+python3 - "${MACOS_DIR}/CanopyMCP" "${BUNDLE_ID}" <<'PY'
+import json, os, plistlib, subprocess, sys
+
+mcp_bin = sys.argv[1]
+bundle_id = sys.argv[2]
+host_plist = os.path.expanduser(f"~/Library/Preferences/{bundle_id}.plist")
+
+def read_apple_languages(path):
+    if not os.path.exists(path):
+        return (False, None)
+    with open(path, "rb") as fh:
+        data = plistlib.load(fh)
+    return (True, data.get("AppleLanguages"))
+
+before = read_apple_languages(host_plist)
+requests = [
+    {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-11-25",
+            "capabilities": {},
+            "clientInfo": {"name": "smoke", "version": "0"},
+        },
+    },
+    {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "__smoke_bundle__",
+    },
+]
+env = dict(os.environ)
+env["CANOPY_APPLE_LANGUAGES"] = "en"
+proc = subprocess.run(
+    [mcp_bin],
+    input="\n".join(json.dumps(r) for r in requests) + "\n",
+    env=env,
+    text=True,
+    capture_output=True,
+    timeout=10,
+)
+after = read_apple_languages(host_plist)
+if after != before:
+    print(f"错误：CanopyMCP 改写了宿主偏好 {host_plist} 的 AppleLanguages：{before!r} -> {after!r}", file=sys.stderr)
+    sys.exit(1)
+if proc.returncode != 0:
+    print(f"错误：CanopyMCP 烟雾测试退出码 {proc.returncode}，stderr={proc.stderr!r}", file=sys.stderr)
+    sys.exit(1)
+lines = [line for line in proc.stdout.splitlines() if line.strip()]
+if len(lines) != 2:
+    print(f"错误：CanopyMCP 预期返回 2 行 JSON-RPC，实际 {len(lines)} 行：{proc.stdout!r}", file=sys.stderr)
+    sys.exit(1)
+by_id = {json.loads(line).get("id"): json.loads(line) for line in lines}
+init_resp = by_id.get(1) or {}
+result = init_resp.get("result") or {}
+server_info = result.get("serverInfo") or {}
+version = str(server_info.get("version", ""))
+if (
+    init_resp.get("error") is not None
+    or result.get("protocolVersion") != "2025-11-25"
+    or server_info.get("name") != "canopydeck"
+    or not version.isdigit()
+):
+    print(f"错误：CanopyMCP initialize 响应异常：{init_resp!r}", file=sys.stderr)
+    sys.exit(1)
+err_resp = by_id.get(2) or {}
+err = err_resp.get("error") or {}
+if err.get("code") != -32601 or err.get("message") != "Unknown method":
+    print(f"错误：CanopyMCP Bundle.module 本地化烟雾测试异常：{err_resp!r}", file=sys.stderr)
+    sys.exit(1)
+print(f"==> CanopyMCP 握手、Bundle.module 本地化与零偏好污染校验通过（protocol={result['protocolVersion']}, serverVersion={version}）")
+PY
+
 # 可选公证（仅当配置了 App Store Connect API Key 时执行）
 NOTARIZED=0
 if [[ -n "${APPLE_API_KEY_PATH:-}" && -n "${APPLE_API_KEY_ID:-}" && -n "${APPLE_API_ISSUER_ID:-}" ]]; then
@@ -293,7 +441,7 @@ ditto -c -k --keepParent --norsrc --noextattr "${APP_BUNDLE}" "${ZIP_PATH}"
 DMG_STAGE="$(mktemp -d)"
 ditto "${APP_BUNDLE}" "${DMG_STAGE}/${APP_NAME}.app"
 ln -s /Applications "${DMG_STAGE}/Applications"
-hdiutil create -volname "${APP_NAME}" -srcfolder "${DMG_STAGE}" -ov -format UDZO "${DMG_PATH}" > /dev/null
+diskutil image create from --format UDZO --volumeName "${APP_NAME}" "${DMG_STAGE}" "${DMG_PATH}" > /dev/null
 python3 -c 'import shutil, sys; shutil.rmtree(sys.argv[1], ignore_errors=True)' "${DMG_STAGE}"
 
 if [[ "${NOTARIZED}" -eq 1 ]]; then
