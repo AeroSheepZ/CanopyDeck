@@ -232,4 +232,142 @@ struct ControlWireTests {
         )
         #expect(invalidLogsResp.error?.code == .invalidRequest)
     }
+
+    @Test("异常退出列表在 logs 关闭时剥离 errorTail，dismiss 受 stop 授权控制且协议 v6 往返一致")
+    @MainActor
+    func testServiceExitsAndLogOptionsControlPlane() async throws {
+        let exitRecord = ExitedServiceRecord(
+            serviceID: "0123456789abcdef",
+            projectName: "demo",
+            projectPath: "/tmp/demo",
+            script: "dev",
+            packageManager: .npm,
+            startedBy: .user,
+            startedAt: 100,
+            exitedAt: 120,
+            exitCode: 1,
+            signal: nil,
+            exitReason: .exitedNonZero,
+            logPath: "/tmp/demo.log",
+            errorTail: ["boom"]
+        )
+        let exitsResp = ControlResponse.success(id: "ex-1", payload: .serviceExits([exitRecord]))
+        let exitsJSON = ControlClient.encodeCompactJSON(exitsResp)
+        let exitsDecoded = try JSONDecoder().decode(ControlResponse.self, from: Data(exitsJSON.utf8))
+        #expect(exitsDecoded == exitsResp)
+
+        let logTail = ServiceLogTail(
+            serviceID: "0123456789abcdef",
+            logPath: "/tmp/demo.log",
+            lines: ["ERROR boom"],
+            nextOffset: 128,
+            didReset: true
+        )
+        let logTailDecoded = try JSONDecoder().decode(ServiceLogTail.self, from: JSONEncoder().encode(logTail))
+        #expect(logTailDecoded == logTail)
+
+        let legacyLogTail = try JSONDecoder().decode(
+            ServiceLogTail.self,
+            from: Data("{\"serviceID\":\"0123456789abcdef\",\"logPath\":\"/tmp/a.log\",\"lines\":[\"hi\"]}".utf8)
+        )
+        #expect(legacyLogTail.nextOffset == 0)
+        #expect(!legacyLogTail.didReset)
+
+        let kernel = Kernel()
+        kernel.settingsProvider = {
+            UserSettings(assistantHiddenCommandIDs: [AssistantCommandPolicy.servicesLogs])
+        }
+        var capturedLogPaths: [String] = []
+        kernel.replaceCommands(owner: BuiltInPluginIDs.services, with: [
+            CommandContribution(id: AssistantCommandPolicy.servicesRefresh, ownerID: BuiltInPluginIDs.services, title: "刷新", systemImage: "arrow.clockwise") { _ in
+                CommandRunResult(message: "ok", isFailure: false)
+            },
+            CommandContribution(id: AssistantCommandPolicy.servicesStop, ownerID: BuiltInPluginIDs.services, title: "停止", systemImage: "stop.circle") { _ in
+                CommandRunResult(message: "stopped", isFailure: false)
+            },
+            CommandContribution(id: AssistantCommandPolicy.servicesExitDismiss, ownerID: BuiltInPluginIDs.services, title: "忽略", systemImage: "checkmark.circle", listed: false) { _ in
+                CommandRunResult(message: "dismissed", isFailure: false)
+            },
+            CommandContribution(id: AssistantCommandPolicy.servicesLogs, ownerID: BuiltInPluginIDs.services, title: "日志", systemImage: "doc.text") { ctx in
+                capturedLogPaths = ctx.paths
+                return CommandRunResult(message: "ok", isFailure: false, serviceLogs: logTail)
+            }
+        ])
+        kernel.replaceServicesSnapshot(owner: BuiltInPluginIDs.services, with: ServicesSnapshot(recentExits: [exitRecord]))
+
+        let redacted = await KernelControlServer.handle(
+            request: ControlRequest(id: "e1", op: .listServiceExits),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        if case .serviceExits(let items) = redacted.payload {
+            #expect(items.count == 1)
+            #expect(items[0].errorTail.isEmpty)
+        } else {
+            Issue.record("expected serviceExits payload")
+        }
+
+        kernel.settingsProvider = {
+            UserSettings(assistantHiddenCommandIDs: [])
+        }
+        let full = await KernelControlServer.handle(
+            request: ControlRequest(id: "e2", op: .listServiceExits),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        if case .serviceExits(let items) = full.payload {
+            #expect(items[0].errorTail == ["boom"])
+        } else {
+            Issue.record("expected serviceExits payload")
+        }
+
+        let logResp = await KernelControlServer.handle(
+            request: ControlRequest(id: "l1", op: .readServiceLogs(serviceID: exitRecord.serviceID, lines: 20, grep: "ERROR", sinceOffset: 64, sinceToken: "1:2:3")),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        #expect(logResp.ok)
+        #expect(capturedLogPaths == [exitRecord.serviceID, "20", "64", "ERROR", "1:2:3"])
+
+        let tooLongGrep = await KernelControlServer.handle(
+            request: ControlRequest(id: "l2", op: .readServiceLogs(serviceID: exitRecord.serviceID, lines: nil, grep: String(repeating: "x", count: 201), sinceOffset: nil)),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        #expect(tooLongGrep.error?.code == .invalidRequest)
+
+        let multiByteGrep = "e" + String(repeating: "\u{0301}", count: 120)
+        #expect(multiByteGrep.count == 1)
+        #expect(multiByteGrep.utf8.count > 200)
+        let tooLongUTF8Grep = await KernelControlServer.handle(
+            request: ControlRequest(id: "l3", op: .readServiceLogs(serviceID: exitRecord.serviceID, lines: nil, grep: multiByteGrep, sinceOffset: nil)),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        #expect(tooLongUTF8Grep.error?.code == .invalidRequest)
+
+        let dismissAllowed = await KernelControlServer.handle(
+            request: ControlRequest(id: "d1", op: .dismissServiceExit(serviceID: exitRecord.serviceID)),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        #expect(dismissAllowed.ok)
+
+        kernel.settingsProvider = {
+            UserSettings(assistantHiddenCommandIDs: [AssistantCommandPolicy.servicesStop])
+        }
+        let dismissDenied = await KernelControlServer.handle(
+            request: ControlRequest(id: "d2", op: .dismissServiceExit(serviceID: exitRecord.serviceID)),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        #expect(dismissDenied.error?.code == .commandNotAllowed)
+
+        let callBlocked = await KernelControlServer.handle(
+            request: ControlRequest(id: "c1", op: .callCommand(commandID: AssistantCommandPolicy.servicesExitDismiss, paths: [exitRecord.serviceID])),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        #expect(callBlocked.error?.code == .invalidRequest)
+    }
 }

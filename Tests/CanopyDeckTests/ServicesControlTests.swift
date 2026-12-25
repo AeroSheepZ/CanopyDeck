@@ -1072,4 +1072,283 @@ struct ServicesControlTests {
         #expect(kernel.logs.count == logCountBefore)
         plugin.deactivate()
     }
+
+    @Test("ProjectScriptClassifier 统一语义分类、排序与默认脚本回退")
+    func testProjectScriptClassifier() {
+        let project = ProjectSummary(
+            name: "demo",
+            path: "/tmp/demo",
+            packageManager: .pnpm,
+            scripts: ProjectScriptClassifier.sortScripts([
+                "lint", "build", "build:prod", "dev:mp-weixin", "developer", "dev", "dev-server", "start", "test", "type-check", "clean"
+            ])
+        )
+        #expect(project.scripts.first == "dev")
+        #expect(ProjectScriptClassifier.category(for: "dev") == .dev)
+        #expect(ProjectScriptClassifier.category(for: "dev:mp-weixin") == .dev)
+        #expect(ProjectScriptClassifier.category(for: "dev-server") == .dev)
+        #expect(ProjectScriptClassifier.category(for: "build:prod") == .build)
+        #expect(ProjectScriptClassifier.category(for: "type-check") == .check)
+        #expect(ProjectScriptClassifier.category(for: "developer") == .general)
+        let grouped = ProjectScriptClassifier.grouped(for: project)
+        #expect(grouped.map(\.category) == [.dev, .build, .check, .general])
+        #expect(grouped[0].scripts == ["dev", "start", "dev-server", "dev:mp-weixin"])
+        #expect(grouped[1].scripts == ["build", "build:prod"])
+        #expect(grouped[2].scripts == ["lint", "test", "type-check"])
+        #expect(grouped[3].scripts == ["clean", "developer"])
+
+        #expect(ProjectScriptClassifier.defaultScript(for: project, preferredByProject: [:]) == "dev")
+        #expect(ProjectScriptClassifier.defaultScript(for: project, preferredByProject: [project.id: "dev:mp-weixin"]) == "dev:mp-weixin")
+        #expect(ProjectScriptClassifier.defaultScript(for: project, preferredByProject: [project.id: "deleted-script"]) == "dev")
+
+        let customProject = ProjectSummary(
+            name: "api",
+            path: "/tmp/api",
+            packageManager: .custom,
+            scripts: [CustomServiceSpec.DEFAULT_SCRIPT],
+            customServiceID: "api-1"
+        )
+        let customGrouped = ProjectScriptClassifier.grouped(for: customProject)
+        #expect(customGrouped.count == 1)
+        #expect(customGrouped[0].category == .dev)
+        #expect(customGrouped[0].scripts == [CustomServiceSpec.DEFAULT_SCRIPT])
+
+        // 大小写碰撞时保持确定性字典序（"DEV" < "dev"）。
+        let tiedA = ProjectScriptClassifier.sortScripts(["dev", "DEV"])
+        let tiedB = ProjectScriptClassifier.sortScripts(["DEV", "dev"])
+        #expect(tiedA == tiedB)
+        #expect(tiedA == ["DEV", "dev"])
+    }
+
+    @Test("validatedLogFileURL 仅放行受控日志目录内的普通 .log 文件，拒绝软链/越界/可执行文件")
+    @MainActor
+    func testValidatedLogFileURLRejectsUnsafeTargets() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("canopy_log_check_\(UUID().uuidString)", isDirectory: true)
+        let logsDir = root.appendingPathComponent("Services/logs", isDirectory: true)
+        let outsideDir = root.appendingPathComponent("outside", isDirectory: true)
+        try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outsideDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let validLog = logsDir.appendingPathComponent("0123456789abcdef.log")
+        try "ok\n".write(to: validLog, atomically: true, encoding: .utf8)
+        let cmdFile = logsDir.appendingPathComponent("evil.command")
+        try "#!/bin/sh\necho hi\n".write(to: cmdFile, atomically: true, encoding: .utf8)
+        let outsideLog = outsideDir.appendingPathComponent("other.log")
+        try "secret\n".write(to: outsideLog, atomically: true, encoding: .utf8)
+        let symlinkLog = logsDir.appendingPathComponent("link.log")
+        try FileManager.default.createSymbolicLink(atPath: symlinkLog.path, withDestinationPath: outsideLog.path)
+
+        #expect(ServicesViewModel.validatedLogFileURL(validLog.path, allowedLogsRoot: logsDir) != nil)
+        #expect(ServicesViewModel.validatedLogFileURL("", allowedLogsRoot: logsDir) == nil)
+        #expect(ServicesViewModel.validatedLogFileURL(cmdFile.path, allowedLogsRoot: logsDir) == nil)
+        #expect(ServicesViewModel.validatedLogFileURL(outsideLog.path, allowedLogsRoot: logsDir) == nil)
+        #expect(ServicesViewModel.validatedLogFileURL(symlinkLog.path, allowedLogsRoot: logsDir) == nil)
+    }
+
+    @Test("删除自定义服务与移除扫描目录会清理对应 pinnedProjectIDs 与 lastScriptByProject")
+    @MainActor
+    func testDeleteCustomServiceAndRemoveDirPrunePreferences() {
+        let suiteName = "test.canopydeck.prune.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        let store = SettingsStore(userDefaults: defaults)
+
+        let spec = CustomServiceSpec(id: "svc-a", name: "SvcA", workingDirectory: "/tmp/a", command: "echo a")
+        store.update { settings in
+            settings.serviceScanDirectories = ["/tmp/root-a", "/tmp/root-a/nested"]
+            settings.customServices = [spec]
+            settings.pinnedProjectIDs = [spec.projectID, "/tmp/root-a/app1", "/tmp/root-a/nested/app2"]
+            settings.lastScriptByProject = [
+                spec.projectID: "run",
+                "/tmp/root-a/app1": "dev",
+                "/tmp/root-a/nested/app2": "start"
+            ]
+        }
+
+        #expect(CustomServiceEditorLogic.delete(spec, runningServices: [], settingsStore: store) == .deleted)
+        #expect(!store.settings.pinnedProjectIDs.contains(spec.projectID))
+        #expect(store.settings.lastScriptByProject[spec.projectID] == nil)
+
+        ServiceDirectoryPicker.removeDirectory("/tmp/root-a", from: store)
+        #expect(!store.settings.pinnedProjectIDs.contains("/tmp/root-a/app1"))
+        #expect(store.settings.lastScriptByProject["/tmp/root-a/app1"] == nil)
+        // 仍被剩余扫描目录 `/tmp/root-a/nested` 覆盖的条目不应被误删。
+        #expect(store.settings.pinnedProjectIDs.contains("/tmp/root-a/nested/app2"))
+        #expect(store.settings.lastScriptByProject["/tmp/root-a/nested/app2"] == "start")
+
+        // 空路径、空格路径或根目录不得误删其他置顶项；剩余扫描目录含空串或根目录时也不得禁用正常裁剪。
+        store.update { settings in
+            settings.serviceScanDirectories = ["", "   ", "/", "/tmp/root-b"]
+            settings.pinnedProjectIDs = ["/tmp/root-b/app3", "/tmp/other/app4"]
+        }
+        ServiceDirectoryPicker.removeDirectory("", from: store)
+        #expect(store.settings.pinnedProjectIDs == ["/tmp/root-b/app3", "/tmp/other/app4"])
+        ServiceDirectoryPicker.removeDirectory("   ", from: store)
+        #expect(store.settings.pinnedProjectIDs == ["/tmp/root-b/app3", "/tmp/other/app4"])
+        ServiceDirectoryPicker.removeDirectory("/", from: store)
+        #expect(store.settings.pinnedProjectIDs == ["/tmp/root-b/app3", "/tmp/other/app4"])
+        store.update { settings in
+            settings.serviceScanDirectories = ["", "/", "/tmp/root-b"]
+        }
+        #expect(store.settings.serviceScanDirectories.contains(""))
+        #expect(store.settings.serviceScanDirectories.contains("/"))
+        ServiceDirectoryPicker.removeDirectory("/tmp/root-b", from: store)
+        #expect(store.settings.pinnedProjectIDs == ["/tmp/other/app4"])
+    }
+
+    @Test("boundedDisplayLine 与 TerminalTextSanitizer 截断 CSI/OSC/ST 转义序列时不泄漏参数文本")
+    func testBoundedDisplayLineStripsPartialEscapeSequence() {
+        let byteLimit = FluidTheme.Dimension.SERVICES_LOG_DISPLAY_LINE_MAX_CHARS * 8
+        let ansiUnit = "\u{1B}[31m"
+        let visiblePrefix = "OK-"
+
+        // 构造字节 4096 恰好落在 `\u{1B}[38;5` 之后（`\u{1B}[38;5` 占 6 字节，故前缀凑到 4090 字节）。
+        let csiTargetPrefixBytes = byteLimit - 6
+        let csiPadCount = (csiTargetPrefixBytes - visiblePrefix.utf8.count) / ansiUnit.utf8.count
+        let csiFillerBytes = csiTargetPrefixBytes - visiblePrefix.utf8.count - csiPadCount * ansiUnit.utf8.count
+        let csiLine = visiblePrefix
+            + String(repeating: ansiUnit, count: csiPadCount)
+            + String(repeating: "x", count: csiFillerBytes)
+            + "\u{1B}[38;5;196mTAIL"
+        let csiSlice = String(decoding: csiLine.utf8.prefix(byteLimit), as: UTF8.self)
+        #expect(csiLine.utf8.count > byteLimit)
+        #expect(csiSlice.hasSuffix("\u{1B}[38;5"))
+        let csiDisplay = ServicePresentationHelper.boundedDisplayLine(csiLine)
+        #expect(csiDisplay.hasPrefix("OK-"))
+        #expect(!csiDisplay.contains("38;5"))
+        #expect(!csiDisplay.contains("\u{1B}"))
+        #expect(csiDisplay.hasSuffix("…"))
+
+        // 构造字节 4096 恰好劈开 OSC 的 ST 终止符（`ESC \`），使预截断结尾为 `\u{1B}]8;;https://example.com\u{1B}`。
+        let partialOSC = "\u{1B}]8;;https://example.com\u{1B}"
+        let oscTargetPrefixBytes = byteLimit - partialOSC.utf8.count
+        let oscPadCount = (oscTargetPrefixBytes - visiblePrefix.utf8.count) / ansiUnit.utf8.count
+        let oscFillerBytes = oscTargetPrefixBytes - visiblePrefix.utf8.count - oscPadCount * ansiUnit.utf8.count
+        let oscLine = visiblePrefix
+            + String(repeating: ansiUnit, count: oscPadCount)
+            + String(repeating: "x", count: oscFillerBytes)
+            + partialOSC + "\\TAIL"
+        let oscSlice = String(decoding: oscLine.utf8.prefix(byteLimit), as: UTF8.self)
+        #expect(oscLine.utf8.count > byteLimit)
+        #expect(oscSlice.hasSuffix(partialOSC))
+        let oscDisplay = ServicePresentationHelper.boundedDisplayLine(oscLine)
+        #expect(oscDisplay.hasPrefix("OK-"))
+        #expect(!oscDisplay.contains("example.com"))
+        #expect(!oscDisplay.contains("8;;"))
+        #expect(!oscDisplay.contains("\u{1B}"))
+        #expect(oscDisplay.hasSuffix("…"))
+
+        // <= 4096 字节路径（如上游 truncateUTF8 1024B 截断后的 errorTail）也必须在源头剥离未闭合 CSI/OSC/ST。
+        #expect(ServicePresentationHelper.boundedDisplayLine("OK-\u{1B}[38;5;196") == "OK-")
+        #expect(ServicePresentationHelper.boundedDisplayLine("OK-\u{1B}]8;;https://example.com") == "OK-")
+        #expect(ServicePresentationHelper.boundedDisplayLine("OK-\u{1B}]8;;https://example.com\u{1B}") == "OK-")
+        // 配对正向用例：完整转义后的正文必须保留，且换行后的正文不得被未闭合 CSI 吞掉。
+        #expect(ServicePresentationHelper.boundedDisplayLine("OK-\u{1B}[31mTAIL\u{1B}[0m") == "OK-TAIL")
+        let newlineSafe = TerminalTextSanitizer.sanitize("A\u{1B}[38;5;196\nKEEP", collapseNewlines: true)
+        #expect(newlineSafe.contains("KEEP"))
+        #expect(!newlineSafe.contains("\u{1B}"))
+    }
+
+    @Test("ProjectsWindowView.resolveSelection 在自定义服务异步同步期间保留新建项选中态")
+    @MainActor
+    func testProjectsWindowResolveSelectionPreservesPendingCustomService() {
+        let existing: ProjectsWindowView.SelectionTarget = .project("/tmp/existing")
+        let pendingID = "\(CustomServiceSpec.ID_PREFIX)new-svc"
+        let pendingTarget: ProjectsWindowView.SelectionTarget = .project(pendingID)
+
+        // 无豁免时（旧行为）会被覆写为 validTargets.first。
+        let withoutPending = ProjectsWindowView.resolveSelection(
+            current: pendingTarget,
+            validTargets: [existing],
+            pendingCustomProjectID: nil,
+            knownProjectIDs: ["/tmp/existing"],
+            customProjectIDs: [pendingID]
+        )
+        #expect(withoutPending.selection == existing)
+        #expect(withoutPending.nextPendingID == nil)
+
+        // 新建后、snapshot.projects 尚未包含时，必须保留选中态并维持 pending。
+        let waitingSync = ProjectsWindowView.resolveSelection(
+            current: pendingTarget,
+            validTargets: [existing],
+            pendingCustomProjectID: pendingID,
+            knownProjectIDs: ["/tmp/existing"],
+            customProjectIDs: [pendingID]
+        )
+        #expect(waitingSync.selection == pendingTarget)
+        #expect(waitingSync.nextPendingID == pendingID)
+
+        // 快照同步到达且满足筛选条件：保留选中并清除 pending。
+        let syncedVisible = ProjectsWindowView.resolveSelection(
+            current: pendingTarget,
+            validTargets: [existing, pendingTarget],
+            pendingCustomProjectID: pendingID,
+            knownProjectIDs: ["/tmp/existing", pendingID],
+            customProjectIDs: [pendingID]
+        )
+        #expect(syncedVisible.selection == pendingTarget)
+        #expect(syncedVisible.nextPendingID == nil)
+
+        // 快照同步到达但被筛选条件排除：清除 pending 并回退至首个有效项。
+        let syncedFilteredOut = ProjectsWindowView.resolveSelection(
+            current: pendingTarget,
+            validTargets: [existing],
+            pendingCustomProjectID: pendingID,
+            knownProjectIDs: ["/tmp/existing", pendingID],
+            customProjectIDs: [pendingID]
+        )
+        #expect(syncedFilteredOut.selection == existing)
+        #expect(syncedFilteredOut.nextPendingID == nil)
+
+        // 同步前已从 customServices 删除：立即清除 pending 并回退至首个有效项。
+        let deletedBeforeSync = ProjectsWindowView.resolveSelection(
+            current: pendingTarget,
+            validTargets: [existing],
+            pendingCustomProjectID: pendingID,
+            knownProjectIDs: ["/tmp/existing"],
+            customProjectIDs: []
+        )
+        #expect(deletedBeforeSync.selection == existing)
+        #expect(deletedBeforeSync.nextPendingID == nil)
+    }
+
+    @Test("ServicesViewModel.pruneStaleState 会清理失效的 recent/search/running 展开态")
+    @MainActor
+    func testPruneStaleStateClearsExpandedProjectKey() {
+        let kernel = Kernel()
+        let vm = ServicesViewModel(kernel: kernel)
+        let project = ProjectSummary(name: "demo", path: "/tmp/demo", packageManager: .npm, scripts: ["dev"])
+        let running = ManagedService(
+            id: "svc-1",
+            projectName: "demo",
+            projectPath: "/tmp/demo",
+            script: "dev",
+            packageManager: .npm,
+            pid: 100,
+            pgid: 100,
+            startTimeSec: 1,
+            startTimeUsec: 0,
+            startedBy: .user,
+            startedAt: 10,
+            logPath: "/tmp/svc-1.log"
+        )
+
+        vm.expandedProjectKey = "recent:\(project.id)"
+        vm.pruneStaleState(for: [], exits: [], projects: [project])
+        #expect(vm.expandedProjectKey == "recent:\(project.id)")
+        vm.pruneStaleState(for: [running], exits: [], projects: [project])
+        #expect(vm.expandedProjectKey == nil)
+
+        vm.expandedProjectKey = "search:\(project.id)"
+        vm.pruneStaleState(for: [], exits: [], projects: [project])
+        #expect(vm.expandedProjectKey == "search:\(project.id)")
+        vm.pruneStaleState(for: [], exits: [], projects: [])
+        #expect(vm.expandedProjectKey == nil)
+
+        vm.expandedProjectKey = "running:\(ServicesViewModel.instanceKey(for: running))"
+        vm.pruneStaleState(for: [], exits: [], projects: [project])
+        #expect(vm.expandedProjectKey == nil)
+    }
 }

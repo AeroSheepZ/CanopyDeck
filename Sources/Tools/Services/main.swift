@@ -14,6 +14,7 @@ enum ServicesToolMain {
     static let stopCommandID = "com.canopydeck.plugin.services.stop"
     static let killCommandID = "com.canopydeck.plugin.services.kill"
     static let logsCommandID = "com.canopydeck.plugin.services.logs"
+    static let exitDismissCommandID = AssistantCommandPolicy.servicesExitDismiss
     static let openCommandID = "com.canopydeck.plugin.services.open"
 
     /// 后台轮询服务存活与监听端口的间隔（秒）。
@@ -26,8 +27,9 @@ enum ServicesToolMain {
             ?? CanopySupportPaths.root().appendingPathComponent("Services", isDirectory: true)
 
         let peer = ToolPeer.stdio()
-        // 快慢分离：元信息读取/日志/打开与 3s 定时器走 fastQueue，启停阻塞等待走并发 actionQueue（由 ServiceSupervisor 按 serviceID 细粒度互斥）。
+        // 快慢分离：元信息读取/打开与 3s 定时器走 fastQueue，日志 grep/增量读走独立 logQueue，启停阻塞走 actionQueue。
         let fastQueue = DispatchQueue(label: "com.canopydeck.services.fast", qos: .utility)
+        let logQueue = DispatchQueue(label: "com.canopydeck.services.logs", qos: .utility)
         let actionQueue = DispatchQueue(label: "com.canopydeck.services.action", qos: .userInitiated, attributes: .concurrent)
         let actionGroup = DispatchGroup()
         let stopFlag = AtomicStopFlag()
@@ -78,6 +80,13 @@ enum ServicesToolMain {
                     requiresParameters: true
                 ),
                 ToolCommandSpec(
+                    id: exitDismissCommandID,
+                    title: ProcessLocalization.string("忽略异常退出", bundle: .module),
+                    systemImage: "checkmark.circle",
+                    listed: false,
+                    requiresParameters: true
+                ),
+                ToolCommandSpec(
                     id: openCommandID,
                     title: ProcessLocalization.string("在浏览器打开", bundle: .module),
                     systemImage: "safari",
@@ -119,9 +128,12 @@ enum ServicesToolMain {
             stopFlag.markStopping()
             timer.cancel()
             _ = actionGroup.wait(timeout: .now() + SHUTDOWN_WAIT_SECONDS)
-            let fastDone = DispatchSemaphore(value: 0)
-            fastQueue.async { fastDone.signal() }
-            _ = fastDone.wait(timeout: .now() + SHUTDOWN_FAST_WAIT_SECONDS)
+            let drainGroup = DispatchGroup()
+            drainGroup.enter()
+            fastQueue.async { drainGroup.leave() }
+            drainGroup.enter()
+            logQueue.async { drainGroup.leave() }
+            _ = drainGroup.wait(timeout: .now() + SHUTDOWN_FAST_WAIT_SECONDS)
             exit(0)
         }
         termSource.setEventHandler(handler: shutdownAndExit)
@@ -150,6 +162,18 @@ enum ServicesToolMain {
                     actionGroup.enter()
                     actionQueue.async {
                         defer { actionGroup.leave() }
+                        handlePerform(
+                            requestID: requestID,
+                            commandID: commandID,
+                            paths: paths,
+                            peer: peer,
+                            supervisor: supervisor,
+                            state: state,
+                            stopFlag: stopFlag
+                        )
+                    }
+                } else if commandID == logsCommandID {
+                    logQueue.async {
                         handlePerform(
                             requestID: requestID,
                             commandID: commandID,
@@ -295,12 +319,16 @@ enum ServicesToolMain {
                     ))
                 }
             case .failure(let errorMessage):
-                peer.send(.result(
+                // 早退失败时可能已写入 recentExits 并移除 recordsByID，随响应同步快照避免 UI 滞留「启动中」。
+                let versioned = supervisor.liveOnlySnapshotVersioned()
+                _ = state.emitResult(
                     requestID: requestID,
                     message: errorMessage,
-                    items: [],
-                    isFailure: true
-                ))
+                    versionedSnapshot: versioned,
+                    serviceEnsure: nil,
+                    isFailure: true,
+                    peer: peer
+                )
             }
 
         case restartCommandID:
@@ -379,19 +407,19 @@ enum ServicesToolMain {
             }
 
         case logsCommandID:
-            guard paths.count == 1 || paths.count == 2,
+            guard (1...5).contains(paths.count),
                   let serviceID = paths.first,
                   !serviceID.isEmpty else {
                 peer.send(.result(
                     requestID: requestID,
-                    message: ProcessLocalization.string("参数格式应为 serviceID 及可选行数", bundle: .module),
+                    message: ProcessLocalization.string("参数格式应为 serviceID 及可选行数、偏移、关键词、令牌", bundle: .module),
                     items: [],
                     isFailure: true
                 ))
                 return
             }
             var requestedLines: Int?
-            if paths.count == 2 {
+            if paths.count >= 2 && !paths[1].isEmpty {
                 guard let parsed = Int(paths[1]), parsed > 0, parsed <= ServiceSupervisor.MAX_LOG_TAIL_LINES else {
                     peer.send(.result(
                         requestID: requestID,
@@ -403,7 +431,28 @@ enum ServicesToolMain {
                 }
                 requestedLines = parsed
             }
-            switch supervisor.readLogs(serviceID: serviceID, requestedLines: requestedLines) {
+            var sinceOffset: UInt64?
+            if paths.count >= 3 && !paths[2].isEmpty {
+                guard let parsedOffset = UInt64(paths[2]) else {
+                    peer.send(.result(
+                        requestID: requestID,
+                        message: ProcessLocalization.string("日志偏移必须为非负整数", bundle: .module),
+                        items: [],
+                        isFailure: true
+                    ))
+                    return
+                }
+                sinceOffset = parsedOffset
+            }
+            let grep: String? = (paths.count >= 4 && !paths[3].isEmpty) ? paths[3] : nil
+            let sinceToken: String? = (paths.count >= 5 && !paths[4].isEmpty) ? paths[4] : nil
+            switch supervisor.readLogs(
+                serviceID: serviceID,
+                requestedLines: requestedLines,
+                grep: grep,
+                sinceOffset: sinceOffset,
+                sinceToken: sinceToken
+            ) {
             case .ok(let tail):
                 peer.send(.result(
                     requestID: requestID,
@@ -412,6 +461,34 @@ enum ServicesToolMain {
                     isFailure: false,
                     serviceLogs: tail
                 ))
+            case .failure(let errorMessage):
+                peer.send(.result(
+                    requestID: requestID,
+                    message: errorMessage,
+                    items: [],
+                    isFailure: true
+                ))
+            }
+
+        case exitDismissCommandID:
+            guard paths.count == 1, let serviceID = paths.first, !serviceID.isEmpty else {
+                peer.send(.result(
+                    requestID: requestID,
+                    message: ProcessLocalization.string("请提供服务标识", bundle: .module),
+                    items: [],
+                    isFailure: true
+                ))
+                return
+            }
+            switch supervisor.dismissExit(serviceID: serviceID) {
+            case .ok(let message, let versioned):
+                _ = state.emitResult(
+                    requestID: requestID,
+                    message: message,
+                    versionedSnapshot: versioned,
+                    serviceEnsure: nil,
+                    peer: peer
+                )
             case .failure(let errorMessage):
                 peer.send(.result(
                     requestID: requestID,
@@ -498,8 +575,9 @@ private final class PublishedState: @unchecked Sendable {
 
     private static func makeStatusLine(from snapshot: ServicesSnapshot) -> ToolStatusLine {
         let services = snapshot.services
-        if services.isEmpty {
-            // 空闲时保持 indicator 为空，不制造菜单栏噪音。
+        let exits = snapshot.recentExits
+        if services.isEmpty && exits.isEmpty {
+            // 空闲且无异常退出时保持 indicator 为空，不制造菜单栏噪音。
             return ToolStatusLine(
                 id: ServicesToolMain.statusID,
                 text: ProcessLocalization.string("开发服务", bundle: .module),
@@ -509,7 +587,7 @@ private final class PublishedState: @unchecked Sendable {
                 indicator: ""
             )
         }
-        let readings = services.map { service in
+        var readings = services.map { service in
             let value = service.ports.first.map { ":\($0.port)" }
                 ?? (service.isStarting
                     ? ProcessLocalization.string("启动中", bundle: .module)
@@ -519,13 +597,32 @@ private final class PublishedState: @unchecked Sendable {
                 value: value
             )
         }
+        for exit in exits {
+            let reasonText: String
+            switch exit.exitReason {
+            case .exitedNonZero:
+                reasonText = "exit \(exit.exitCode ?? -1)"
+            case .signaled:
+                reasonText = "sig \(exit.signal ?? -1)"
+            case .exitedUnknown:
+                reasonText = ProcessLocalization.string("已退出", bundle: .module)
+            }
+            readings.append(ToolReading(
+                label: "\(exit.projectName) (\(exit.script))",
+                value: reasonText
+            ))
+        }
+        let hasWarning = !exits.isEmpty
         return ToolStatusLine(
             id: ServicesToolMain.statusID,
-            text: ProcessLocalization.string("运行中的开发服务", bundle: .module),
+            text: hasWarning
+                ? ProcessLocalization.string("开发服务（异常退出 %lld）", bundle: .module, exits.count)
+                : ProcessLocalization.string("运行中的开发服务", bundle: .module),
             systemImage: "play.rectangle.on.rectangle",
-            level: .quiet,
+            level: hasWarning ? .warning : .quiet,
             readings: readings,
-            indicator: "\(services.count)"
+            // L1 仅显示真实运行中服务数；空闲无运行时保持安静，异常退出在 Popover 与 canopy status 中提示。
+            indicator: services.isEmpty ? "" : "\(services.count)"
         )
     }
 

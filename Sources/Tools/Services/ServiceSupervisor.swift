@@ -7,11 +7,12 @@ import Foundation
 /// 管理开发服务进程组（`PGID = PID`）、日志文件、状态持久化与重接管。
 /// 内部以短临界区 `stateLock` 保护共享状态，并通过 `serviceCondition` 仅对同一 `serviceID` 串行化启停。
 final class ServiceSupervisor: @unchecked Sendable {
-    static let MAX_LOG_BYTES: UInt64 = 1_048_576
-    static let LOG_KEEP_TAIL_BYTES = 524_288
-    static let MAX_LOG_READ_BYTES: UInt64 = 262_144
-    static let DEFAULT_LOG_TAIL_LINES = 80
-    static let MAX_LOG_TAIL_LINES = 500
+    static let MAX_LOG_BYTES: UInt64 = ServiceLogReader.MAX_LOG_BYTES
+    static let LOG_KEEP_TAIL_BYTES = ServiceLogReader.LOG_KEEP_TAIL_BYTES
+    static let MAX_LOG_READ_BYTES: UInt64 = ServiceLogReader.MAX_LOG_READ_BYTES
+    static let DEFAULT_LOG_TAIL_LINES = ServiceLogReader.DEFAULT_LOG_TAIL_LINES
+    static let MAX_LOG_TAIL_LINES = ServiceLogReader.MAX_LOG_TAIL_LINES
+    static let MAX_GREP_BYTES = ServiceLogReader.MAX_GREP_BYTES
     static let MAX_PATH_PROBE_BYTES = 65_536
     static let ENSURE_PORT_WAIT_SECONDS: TimeInterval = 5.0
     static let ENSURE_PORT_POLL_INTERVAL: TimeInterval = 0.2
@@ -46,7 +47,44 @@ final class ServiceSupervisor: @unchecked Sendable {
     private struct PersistedState: Codable, Sendable {
         var services: [PersistedServiceRecord] = []
         var lastUsedByProject: [String: TimeInterval] = [:]
+        var recentExits: [ExitedServiceRecord] = []
+
+        init(
+            services: [PersistedServiceRecord] = [],
+            lastUsedByProject: [String: TimeInterval] = [:],
+            recentExits: [ExitedServiceRecord] = []
+        ) {
+            self.services = services
+            self.lastUsedByProject = lastUsedByProject
+            self.recentExits = recentExits
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case services
+            case lastUsedByProject
+            case recentExits
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            services = try container.decodeIfPresent([PersistedServiceRecord].self, forKey: .services) ?? []
+            lastUsedByProject = try container.decodeIfPresent([String: TimeInterval].self, forKey: .lastUsedByProject) ?? [:]
+            recentExits = try container.decodeIfPresent([ExitedServiceRecord].self, forKey: .recentExits) ?? []
+        }
     }
+
+    private struct ChildExitStatus: Sendable {
+        var exitCode: Int32?
+        var signal: Int32?
+    }
+
+    private struct StopInstanceKey: Hashable, Sendable {
+        let id: String
+        let pid: Int32
+        let startedAt: TimeInterval
+    }
+
+    private static let MAX_EXIT_STATUS_CACHE = 64
 
     enum EnsureOutcome {
         case ok(ServiceEnsureResult, VersionedSnapshot)
@@ -67,9 +105,11 @@ final class ServiceSupervisor: @unchecked Sendable {
     private let stateURL: URL
     private let logsDirURL: URL
     private let fileManager = FileManager.default
+    private let logReader = ServiceLogReader()
+    /// 锁序固定：reapLock -> stateLock；persistLock -> stateLock；两者不互相嵌套。
+    private let reapLock = NSLock()
     private let stateLock = NSLock()
     private let persistLock = NSLock()
-    private let logLock = NSLock()
     private let serviceCondition = NSCondition()
     private let pathLock = NSLock()
     private let scanLock = NSLock()
@@ -78,7 +118,10 @@ final class ServiceSupervisor: @unchecked Sendable {
     private var customServices: [CustomServiceSpec] = []
     private var lastUsedByProject: [String: TimeInterval] = [:]
     private var recordsByID: [String: PersistedServiceRecord] = [:]
+    private var exitStore = ServiceExitStore()
     private var knownServicePIDs: Set<pid_t> = []
+    private var exitStatusByPID: [pid_t: ChildExitStatus] = [:]
+    private var intentionalStopInstances: Set<StopInstanceKey> = []
     private var launchingIDs: Set<String> = []
     private var inFlightServiceIDs: Set<String> = []
     private var cachedManifestProjects: [ProjectSummary] = []
@@ -187,7 +230,7 @@ final class ServiceSupervisor: @unchecked Sendable {
         let groupsSnapshot = PortScanner.snapshotProcessGroups(pgids)
 
         var liveServices: [ManagedService] = []
-        var staleIDs: [String] = []
+        var staleRecords: [PersistedServiceRecord] = []
         for record in currentRecords {
             let groupState = groupsSnapshot.groups[record.pgid]
             let isLaunching = launching.contains(record.id)
@@ -195,22 +238,47 @@ final class ServiceSupervisor: @unchecked Sendable {
                 let ports = groupState?.ports ?? []
                 liveServices.append(makeManagedService(record: record, ports: ports, isStarting: isLaunching))
             } else if !isLaunching {
-                staleIDs.append(record.id)
+                staleRecords.append(record)
             }
+        }
+
+        // 先在锁外读取异常退出日志尾，避免持 stateLock 做磁盘 IO。
+        var preloadedTails: [String: [String]] = [:]
+        for record in staleRecords {
+            preloadedTails[record.id] = logReader.readTailLines(from: record.logPath, maxLines: ServiceExitStore.ERROR_TAIL_LINES)
         }
 
         var stateDirty = false
         stateLock.lock()
-        for id in staleIDs where !launchingIDs.contains(id) {
-            if let existing = recordsByID[id], !currentRecords.contains(where: { $0.id == id && $0.startedAt == existing.startedAt && $0.pid == existing.pid }) {
+        for stale in staleRecords where !launchingIDs.contains(stale.id) {
+            if let existing = recordsByID[stale.id], existing.startedAt != stale.startedAt || existing.pid != stale.pid {
                 continue
             }
-            if recordsByID.removeValue(forKey: id) != nil {
+            if recordsByID.removeValue(forKey: stale.id) != nil {
                 stateDirty = true
+                let stopKey = StopInstanceKey(id: stale.id, pid: stale.pid, startedAt: stale.startedAt)
+                let status = exitStatusByPID.removeValue(forKey: stale.pid)
+                if !intentionalStopInstances.contains(stopKey) {
+                    _ = exitStore.recordExit(
+                        serviceID: stale.id,
+                        projectName: stale.projectName,
+                        projectPath: stale.projectPath,
+                        script: stale.script,
+                        packageManager: stale.packageManager,
+                        startedBy: stale.startedBy,
+                        startedAt: stale.startedAt,
+                        exitCode: status?.exitCode,
+                        signal: status?.signal,
+                        logPath: stale.logPath,
+                        errorTail: preloadedTails[stale.id] ?? [],
+                        customServiceID: stale.customServiceID
+                    )
+                }
             }
         }
         let snapshotDirs = scanDirectories
         let snapshotProjects = cachedProjects
+        let snapshotExits = exitStore.records
         stateLock.unlock()
 
         if stateDirty {
@@ -229,7 +297,8 @@ final class ServiceSupervisor: @unchecked Sendable {
             snapshot: ServicesSnapshot(
                 scanDirectories: snapshotDirs,
                 projects: snapshotProjects,
-                services: liveServices
+                services: liveServices,
+                recentExits: snapshotExits
             )
         )
     }
@@ -318,12 +387,13 @@ final class ServiceSupervisor: @unchecked Sendable {
                 touchProjectLastUsed(project.id, at: now)
                 _ = saveState()
                 let managed = makeManagedService(record: existing, ports: groupState?.ports ?? [], isStarting: false)
-                let tail = readTailLines(from: existing.logPath, maxLines: 30)
+                let tail = logReader.readTailLines(from: existing.logPath, maxLines: 30)
                 let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
                 return .ok(ServiceEnsureResult(service: managed, reused: true, logTail: tail), versioned)
             }
             stateLock.lock()
             recordsByID.removeValue(forKey: id)
+            exitStatusByPID.removeValue(forKey: existing.pid)
             stateLock.unlock()
         }
 
@@ -389,20 +459,37 @@ final class ServiceSupervisor: @unchecked Sendable {
             return .failure(message)
         }
 
-        switch terminateVerifiedRecord(record, force: false, isStopping: isStopping) {
+        let stopKey = StopInstanceKey(id: trimmedID, pid: record.pid, startedAt: record.startedAt)
+        stateLock.lock()
+        intentionalStopInstances.insert(stopKey)
+        stateLock.unlock()
+
+        let termOutcome = terminateVerifiedRecord(record, force: false, isStopping: isStopping)
+        switch termOutcome {
         case .alreadyExited:
             stateLock.lock()
             recordsByID.removeValue(forKey: trimmedID)
+            exitStatusByPID.removeValue(forKey: record.pid)
+            intentionalStopInstances.remove(stopKey)
             stateLock.unlock()
             _ = saveState()
             return .failure(ProcessLocalization.string("服务 %@ 已退出，请使用启动或复用命令重新拉起", bundle: .module, record.projectName))
         case .interruptedByShutdown:
+            stateLock.lock()
+            intentionalStopInstances.remove(stopKey)
+            stateLock.unlock()
             return .failure(ProcessLocalization.string("工具正在退出", bundle: .module))
         case .failure(let message):
+            stateLock.lock()
+            intentionalStopInstances.remove(stopKey)
+            stateLock.unlock()
             return .failure(message)
         case .terminated:
+            // 在拉起新实例之前立即释放旧实例的抑制标记，防止吞掉新实例早退或崩溃记录。
             stateLock.lock()
             recordsByID.removeValue(forKey: trimmedID)
+            exitStatusByPID.removeValue(forKey: record.pid)
+            intentionalStopInstances.remove(stopKey)
             stateLock.unlock()
             _ = saveState()
         }
@@ -525,8 +612,8 @@ final class ServiceSupervisor: @unchecked Sendable {
         }
         let logURL = logsDirURL.appendingPathComponent("\(id).log")
         // 仅在无进程占用该日志文件时执行启动前轮转，避免与运行中 O_APPEND 写入竞态丢日志。
-        rotateLogIfOversized(logURL.path, threshold: Self.MAX_LOG_BYTES)
-        guard appendLaunchBanner(to: logURL.path, commandText: launchPlan.bannerCommand, source: source) else {
+        logReader.rotateIfOversized(logURL.path, threshold: Self.MAX_LOG_BYTES)
+        guard logReader.appendLaunchBanner(to: logURL.path, commandText: launchPlan.bannerCommand, source: source) else {
             return .failure(ProcessLocalization.string("无法安全写入日志文件（请检查是否为符号链接或权限不足）", bundle: .module))
         }
 
@@ -570,7 +657,10 @@ final class ServiceSupervisor: @unchecked Sendable {
 
         stateLock.lock()
         knownServicePIDs.insert(pid)
+        exitStatusByPID.removeValue(forKey: pid)
         recordsByID[id] = record
+        // 启动瞬间即清除旧退出记录，避免 5 秒端口等待窗内同时展示「正在运行」与「异常退出」。
+        exitStore.dismiss(serviceID: id)
         launchingIDs.insert(id)
         stateLock.unlock()
         if !saveState() {
@@ -600,11 +690,27 @@ final class ServiceSupervisor: @unchecked Sendable {
             let groupSnap = PortScanner.snapshotProcessGroups([record.pgid])
             let groupState = groupSnap.groups[record.pgid]
             guard isRecordAlive(record, groupState: groupState, enumeratedOK: groupSnap.enumeratedOK, isLaunching: true) else {
+                reapExitedChildren()
+                let tail = logReader.readTailLines(from: logURL.path, maxLines: ServiceExitStore.ERROR_TAIL_LINES)
                 stateLock.lock()
                 recordsByID.removeValue(forKey: id)
+                let status = exitStatusByPID.removeValue(forKey: pid)
+                _ = exitStore.recordExit(
+                    serviceID: id,
+                    projectName: project.name,
+                    projectPath: project.path,
+                    script: trimmedScript,
+                    packageManager: project.packageManager,
+                    startedBy: source,
+                    startedAt: now,
+                    exitCode: status?.exitCode,
+                    signal: status?.signal,
+                    logPath: logURL.path,
+                    errorTail: tail,
+                    customServiceID: project.customServiceID
+                )
                 stateLock.unlock()
                 _ = saveState()
-                let tail = readTailLines(from: logURL.path, maxLines: 20)
                 let tailText = tail.isEmpty ? "" : "\n" + tail.joined(separator: "\n")
                 return .failure(
                     ProcessLocalization.string("服务 %@（%@）启动后立即退出%@", bundle: .module, project.name, trimmedScript, tailText)
@@ -626,6 +732,7 @@ final class ServiceSupervisor: @unchecked Sendable {
         stateLock.lock()
         recordsByID[id] = finalRecord
         launchingIDs.remove(id)
+        exitStore.dismiss(serviceID: id)
         stateLock.unlock()
         touchProjectLastUsed(project.id, at: now)
         if !saveState() {
@@ -633,7 +740,7 @@ final class ServiceSupervisor: @unchecked Sendable {
         }
 
         let managed = makeManagedService(record: finalRecord, ports: discoveredPorts, isStarting: false)
-        let tail = readTailLines(from: logURL.path, maxLines: 40)
+        let tail = logReader.readTailLines(from: logURL.path, maxLines: 40)
         let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
         return .ok(ServiceEnsureResult(service: managed, reused: false, logTail: tail), versioned)
     }
@@ -727,6 +834,7 @@ final class ServiceSupervisor: @unchecked Sendable {
         guard record.startTimeSec != 0 else {
             stateLock.lock()
             recordsByID.removeValue(forKey: record.id)
+            exitStatusByPID.removeValue(forKey: record.pid)
             stateLock.unlock()
             _ = saveState()
             return .failure(ProcessLocalization.string("服务 %@ 缺少启动时间指纹，已取消并清理记录", bundle: .module, record.projectName))
@@ -737,6 +845,7 @@ final class ServiceSupervisor: @unchecked Sendable {
             if info.pbi_start_tvsec != record.startTimeSec || info.pbi_start_tvusec != record.startTimeUsec || pid_t(info.pbi_pgid) != record.pgid {
                 stateLock.lock()
                 recordsByID.removeValue(forKey: record.id)
+                exitStatusByPID.removeValue(forKey: record.pid)
                 stateLock.unlock()
                 _ = saveState()
                 return .failure(ProcessLocalization.string("服务 %@ 进程身份已变化，已取消并清理记录", bundle: .module, record.projectName))
@@ -786,6 +895,7 @@ final class ServiceSupervisor: @unchecked Sendable {
                     if info.pbi_start_tvsec != record.startTimeSec || info.pbi_start_tvusec != record.startTimeUsec || pid_t(info.pbi_pgid) != record.pgid {
                         stateLock.lock()
                         recordsByID.removeValue(forKey: record.id)
+                        exitStatusByPID.removeValue(forKey: record.pid)
                         stateLock.unlock()
                         _ = saveState()
                         return .failure(ProcessLocalization.string("服务 %@ 进程身份已变化，已取消并清理记录", bundle: .module, record.projectName))
@@ -842,11 +952,22 @@ final class ServiceSupervisor: @unchecked Sendable {
             return .failure(ProcessLocalization.string("未找到受管服务 %@", bundle: .module, trimmedID))
         }
 
+        let stopKey = StopInstanceKey(id: trimmedID, pid: record.pid, startedAt: record.startedAt)
+        stateLock.lock()
+        intentionalStopInstances.insert(stopKey)
+        stateLock.unlock()
+        defer {
+            stateLock.lock()
+            intentionalStopInstances.remove(stopKey)
+            stateLock.unlock()
+        }
+
         let escalated: Bool
         switch terminateVerifiedRecord(record, force: force, isStopping: isStopping) {
         case .alreadyExited:
             stateLock.lock()
             recordsByID.removeValue(forKey: trimmedID)
+            exitStatusByPID.removeValue(forKey: record.pid)
             stateLock.unlock()
             _ = saveState()
             let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
@@ -862,6 +983,7 @@ final class ServiceSupervisor: @unchecked Sendable {
 
         stateLock.lock()
         recordsByID.removeValue(forKey: trimmedID)
+        exitStatusByPID.removeValue(forKey: record.pid)
         stateLock.unlock()
         _ = saveState()
         let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
@@ -877,7 +999,13 @@ final class ServiceSupervisor: @unchecked Sendable {
         return .ok(message, versioned)
     }
 
-    func readLogs(serviceID: String, requestedLines: Int?) -> LogsOutcome {
+    func readLogs(
+        serviceID: String,
+        requestedLines: Int?,
+        grep: String? = nil,
+        sinceOffset: UInt64? = nil,
+        sinceToken: String? = nil
+    ) -> LogsOutcome {
         let trimmedID = serviceID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard Self.isValidServiceID(trimmedID) else {
             return .failure(ProcessLocalization.string("无效的服务标识 %@", bundle: .module, trimmedID))
@@ -893,6 +1021,11 @@ final class ServiceSupervisor: @unchecked Sendable {
             count = Self.DEFAULT_LOG_TAIL_LINES
         }
 
+        let normalizedGrep = grep?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let normalizedGrep, normalizedGrep.utf8.count > Self.MAX_GREP_BYTES {
+            return .failure(ProcessLocalization.string("过滤关键词过长（最多 %lld 字节）", bundle: .module, Self.MAX_GREP_BYTES))
+        }
+
         // 复核父目录非符号链接，且日志路径一律从合法 serviceID 在 logsDirURL 下重构。
         guard ensureDirectories() else {
             return .failure(ProcessLocalization.string("无法创建服务状态目录", bundle: .module))
@@ -906,8 +1039,35 @@ final class ServiceSupervisor: @unchecked Sendable {
             return .failure(ProcessLocalization.string("无效的服务标识 %@", bundle: .module, trimmedID))
         }
 
-        let lines = readTailLines(from: logURL.path, maxLines: count)
-        return .ok(ServiceLogTail(serviceID: trimmedID, logPath: logURL.path, lines: lines))
+        guard let tail = logReader.readTail(
+            serviceID: trimmedID,
+            from: logURL.path,
+            maxLines: count,
+            grep: normalizedGrep,
+            sinceOffset: sinceOffset,
+            sinceToken: sinceToken
+        ) else {
+            return .failure(ProcessLocalization.string("未找到服务 %@ 的日志", bundle: .module, trimmedID))
+        }
+        return .ok(tail)
+    }
+
+    func dismissExit(serviceID: String) -> StopOutcome {
+        let trimmedID = serviceID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Self.isValidServiceID(trimmedID) else {
+            return .failure(ProcessLocalization.string("无效的服务标识 %@", bundle: .module, trimmedID))
+        }
+        acquireServiceLock(trimmedID)
+        defer { releaseServiceLock(trimmedID) }
+        stateLock.lock()
+        let removed = exitStore.dismiss(serviceID: trimmedID)
+        stateLock.unlock()
+        guard removed else {
+            return .failure(ProcessLocalization.string("未找到对应异常退出记录", bundle: .module))
+        }
+        _ = saveState()
+        let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
+        return .ok(ProcessLocalization.string("已忽略异常退出记录", bundle: .module), versioned)
     }
 
     private func acquireServiceLock(_ serviceID: String) {
@@ -1005,23 +1165,39 @@ final class ServiceSupervisor: @unchecked Sendable {
         stateLock.unlock()
     }
 
-    /// 定向非阻塞回收已登记的受管服务子进程，避免 `waitpid(-1)` 误回收 `probeLoginShellPATH` 子进程。
+    /// 串行化定向非阻塞 `waitpid` 回收（`reapLock -> stateLock`），消除并发复用 PID 竞态与 `WIFSTOPPED` 误摘除。
     func reapExitedChildren() {
+        reapLock.lock()
+        defer { reapLock.unlock() }
         stateLock.lock()
         let pids = Array(knownServicePIDs)
         stateLock.unlock()
-        var reaped: [pid_t] = []
+        var reaped: [(pid: pid_t, status: ChildExitStatus?)] = []
         for pid in pids where pid > 0 {
             var status: Int32 = 0
             let waited = waitpid(pid, &status, WNOHANG)
-            if waited == pid || (waited == -1 && errno == ECHILD) {
-                reaped.append(pid)
+            if waited == pid {
+                let sig = status & 0x7f
+                if sig == 0 {
+                    reaped.append((pid, ChildExitStatus(exitCode: (status >> 8) & 0xff, signal: nil)))
+                } else if sig != 0x7f {
+                    reaped.append((pid, ChildExitStatus(exitCode: nil, signal: sig)))
+                }
+            } else if waited == -1 && errno == ECHILD {
+                reaped.append((pid, nil))
             }
         }
         if !reaped.isEmpty {
             stateLock.lock()
-            for pid in reaped {
-                knownServicePIDs.remove(pid)
+            for item in reaped {
+                knownServicePIDs.remove(item.pid)
+                if let exitStatus = item.status {
+                    exitStatusByPID[item.pid] = exitStatus
+                }
+            }
+            if exitStatusByPID.count > Self.MAX_EXIT_STATUS_CACHE {
+                let livePIDs = Set(recordsByID.values.map(\.pid))
+                exitStatusByPID = exitStatusByPID.filter { livePIDs.contains($0.key) }
             }
             stateLock.unlock()
         }
@@ -1168,9 +1344,18 @@ final class ServiceSupervisor: @unchecked Sendable {
                 dropped = true
             }
         }
+        let normalizedExits = ServiceExitStore(records: state.recentExits.map { item in
+            var sanitized = item
+            sanitized.logPath = logsDirURL.appendingPathComponent("\(item.serviceID).log").path
+            return sanitized
+        })
+        if normalizedExits.records != state.recentExits {
+            dropped = true
+        }
         stateLock.lock()
         lastUsedByProject = state.lastUsedByProject
         recordsByID = alive
+        exitStore = normalizedExits
         stateLock.unlock()
         if dropped {
             _ = saveState()
@@ -1186,7 +1371,8 @@ final class ServiceSupervisor: @unchecked Sendable {
         stateLock.lock()
         let state = PersistedState(
             services: Array(recordsByID.values).sorted { $0.id < $1.id },
-            lastUsedByProject: lastUsedByProject
+            lastUsedByProject: lastUsedByProject,
+            recentExits: exitStore.records
         )
         stateLock.unlock()
 
@@ -1592,134 +1778,5 @@ final class ServiceSupervisor: @unchecked Sendable {
             }
             return true
         }
-    }
-
-    /// 跳过可能被截断的 UTF-8 续字节（`10xxxxxx`），避免尾部切片产生 `U+FFFD`。
-    private static func trimLeadingUTF8ContinuationBytes(_ data: Data) -> Data {
-        var idx = data.startIndex
-        while idx < data.endIndex && (data[idx] & 0xC0) == 0x80 {
-            idx = data.index(after: idx)
-        }
-        return idx == data.startIndex ? data : data.subdata(in: idx..<data.endIndex)
-    }
-
-    private func rotateLogIfOversized(_ path: String, threshold: UInt64) {
-        logLock.lock()
-        defer { logLock.unlock() }
-        let readFD = Darwin.open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-        guard readFD >= 0 else { return }
-        var statBuf = stat()
-        guard fstat(readFD, &statBuf) == 0,
-              (statBuf.st_mode & S_IFMT) == S_IFREG,
-              statBuf.st_size > 0,
-              UInt64(statBuf.st_size) > threshold else {
-            Darwin.close(readFD)
-            return
-        }
-        let size = UInt64(statBuf.st_size)
-        let keepBytes = UInt64(Self.LOG_KEEP_TAIL_BYTES)
-        let offset = size > keepBytes ? size - keepBytes : 0
-        guard lseek(readFD, off_t(offset), SEEK_SET) >= 0 else {
-            Darwin.close(readFD)
-            return
-        }
-        var tailData = readBounded(from: readFD, maxBytes: Self.LOG_KEEP_TAIL_BYTES)
-        Darwin.close(readFD)
-
-        if offset > 0 {
-            if let newlineIndex = tailData.firstIndex(of: 0x0A) {
-                tailData = tailData.subdata(in: (newlineIndex + 1)..<tailData.endIndex)
-            } else {
-                tailData = Self.trimLeadingUTF8ContinuationBytes(tailData)
-            }
-        }
-
-        let writeFD = Darwin.open(path, O_WRONLY | O_NOFOLLOW | O_NONBLOCK)
-        guard writeFD >= 0 else { return }
-        defer { Darwin.close(writeFD) }
-        var writeStat = stat()
-        guard fstat(writeFD, &writeStat) == 0,
-              (writeStat.st_mode & S_IFMT) == S_IFREG else {
-            return
-        }
-        guard lseek(writeFD, 0, SEEK_SET) == 0,
-              writeAll(tailData, to: writeFD),
-              ftruncate(writeFD, off_t(tailData.count)) == 0 else {
-            return
-        }
-        _ = fchmod(writeFD, Self.FILE_MODE)
-    }
-
-    private func appendLaunchBanner(
-        to path: String,
-        commandText: String,
-        source: ServiceStarter
-    ) -> Bool {
-        logLock.lock()
-        defer { logLock.unlock() }
-        let fd = Darwin.open(path, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_NONBLOCK, Self.FILE_MODE)
-        guard fd >= 0 else { return false }
-        defer { Darwin.close(fd) }
-        var statBuf = stat()
-        guard fstat(fd, &statBuf) == 0, (statBuf.st_mode & S_IFMT) == S_IFREG else {
-            return false
-        }
-        _ = fchmod(fd, Self.FILE_MODE)
-        let formatter = ISO8601DateFormatter()
-        let stamp = formatter.string(from: Date())
-        let banner = "\n--- [\(stamp)] \(commandText) (\(source.rawValue)) ---\n"
-        return writeAll(Data(banner.utf8), to: fd)
-    }
-
-    private func readBounded(from fd: Int32, maxBytes: Int) -> Data {
-        var result = Data()
-        var buffer = [UInt8](repeating: 0, count: 16_384)
-        while result.count < maxBytes {
-            let remaining = min(buffer.count, maxBytes - result.count)
-            let count = Darwin.read(fd, &buffer, remaining)
-            if count < 0 {
-                if errno == EINTR { continue }
-                break
-            }
-            if count == 0 { break }
-            result.append(contentsOf: buffer[0..<count])
-        }
-        return result
-    }
-
-    private func readTailLines(from path: String, maxLines: Int) -> [String] {
-        logLock.lock()
-        defer { logLock.unlock() }
-        let fd = Darwin.open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-        guard fd >= 0 else { return [] }
-        defer { Darwin.close(fd) }
-
-        var statBuf = stat()
-        guard fstat(fd, &statBuf) == 0,
-              (statBuf.st_mode & S_IFMT) == S_IFREG,
-              statBuf.st_size > 0 else {
-            return []
-        }
-
-        let size = UInt64(statBuf.st_size)
-        let startOffset = size > Self.MAX_LOG_READ_BYTES ? size - Self.MAX_LOG_READ_BYTES : 0
-        guard lseek(fd, off_t(startOffset), SEEK_SET) >= 0 else { return [] }
-        var data = readBounded(from: fd, maxBytes: Int(Self.MAX_LOG_READ_BYTES))
-        if startOffset > 0 {
-            if let newlineIndex = data.firstIndex(of: 0x0A) {
-                data = data.subdata(in: (newlineIndex + 1)..<data.endIndex)
-            } else {
-                data = Self.trimLeadingUTF8ContinuationBytes(data)
-            }
-        }
-        let text = String(decoding: data, as: UTF8.self)
-        var lines = text.components(separatedBy: .newlines)
-        while lines.last == "" {
-            lines.removeLast()
-        }
-        if lines.count > maxLines {
-            lines = Array(lines.suffix(maxLines))
-        }
-        return lines
     }
 }

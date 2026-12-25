@@ -47,14 +47,25 @@ public enum FluidTheme {
         public static let SERVICES_DELETE_CONFIRM_TIMEOUT_NS: UInt64 = 3_000_000_000
         public static let SERVICES_BADGE_MAX_WIDTH: CGFloat = 180.0
         public static let SERVICES_SCRIPT_MAX_WIDTH: CGFloat = 220.0
+        public static let SERVICES_SPLIT_LABEL_MAX_WIDTH: CGFloat = 120.0
+        public static let SERVICES_SPLIT_CHEVRON_WIDTH: CGFloat = 20.0
         public static let SERVICES_LOG_DISPLAY_LINE_MAX_CHARS: Int = 512
+        public static let SERVICES_LOG_FOLLOW_INTERVAL_NS: UInt64 = 2_000_000_000
+        public static let SERVICES_LOG_MAX_BUFFERED_LINES: Int = 200
+        public static let SERVICES_SEARCH_INLINE_MATCH_LIMIT: Int = 6
+        public static let SERVICES_DROPDOWN_PADDING: CGFloat = 8.0
+        public static let TOOLTIP_HOVER_DELAY_NS: UInt64 = 220_000_000
+        public static let TOOLTIP_OFFSET_Y: CGFloat = 6.0
+        public static let TOOLTIP_HORIZONTAL_PADDING: CGFloat = 7.0
+        public static let TOOLTIP_VERTICAL_PADDING: CGFloat = 3.0
         /// 全量项目列表窗口（L3）度量
         public static let PROJECTS_WINDOW_WIDTH: CGFloat = 820.0
         public static let PROJECTS_WINDOW_HEIGHT: CGFloat = 560.0
         public static let PROJECTS_WINDOW_MIN_WIDTH: CGFloat = 680.0
         public static let PROJECTS_WINDOW_MIN_HEIGHT: CGFloat = 420.0
-        public static let PROJECTS_LOG_PREVIEW_MAX_HEIGHT: CGFloat = 140.0
-        public static let PROJECTS_STATE_FILTER_WIDTH: CGFloat = 190.0
+        public static let PROJECTS_SIDEBAR_WIDTH: CGFloat = 256.0
+        public static let PROJECTS_LOG_PREVIEW_MAX_HEIGHT: CGFloat = 180.0
+        public static let PROJECTS_STATE_FILTER_WIDTH: CGFloat = 228.0
         public static let PROJECTS_PM_PICKER_WIDTH: CGFloat = 104.0
         public static let CUSTOM_SERVICE_SHEET_WIDTH: CGFloat = 460.0
         public static let CUSTOM_SERVICE_SHEET_MAX_HEIGHT: CGFloat = 340.0

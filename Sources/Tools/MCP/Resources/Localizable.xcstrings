@@ -81,6 +81,22 @@
         }
       }
     },
+    "grep 必须是字符串": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "grep must be a string"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "grep 必须是字符串"
+          }
+        }
+      }
+    },
     "includeAlertsOnly 必须是布尔值": {
       "localizations": {
         "zh-Hans": {
@@ -257,6 +273,38 @@
         }
       }
     },
+    "sinceOffset 必须是非负整数": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sinceOffset must be a non-negative integer"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sinceOffset 必须是非负整数"
+          }
+        }
+      }
+    },
+    "sinceToken 必须是字符串": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sinceToken must be a string"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sinceToken 必须是字符串"
+          }
+        }
+      }
+    },
     "不认识的方法": {
       "localizations": {
         "zh-Hans": {
@@ -385,6 +433,22 @@
         }
       }
     },
+    "列出最近异常退出的受管开发服务": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List recent unexpected exits of managed dev services"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列出最近异常退出的受管开发服务"
+          }
+        }
+      }
+    },
     "列出设置里对本机助手开放的命令": {
       "localizations": {
         "zh-Hans": {
@@ -497,6 +561,22 @@
         }
       }
     },
+    "忽略指定服务的异常退出记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dismiss an unexpected exit record for a service"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "忽略指定服务的异常退出记录"
+          }
+        }
+      }
+    },
     "执行一条对本机助手开放的命令": {
       "localizations": {
         "zh-Hans": {
@@ -593,18 +673,18 @@
         }
       }
     },
-    "读取受管开发服务的最近日志输出": {
+    "读取受管开发服务的最近日志或增量输出": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "读取受管开发服务的最近日志输出"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Read recent log tail lines for a managed dev service"
+            "value": "Read recent or incremental logs for a managed dev service"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取受管开发服务的最近日志或增量输出"
           }
         }
       }

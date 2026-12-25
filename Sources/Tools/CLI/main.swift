@@ -66,7 +66,7 @@ enum CanopyCLIMain {
         var positional: [String] = []
         var valueFlagNext = false
         var stopOptionParsing = false
-        let valueFlags: Set<String> = ["--path", "--limit", "--start-sec", "--start-usec", "--query", "--lines"]
+        let valueFlags: Set<String> = ["--path", "--limit", "--start-sec", "--start-usec", "--query", "--lines", "--grep", "--since-offset", "--since-token"]
         for arg in args {
             if !stopOptionParsing && !valueFlagNext && arg == "--" {
                 stopOptionParsing = true
@@ -305,7 +305,7 @@ enum CanopyCLIMain {
     private static func parseServices(_ args: [String], json: Bool) -> Result<Invocation, ParseError> {
         guard let action = args.first else {
             return .failure(ParseError(
-                message: ProcessLocalization.string("用法：canopy services <list|projects|ensure|restart|stop|logs> ...", bundle: .module),
+                message: ProcessLocalization.string("用法：canopy services <list|exits|exit-dismiss|projects|ensure|restart|stop|logs> ...", bundle: .module),
                 json: json
             ))
         }
@@ -319,6 +319,24 @@ enum CanopyCLIMain {
                 ))
             }
             return .success(Invocation(command: .operation(.listServices), json: json))
+
+        case "exits":
+            guard rest.isEmpty else {
+                return .failure(ParseError(
+                    message: ProcessLocalization.string("services exits 不接受额外参数", bundle: .module),
+                    json: json
+                ))
+            }
+            return .success(Invocation(command: .operation(.listServiceExits), json: json))
+
+        case "exit-dismiss":
+            guard rest.count == 1, !rest[0].isEmpty, !rest[0].hasPrefix("-") else {
+                return .failure(ParseError(
+                    message: ProcessLocalization.string("用法：canopy services exit-dismiss <serviceID>", bundle: .module),
+                    json: json
+                ))
+            }
+            return .success(Invocation(command: .operation(.dismissServiceExit(serviceID: rest[0])), json: json))
 
         case "projects":
             var query: String?
@@ -405,6 +423,9 @@ enum CanopyCLIMain {
 
         case "logs":
             var lines: Int?
+            var grep: String?
+            var sinceOffset: UInt64?
+            var sinceToken: String?
             var positional: [String] = []
             var index = 0
             while index < rest.count {
@@ -422,6 +443,35 @@ enum CanopyCLIMain {
                     }
                     lines = value
                     index += 2
+                } else if arg == "--grep" {
+                    guard index + 1 < rest.count, !rest[index + 1].isEmpty else {
+                        return .failure(ParseError(
+                            message: ProcessLocalization.string("--grep 缺少关键词", bundle: .module),
+                            json: json
+                        ))
+                    }
+                    grep = rest[index + 1]
+                    index += 2
+                } else if arg == "--since-offset" {
+                    guard index + 1 < rest.count,
+                          isPureDigits(rest[index + 1]),
+                          let offset = UInt64(rest[index + 1]) else {
+                        return .failure(ParseError(
+                            message: ProcessLocalization.string("--since-offset 必须是非负整数", bundle: .module),
+                            json: json
+                        ))
+                    }
+                    sinceOffset = offset
+                    index += 2
+                } else if arg == "--since-token" {
+                    guard index + 1 < rest.count, !rest[index + 1].isEmpty else {
+                        return .failure(ParseError(
+                            message: ProcessLocalization.string("--since-token 缺少令牌", bundle: .module),
+                            json: json
+                        ))
+                    }
+                    sinceToken = rest[index + 1]
+                    index += 2
                 } else if arg.hasPrefix("-") {
                     return .failure(ParseError(
                         message: ProcessLocalization.string("未知参数：%@", bundle: .module, arg),
@@ -434,12 +484,12 @@ enum CanopyCLIMain {
             }
             guard positional.count == 1, !positional[0].isEmpty else {
                 return .failure(ParseError(
-                    message: ProcessLocalization.string("用法：canopy services logs <serviceID> [--lines <n>]", bundle: .module),
+                    message: ProcessLocalization.string("用法：canopy services logs <serviceID> [--lines <n>] [--grep <text>] [--since-offset <n>] [--since-token <t>]", bundle: .module),
                     json: json
                 ))
             }
             return .success(Invocation(
-                command: .operation(.readServiceLogs(serviceID: positional[0], lines: lines)),
+                command: .operation(.readServiceLogs(serviceID: positional[0], lines: lines, grep: grep, sinceOffset: sinceOffset, sinceToken: sinceToken)),
                 json: json
             ))
 
@@ -574,11 +624,50 @@ enum CanopyCLIMain {
             return lines.joined(separator: "\n")
 
         case .serviceLogs(let tail):
-            if tail.lines.isEmpty {
-                return ProcessLocalization.string("没有日志", bundle: .module)
+            var outputLines: [String] = []
+            if tail.didReset {
+                outputLines.append("reset\toffset:\(tail.nextOffset)")
             }
-            return tail.lines.map { sanitizeTerminalText($0, collapseNewlines: true) }.joined(separator: "\n")
+            if tail.lines.isEmpty {
+                if outputLines.isEmpty {
+                    return ProcessLocalization.string("没有日志", bundle: .module)
+                }
+                return outputLines.joined(separator: "\n")
+            }
+            outputLines.append(contentsOf: tail.lines.map { sanitizeTerminalText($0, collapseNewlines: true) })
+            return outputLines.joined(separator: "\n")
+
+        case .serviceExits(let exits):
+            if exits.isEmpty {
+                return ProcessLocalization.string("没有异常退出记录", bundle: .module)
+            }
+            return exits.map(formatExitLine).joined(separator: "\n")
         }
+    }
+
+    private static func formatExitLine(_ exit: ExitedServiceRecord) -> String {
+        let reason: String
+        switch exit.exitReason {
+        case .exitedNonZero:
+            reason = "exit:\(exit.exitCode ?? -1)"
+        case .signaled:
+            reason = "sig:\(exit.signal ?? -1)"
+        case .exitedUnknown:
+            reason = "unknown"
+        }
+        var fields = [
+            sanitizeTSVField(exit.serviceID),
+            sanitizeTSVField(exit.projectName),
+            sanitizeTSVField(exit.script),
+            exit.packageManager.rawValue,
+            reason,
+            "by:\(exit.startedBy.rawValue)",
+            sanitizeTSVField(exit.projectPath)
+        ]
+        if let lastLine = exit.errorTail.last, !lastLine.isEmpty {
+            fields.append("tail:\(sanitizeTSVField(lastLine))")
+        }
+        return fields.joined(separator: "\t")
     }
 
     static func formatProjectLine(_ project: ProjectSummary) -> String {
@@ -622,7 +711,7 @@ enum CanopyCLIMain {
 
     private static func usageText() -> String {
         ProcessLocalization.string(
-            "用法：canopy <ping|plugins|commands|call|status|logs|ports|port-stop|services> [--json]\n  ping                                                             检查运行状态与协议版本\n  plugins                                                          列出插件与启用状态\n  commands                                                         列出对本机助手开放的命令\n  call <commandID> [--path p]                                      执行已开放命令\n  status [--no-alerts]                                             读取状态摘要\n  logs [--limit n]                                                 读取最近日志\n  ports [--loopback]                                               列出监听 TCP 端口\n  port-stop <pid> <port> [--force] [--start-sec n --start-usec n]  停止监听进程（需在助手页显式开启）\n  services list                                                    列出运行中的受管开发服务\n  services projects [--query q]                                    列出已扫描项目与自定义服务\n  services ensure <project> <script>                               幂等启动或复用开发服务\n  services restart <serviceID>                                     原子重启运行中的受管服务\n  services stop <serviceID> [--force]                              停止受管服务（--force 需在助手页开启）\n  services logs <serviceID> [--lines n]                            读取受管服务日志尾",
+            "用法：canopy <ping|plugins|commands|call|status|logs|ports|port-stop|services> [--json]\n  ping                                                                      检查运行状态与协议版本\n  plugins                                                                   列出插件与启用状态\n  commands                                                                  列出对本机助手开放的命令\n  call <commandID> [--path p]                                               执行已开放命令\n  status [--no-alerts]                                                      读取状态摘要\n  logs [--limit n]                                                          读取最近日志\n  ports [--loopback]                                                        列出监听 TCP 端口\n  port-stop <pid> <port> [--force] [--start-sec n --start-usec n]           停止监听进程（需在助手页显式开启）\n  services list                                                             列出运行中的受管开发服务\n  services exits                                                            列出异常退出的受管开发服务\n  services exit-dismiss <serviceID>                                         忽略指定异常退出记录\n  services projects [--query q]                                             列出已扫描项目与自定义服务\n  services ensure <project> <script>                                        幂等启动或复用开发服务\n  services restart <serviceID>                                              原子重启运行中的受管服务\n  services stop <serviceID> [--force]                                       停止受管服务（--force 需在助手页开启）\n  services logs <serviceID> [--lines n] [--grep text] [--since-offset n]    读取受管服务日志尾或增量（支持 --since-token）",
             bundle: .module
         )
     }

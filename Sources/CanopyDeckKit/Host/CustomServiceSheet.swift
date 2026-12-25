@@ -105,6 +105,8 @@ public enum CustomServiceEditorLogic {
         }
         settingsStore.update { settings in
             settings.customServices.removeAll { $0.id == spec.id }
+            settings.pinnedProjectIDs.removeAll { $0 == spec.projectID }
+            settings.lastScriptByProject.removeValue(forKey: spec.projectID)
         }
         return .deleted
     }
@@ -119,10 +121,15 @@ public enum CustomServiceEditorLogic {
             return .blockedRunning(String(localized: "请先停止该服务再删除", bundle: .module))
         }
         var removed = false
+        let projectID = "\(CustomServiceSpec.ID_PREFIX)\(specID)"
         settingsStore.update { settings in
             guard settings.customServices.indices.contains(index),
                   settings.customServices[index].id == specID else { return }
             settings.customServices.remove(at: index)
+            if !settings.customServices.contains(where: { $0.id == specID }) {
+                settings.pinnedProjectIDs.removeAll { $0 == projectID }
+                settings.lastScriptByProject.removeValue(forKey: projectID)
+            }
             removed = true
         }
         return removed ? .deleted : .notFound

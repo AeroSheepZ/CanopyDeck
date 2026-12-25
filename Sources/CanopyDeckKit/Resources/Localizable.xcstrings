@@ -81,6 +81,38 @@
         }
       }
     },
+    "%@（右键可设为默认命令）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (Right-click to set as default)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（右键可设为默认命令）"
+          }
+        }
+      }
+    },
+    "%lld / %lld 个项目 · %lld 个运行中 · %lld 个异常 · %lld 个扫描目录 · %lld 个自定义": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld / %lld projects · %lld running · %lld exited · %lld folders · %lld custom"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld / %lld 个项目 · %lld 个运行中 · %lld 个异常 · %lld 个扫描目录 · %lld 个自定义"
+          }
+        }
+      }
+    },
     "%lld / %lld 个项目 · %lld 个运行中 · %lld 个扫描目录 · %lld 个自定义": {
       "localizations": {
         "zh-Hans": {
@@ -369,6 +401,22 @@
         }
       }
     },
+    "全部项目 (%lld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All Projects (%lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部项目 (%lld)"
+          }
+        }
+      }
+    },
     "关闭提示": {
       "localizations": {
         "zh-Hans": {
@@ -481,6 +529,22 @@
         }
       }
     },
+    "刷新日志": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh Logs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新日志"
+          }
+        }
+      }
+    },
     "刷新服务": {
       "localizations": {
         "zh-Hans": {
@@ -541,6 +605,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unpin"
+          }
+        }
+      }
+    },
+    "取消置顶": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unpin"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消置顶"
           }
         }
       }
@@ -641,6 +721,22 @@
         }
       }
     },
+    "启动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动"
+          }
+        }
+      }
+    },
     "启动中": {
       "localizations": {
         "zh-Hans": {
@@ -653,6 +749,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Starting"
+          }
+        }
+      }
+    },
+    "启动命令": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch Commands"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动命令"
+          }
+        }
+      }
+    },
+    "启动命令 (%lld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch Commands (%lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动命令 (%lld)"
           }
         }
       }
@@ -733,6 +861,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pin"
+          }
+        }
+      }
+    },
+    "在左侧选择一个项目查看命令与日志": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select a project on the left to inspect commands and logs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在左侧选择一个项目查看命令与日志"
           }
         }
       }
@@ -925,6 +1069,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Screen Recording"
+          }
+        }
+      }
+    },
+    "展开命令": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand commands"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展开命令"
+          }
+        }
+      }
+    },
+    "展开扫描目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show scan directories"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展开扫描目录"
           }
         }
       }
@@ -1233,6 +1409,22 @@
         }
       }
     },
+    "已拷贝日志": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Logs copied"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已拷贝日志"
+          }
+        }
+      }
+    },
     "已拷贝路径": {
       "localizations": {
         "zh-Hans": {
@@ -1281,6 +1473,22 @@
         }
       }
     },
+    "已退出": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exited"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已退出"
+          }
+        }
+      }
+    },
     "已配置 %@ MCP": {
       "localizations": {
         "zh-Hans": {
@@ -1293,6 +1501,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ MCP is configured"
+          }
+        }
+      }
+    },
+    "常用与最近": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinned & Recent"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "常用与最近"
           }
         }
       }
@@ -1329,6 +1553,38 @@
         }
       }
     },
+    "开发命令": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dev"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开发命令"
+          }
+        }
+      }
+    },
+    "开发命令 (%lld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dev (%lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开发命令 (%lld)"
+          }
+        }
+      }
+    },
     "开发服务": {
       "localizations": {
         "zh-Hans": {
@@ -1357,6 +1613,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dev Services tool is disabled or not running. Check Settings → Tools."
+          }
+        }
+      }
+    },
+    "开启自动刷新": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable Auto-Refresh"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启自动刷新"
+          }
+        }
+      }
+    },
+    "异常": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exited"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "异常"
+          }
+        }
+      }
+    },
+    "异常退出": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unexpected Exits"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "异常退出"
+          }
+        }
+      }
+    },
+    "异常退出 (%lld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unexpected Exits (%lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "异常退出 (%lld)"
           }
         }
       }
@@ -1489,6 +1809,70 @@
         }
       }
     },
+    "忽略": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dismiss"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "忽略"
+          }
+        }
+      }
+    },
+    "忽略异常退出": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dismiss Exit"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "忽略异常退出"
+          }
+        }
+      }
+    },
+    "打包命令": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打包命令"
+          }
+        }
+      }
+    },
+    "打包命令 (%lld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build (%lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打包命令 (%lld)"
+          }
+        }
+      }
+    },
     "打开": {
       "localizations": {
         "zh-Hans": {
@@ -1517,6 +1901,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open shortcut not registered %@"
+          }
+        }
+      }
+    },
+    "打开日志文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Log File"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开日志文件"
           }
         }
       }
@@ -1597,6 +1997,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Copy URL"
+          }
+        }
+      }
+    },
+    "拷贝日志": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Logs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝日志"
           }
         }
       }
@@ -1713,6 +2129,54 @@
         }
       }
     },
+    "收起命令": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapse commands"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起命令"
+          }
+        }
+      }
+    },
+    "收起扫描目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide scan directories"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起扫描目录"
+          }
+        }
+      }
+    },
+    "收起日志": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide logs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起日志"
+          }
+        }
+      }
+    },
     "放入暂存架": {
       "localizations": {
         "zh-Hans": {
@@ -1741,6 +2205,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Invalid or Duplicate Custom Services"
+          }
+        }
+      }
+    },
+    "无效配置 (%lld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid Config (%lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无效配置 (%lld)"
           }
         }
       }
@@ -1825,6 +2305,22 @@
         }
       }
     },
+    "日志": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Logs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日志"
+          }
+        }
+      }
+    },
     "日志尾": {
       "localizations": {
         "zh-Hans": {
@@ -1837,6 +2333,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Log tail"
+          }
+        }
+      }
+    },
+    "日志文件路径无效或已被替换为符号链接": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log file path is invalid or was replaced with a symlink"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日志文件路径无效或已被替换为符号链接"
+          }
+        }
+      }
+    },
+    "暂停自动刷新": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause Auto-Refresh"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂停自动刷新"
           }
         }
       }
@@ -2129,6 +2657,22 @@
         }
       }
     },
+    "查看日志": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View Logs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看日志"
+          }
+        }
+      }
+    },
     "查看日志尾": {
       "localizations": {
         "zh-Hans": {
@@ -2173,6 +2717,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Invalid format"
+          }
+        }
+      }
+    },
+    "检查与测试": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check & Test"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查与测试"
+          }
+        }
+      }
+    },
+    "检查与测试 (%lld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check & Test (%lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查与测试 (%lld)"
           }
         }
       }
@@ -2254,6 +2830,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Running"
+          }
+        }
+      }
+    },
+    "正在运行 (%lld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Running (%lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在运行 (%lld)"
           }
         }
       }
@@ -2530,6 +3122,38 @@
         }
       }
     },
+    "清空搜索": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear search"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空搜索"
+          }
+        }
+      }
+    },
+    "清空过滤": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear filter"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空过滤"
+          }
+        }
+      }
+    },
     "点击两次停止服务": {
       "localizations": {
         "zh-Hans": {
@@ -2607,6 +3231,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reads the selected files or folder in the front Finder window; if nothing is selected, reads the folder that window shows."
+          }
+        }
+      }
+    },
+    "由本机助手启动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Started by local assistant"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由本机助手启动"
           }
         }
       }
@@ -2771,6 +3411,38 @@
         }
       }
     },
+    "置顶 (%lld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinned (%lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "置顶 (%lld)"
+          }
+        }
+      }
+    },
+    "置顶项目": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pin Project"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "置顶项目"
+          }
+        }
+      }
+    },
     "自动化（Finder）": {
       "localizations": {
         "zh-Hans": {
@@ -2815,6 +3487,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Maximum number of custom services reached"
+          }
+        }
+      }
+    },
+    "设为默认命令": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set as Default Command"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设为默认命令"
           }
         }
       }
@@ -3059,6 +3747,22 @@
         }
       }
     },
+    "跟随": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follow"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随"
+          }
+        }
+      }
+    },
     "跟随系统": {
       "localizations": {
         "zh-Hans": {
@@ -3087,6 +3791,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Accessibility"
+          }
+        }
+      }
+    },
+    "过滤关键词过长（最多 200 字节）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter query is too long (max 200 bytes)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "过滤关键词过长（最多 200 字节）"
+          }
+        }
+      }
+    },
+    "过滤日志": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter logs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "过滤日志"
           }
         }
       }
@@ -3251,6 +3987,22 @@
         }
       }
     },
+    "退出日志": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exit Logs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出日志"
+          }
+        }
+      }
+    },
     "选中一项后从这里分享": {
       "localizations": {
         "zh-Hans": {
@@ -3363,6 +4115,38 @@
         }
       }
     },
+    "通用命令": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "General"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通用命令"
+          }
+        }
+      }
+    },
+    "通用命令 (%lld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "General (%lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通用命令 (%lld)"
+          }
+        }
+      }
+    },
     "配置文件不是合法的 JSON 对象，已取消覆盖：%@": {
       "localizations": {
         "zh-Hans": {
@@ -3423,6 +4207,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Config file is a symlink (e.g. dotfiles); left untouched: %@"
+          }
+        }
+      }
+    },
+    "重启": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restart"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重启"
+          }
+        }
+      }
+    },
+    "重启 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restart %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重启 %@"
           }
         }
       }

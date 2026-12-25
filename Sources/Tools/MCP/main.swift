@@ -337,6 +337,27 @@ enum CanopyMCPMain {
         case "list_services":
             operation = .listServices
 
+        case "list_service_exits":
+            operation = .listServiceExits
+
+        case "dismiss_service_exit":
+            guard let rawServiceID = arguments["serviceID"] as? String else {
+                return errorObject(
+                    id: id,
+                    code: -32602,
+                    message: ProcessLocalization.string("serviceID 必须是非空字符串", bundle: .module)
+                )
+            }
+            let serviceID = rawServiceID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !serviceID.isEmpty else {
+                return errorObject(
+                    id: id,
+                    code: -32602,
+                    message: ProcessLocalization.string("serviceID 必须是非空字符串", bundle: .module)
+                )
+            }
+            operation = .dismissServiceExit(serviceID: serviceID)
+
         case "list_projects":
             let query: String?
             if let raw = arguments["query"] {
@@ -465,7 +486,46 @@ enum CanopyMCPMain {
             } else {
                 lines = nil
             }
-            operation = .readServiceLogs(serviceID: serviceID, lines: lines)
+            let grep: String?
+            if let raw = arguments["grep"] {
+                guard let text = raw as? String else {
+                    return errorObject(
+                        id: id,
+                        code: -32602,
+                        message: ProcessLocalization.string("grep 必须是字符串", bundle: .module)
+                    )
+                }
+                grep = text
+            } else {
+                grep = nil
+            }
+            let sinceOffset: UInt64?
+            if let raw = arguments["sinceOffset"] {
+                guard let offset = parseUInt64(raw) else {
+                    return errorObject(
+                        id: id,
+                        code: -32602,
+                        message: ProcessLocalization.string("sinceOffset 必须是非负整数", bundle: .module)
+                    )
+                }
+                sinceOffset = offset
+            } else {
+                sinceOffset = nil
+            }
+            let sinceToken: String?
+            if let raw = arguments["sinceToken"] {
+                guard let text = raw as? String else {
+                    return errorObject(
+                        id: id,
+                        code: -32602,
+                        message: ProcessLocalization.string("sinceToken 必须是字符串", bundle: .module)
+                    )
+                }
+                sinceToken = text
+            } else {
+                sinceToken = nil
+            }
+            operation = .readServiceLogs(serviceID: serviceID, lines: lines, grep: grep, sinceOffset: sinceOffset, sinceToken: sinceToken)
 
         default:
             return errorObject(
@@ -539,6 +599,7 @@ enum CanopyMCPMain {
         }
         if openIDs.contains("com.canopydeck.plugin.services.refresh") {
             tools.append(tool("list_services", ProcessLocalization.string("列出运行中的受管开发服务及端口", bundle: .module), [:]))
+            tools.append(tool("list_service_exits", ProcessLocalization.string("列出最近异常退出的受管开发服务", bundle: .module), [:]))
             tools.append(tool("list_projects", ProcessLocalization.string("列出已扫描项目与已登记自定义服务", bundle: .module), [
                 "query": ["type": "string"]
             ]))
@@ -575,10 +636,18 @@ enum CanopyMCPMain {
             }
             tools.append(tool("stop_service", description, properties, required: required))
         }
+        if allowsServiceStop {
+            tools.append(tool("dismiss_service_exit", ProcessLocalization.string("忽略指定服务的异常退出记录", bundle: .module), [
+                "serviceID": ["type": "string"]
+            ], required: ["serviceID"]))
+        }
         if openIDs.contains("com.canopydeck.plugin.services.logs") {
-            tools.append(tool("read_service_logs", ProcessLocalization.string("读取受管开发服务的最近日志输出", bundle: .module), [
+            tools.append(tool("read_service_logs", ProcessLocalization.string("读取受管开发服务的最近日志或增量输出", bundle: .module), [
                 "serviceID": ["type": "string"],
-                "lines": ["type": "integer", "minimum": 1, "maximum": 500]
+                "lines": ["type": "integer", "minimum": 1, "maximum": 500],
+                "grep": ["type": "string"],
+                "sinceOffset": ["type": "integer", "minimum": 0],
+                "sinceToken": ["type": "string"]
             ], required: ["serviceID"]))
         }
         return tools

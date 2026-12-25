@@ -612,37 +612,66 @@ public enum TerminalTextSanitizer {
                 if index + 1 < scalars.count && scalars[index + 1].value == 0x5B {
                     var scan = index + 2
                     var terminated = false
+                    var hitBoundary = false
                     while scan < scalars.count && scan - (index + 2) < 64 {
                         let code = scalars[scan].value
-                        if code == 0x0A || code == 0x0D || code == 0x1B { break }
+                        if code == 0x0A || code == 0x0D || code == 0x1B {
+                            hitBoundary = true
+                            break
+                        }
                         scan += 1
                         if (0x40...0x7E).contains(code) {
                             terminated = true
                             break
                         }
                     }
-                    index = terminated ? scan : index + 2
+                    // 行尾恰好落在未闭合的 CSI 参数中时（例如按字节上限截断），整体丢弃残片避免泄漏参数文本。
+                    if terminated {
+                        index = scan
+                    } else if !hitBoundary && scan == scalars.count {
+                        index = scalars.count
+                    } else {
+                        index = index + 2
+                    }
                     continue
                 }
                 if index + 1 < scalars.count && scalars[index + 1].value == 0x5D {
                     var scan = index + 2
                     var terminated = false
+                    var hitBoundary = false
                     while scan < scalars.count && scan - (index + 2) < 256 {
                         let code = scalars[scan].value
-                        if code == 0x0A || code == 0x0D { break }
+                        if code == 0x0A || code == 0x0D {
+                            hitBoundary = true
+                            break
+                        }
                         if code == 0x07 {
                             scan += 1
                             terminated = true
                             break
                         }
-                        if code == 0x1B && scan + 1 < scalars.count && scalars[scan + 1].value == 0x5C {
-                            scan += 2
-                            terminated = true
-                            break
+                        if code == 0x1B {
+                            if scan + 1 < scalars.count && scalars[scan + 1].value == 0x5C {
+                                scan += 2
+                                terminated = true
+                                break
+                            }
+                            if scan + 1 == scalars.count {
+                                scan = scalars.count
+                                terminated = true
+                                break
+                            }
                         }
                         scan += 1
                     }
-                    index = terminated ? scan : index + 2
+                    // 行尾落在未闭合 OSC 或被劈开的 ST（ESC \）中时，整体丢弃残片避免泄漏 URL/标题文本。
+                    if terminated {
+                        index = scan
+                    } else if !hitBoundary && scan == scalars.count {
+                        index = scalars.count
+                    } else {
+                        index = index + 2
+                    }
                     continue
                 }
                 index += 1

@@ -97,18 +97,18 @@
         }
       }
     },
-    "参数格式应为 serviceID 及可选行数": {
+    "参数格式应为 serviceID 及可选行数、偏移、关键词、令牌": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "参数格式应为 serviceID 及可选行数"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Expected serviceID and optional line count"
+            "value": "Arguments must be serviceID with optional lines, offset, grep query, and token"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "参数格式应为 serviceID 及可选行数、偏移、关键词、令牌"
           }
         }
       }
@@ -369,6 +369,22 @@
         }
       }
     },
+    "已忽略异常退出记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exit record dismissed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已忽略异常退出记录"
+          }
+        }
+      }
+    },
     "已打开 %@": {
       "localizations": {
         "zh-Hans": {
@@ -381,6 +397,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Opened %@"
+          }
+        }
+      }
+    },
+    "已退出": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exited"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已退出"
           }
         }
       }
@@ -433,6 +465,22 @@
         }
       }
     },
+    "开发服务（异常退出 %lld）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dev Services (%lld exited)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开发服务（异常退出 %lld）"
+          }
+        }
+      }
+    },
     "强制终止服务": {
       "localizations": {
         "zh-Hans": {
@@ -445,6 +493,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Force Kill Service"
+          }
+        }
+      }
+    },
+    "忽略异常退出": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dismiss Exit"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "忽略异常退出"
           }
         }
       }
@@ -557,6 +621,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Could not read process info for service %@; aborted stop"
+          }
+        }
+      }
+    },
+    "日志偏移必须为非负整数": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log offset must be a non-negative integer"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日志偏移必须为非负整数"
           }
         }
       }
@@ -817,6 +897,22 @@
         }
       }
     },
+    "未找到对应异常退出记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching exit record found"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到对应异常退出记录"
+          }
+        }
+      }
+    },
     "未找到服务 %@ 的日志": {
       "localizations": {
         "zh-Hans": {
@@ -973,6 +1069,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Read Service Logs"
+          }
+        }
+      }
+    },
+    "过滤关键词过长（最多 %lld 字节）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter query too long (max %lld bytes)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "过滤关键词过长（最多 %lld 字节）"
           }
         }
       }

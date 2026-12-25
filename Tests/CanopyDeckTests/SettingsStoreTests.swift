@@ -34,6 +34,33 @@ struct SettingsStoreTests {
         #expect(store.settings.appLanguage == .system)
         #expect(store.settings.appAppearance == .system)
         #expect(store.settings.disabledPluginIDs.isEmpty)
+        #expect(store.settings.pinnedProjectIDs.isEmpty)
+        #expect(store.settings.lastScriptByProject.isEmpty)
+    }
+
+    @Test("验证置顶项目与默认脚本字段兼容旧载荷并可往返持久化")
+    @MainActor
+    func testPinnedProjectsAndLastScriptRoundTrip() throws {
+        let legacy = try #require("{\"launchAtLogin\":false}".data(using: .utf8))
+        let decodedLegacy = try JSONDecoder().decode(UserSettings.self, from: legacy)
+        #expect(decodedLegacy.pinnedProjectIDs.isEmpty)
+        #expect(decodedLegacy.lastScriptByProject.isEmpty)
+
+        let defaults = makeIsolatedDefaults()
+        let store = SettingsStore(userDefaults: defaults)
+        store.update { settings in
+            settings.pinnedProjectIDs = ["/tmp/app-a", "custom:worker-1"]
+            settings.lastScriptByProject = ["/tmp/app-a": "dev:mp-weixin"]
+        }
+        let reloaded = SettingsStore(userDefaults: defaults)
+        #expect(reloaded.settings.pinnedProjectIDs == ["/tmp/app-a", "custom:worker-1"])
+        #expect(reloaded.settings.lastScriptByProject == ["/tmp/app-a": "dev:mp-weixin"])
+
+        let dupJSON = """
+        {"pinnedProjectIDs":["/tmp/a","","/tmp/a","custom:c1","custom:c1"]}
+        """
+        let decodedDup = try JSONDecoder().decode(UserSettings.self, from: Data(dupJSON.utf8))
+        #expect(decodedDup.pinnedProjectIDs == ["/tmp/a", "custom:c1"])
     }
 
     @Test("验证旧版本持久化载荷可兼容解码")

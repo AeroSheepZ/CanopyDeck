@@ -25,10 +25,8 @@ public enum ProjectScanner {
         "node_modules", ".git", "dist", "build", ".next", ".nuxt",
         ".turbo", ".build", ".svelte-kit", ".output", "out", "coverage", ".cache"
     ]
-    /// 常用启动脚本排序优先级，其余脚本按字母序跟在后面。
-    static let SCRIPT_PRIORITY: [String] = [
-        "dev", "start", "serve", "preview", "storybook", "watch"
-    ]
+    /// 常用启动脚本排序优先级，复用 `ProjectScriptClassifier` 唯一真源。
+    static let SCRIPT_PRIORITY: [String] = ProjectScriptClassifier.LAUNCH_SCRIPT_PRIORITY
 
     /// 使用 POSIX `realpath` 归一化路径（保留 `/private` 等内核前缀），与 `proc_pidpath` 保持一致。
     public static func canonicalPath(_ rawPath: String) -> String {
@@ -763,25 +761,7 @@ public enum ProjectScanner {
         return pi == p.count
     }
 
-    private static func scriptRank(_ script: String) -> Int {
-        let lowered = script.lowercased()
-        if let exact = SCRIPT_PRIORITY.firstIndex(of: lowered) {
-            return exact
-        }
-        if let prefixed = SCRIPT_PRIORITY.firstIndex(where: { lowered.hasPrefix($0 + ":") }) {
-            return SCRIPT_PRIORITY.count + prefixed
-        }
-        return Int.max
-    }
-
     static func sortScripts(_ scripts: [String]) -> [String] {
-        scripts.sorted { lhs, rhs in
-            let leftRank = scriptRank(lhs)
-            let rightRank = scriptRank(rhs)
-            if leftRank != rightRank {
-                return leftRank < rightRank
-            }
-            return lhs.localizedCaseInsensitiveCompare(rhs) == .orderedAscending
-        }
+        ProjectScriptClassifier.sortScripts(scripts)
     }
 }

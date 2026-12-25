@@ -6,6 +6,7 @@ import Foundation
 @MainActor
 public enum KernelControlServer {
     private static let MAX_SERVICE_LOG_LINES = 500
+    private static let MAX_SERVICE_LOG_GREP_BYTES = 200
     private static var activeServer: ControlSocketServer?
 
     public static func start(
@@ -313,7 +314,7 @@ public enum KernelControlServer {
                 return .success(id: request.id, payload: .commandResult(payload))
             }
 
-        case .readServiceLogs(let serviceID, let lines):
+        case .readServiceLogs(let serviceID, let lines, let grep, let sinceOffset, let sinceToken):
             let trimmedID = serviceID.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmedID.isEmpty else {
                 return .failure(id: request.id, code: .invalidRequest, message: "serviceID must not be empty")
@@ -321,12 +322,31 @@ public enum KernelControlServer {
             if let lines, lines <= 0 || lines > MAX_SERVICE_LOG_LINES {
                 return .failure(id: request.id, code: .invalidRequest, message: "lines must be 1...\(MAX_SERVICE_LOG_LINES)")
             }
-            let logsID = "com.canopydeck.plugin.services.logs"
+            let normalizedGrep = grep?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let normalizedGrep, normalizedGrep.utf8.count > MAX_SERVICE_LOG_GREP_BYTES {
+                return .failure(id: request.id, code: .invalidRequest, message: "grep must be <= \(MAX_SERVICE_LOG_GREP_BYTES) bytes")
+            }
+            let normalizedToken = sinceToken?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let hasGrep = !(normalizedGrep?.isEmpty ?? true)
+            let hasToken = !(normalizedToken?.isEmpty ?? true)
+            let logsID = AssistantCommandPolicy.servicesLogs
             switch checkAssistantCommand(logsID, requestID: request.id, kernel: kernel) {
             case .failure(let errorResponse):
                 return errorResponse
             case .success:
-                let args = lines.map { [trimmedID, String($0)] } ?? [trimmedID]
+                var args = [trimmedID]
+                if lines != nil || sinceOffset != nil || hasGrep || hasToken {
+                    args.append(lines.map(String.init) ?? "")
+                }
+                if sinceOffset != nil || hasGrep || hasToken {
+                    args.append(sinceOffset.map(String.init) ?? "")
+                }
+                if hasGrep || hasToken {
+                    args.append(hasGrep ? normalizedGrep! : "")
+                }
+                if hasToken {
+                    args.append(normalizedToken!)
+                }
                 let result = await kernel.performCommand(logsID, paths: args, silent: true)
                 if result.isFailure {
                     return .failure(id: request.id, code: .commandFailed, message: result.message)
@@ -335,6 +355,54 @@ public enum KernelControlServer {
                     return .failure(id: request.id, code: .commandFailed, message: "missing serviceLogs payload")
                 }
                 return .success(id: request.id, payload: .serviceLogs(tail))
+            }
+
+        case .listServiceExits:
+            let refreshID = AssistantCommandPolicy.servicesRefresh
+            switch checkAssistantCommand(refreshID, requestID: request.id, kernel: kernel) {
+            case .failure(let errorResponse):
+                return errorResponse
+            case .success:
+                let refreshResult = await kernel.performCommand(refreshID, paths: ["live-only"], silent: true)
+                if refreshResult.isFailure {
+                    return .failure(id: request.id, code: .commandFailed, message: refreshResult.message)
+                }
+                let logsAllowed = isServiceLogsAllowed(kernel: kernel)
+                let exits = kernel.servicesSnapshot.recentExits.map { item -> ExitedServiceRecord in
+                    guard !logsAllowed else { return item }
+                    var redacted = item
+                    redacted.errorTail = []
+                    return redacted
+                }
+                return .success(id: request.id, payload: .serviceExits(exits))
+            }
+
+        case .dismissServiceExit(let serviceID):
+            let trimmedID = serviceID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedID.isEmpty else {
+                return .failure(id: request.id, code: .invalidRequest, message: "serviceID must not be empty")
+            }
+            // 与优雅停止同级：关闭 stop 权限的只读助手不可清除异常退出提醒。
+            switch checkAssistantCommand(AssistantCommandPolicy.servicesStop, requestID: request.id, kernel: kernel) {
+            case .failure(let errorResponse):
+                return errorResponse
+            case .success:
+                let result = await kernel.performCommand(AssistantCommandPolicy.servicesExitDismiss, paths: [trimmedID], silent: true)
+                let payload = ControlCommandResult(
+                    commandID: AssistantCommandPolicy.servicesExitDismiss,
+                    title: String(localized: "忽略异常退出", bundle: .module),
+                    message: result.message,
+                    isFailure: result.isFailure
+                )
+                if result.isFailure {
+                    return .failure(
+                        id: request.id,
+                        code: .commandFailed,
+                        message: result.message,
+                        payload: .commandResult(payload)
+                    )
+                }
+                return .success(id: request.id, payload: .commandResult(payload))
             }
         }
     }

@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 /// 控制面协议版本号。宿主、CLI 与 MCP 严格校验一致。
-public let CONTROL_PROTOCOL_VERSION = 5
+public let CONTROL_PROTOCOL_VERSION = 6
 
 /// 内置控制面插件与复合命令授权的唯一真源，避免宿主、MCP 与设置页各自硬编码规则。
 public enum BuiltInPluginIDs {
@@ -23,6 +23,7 @@ public enum AssistantCommandPolicy {
     public static let servicesStop = "com.canopydeck.plugin.services.stop"
     public static let servicesKill = "com.canopydeck.plugin.services.kill"
     public static let servicesLogs = "com.canopydeck.plugin.services.logs"
+    public static let servicesExitDismiss = "com.canopydeck.plugin.services.exit-dismiss"
     public static let servicesOpen = "com.canopydeck.plugin.services.open"
     public static let openInTerminal = "com.canopydeck.plugin.openinterminal.openInTerminal"
     public static let openInEditor = "com.canopydeck.plugin.openinterminal.openInEditor"
@@ -32,7 +33,8 @@ public enum AssistantCommandPolicy {
         servicesRestart,
         servicesStop,
         servicesKill,
-        servicesLogs
+        servicesLogs,
+        servicesExitDismiss
     ]
 
     /// 复合命令需同时满足全部前置授权，防止关闭 `stop` 或 `ensure` 后经 `restart` 绕过。
@@ -78,7 +80,9 @@ public enum ControlOperation: Codable, Sendable, Equatable {
     case ensureService(project: String, script: String, source: ServiceStarter)
     case restartService(serviceID: String)
     case stopService(serviceID: String, force: Bool)
-    case readServiceLogs(serviceID: String, lines: Int?)
+    case readServiceLogs(serviceID: String, lines: Int?, grep: String? = nil, sinceOffset: UInt64? = nil, sinceToken: String? = nil)
+    case listServiceExits
+    case dismissServiceExit(serviceID: String)
 }
 
 /// 控制面请求信封。
@@ -650,33 +654,145 @@ public struct ServiceEnsureResult: Codable, Sendable, Equatable {
     }
 }
 
-/// 受管服务日志尾读取结果。
+/// 异常退出原因分类；重接管非子进程无法 `waitpid` 时保持 `exitedUnknown` 且退出码/信号为空。
+public enum ServiceExitReason: String, Codable, Sendable, Equatable {
+    case exitedNonZero
+    case signaled
+    case exitedUnknown
+}
+
+/// 一条非主动停止导致的异常退出记录（按 `serviceID` 去重，仅保留最近若干条）。
+public struct ExitedServiceRecord: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { serviceID }
+    public var serviceID: String
+    public var projectName: String
+    public var projectPath: String
+    public var script: String
+    public var packageManager: PackageManagerKind
+    public var startedBy: ServiceStarter
+    public var startedAt: TimeInterval
+    public var exitedAt: TimeInterval
+    public var exitCode: Int32?
+    public var signal: Int32?
+    public var exitReason: ServiceExitReason
+    public var logPath: String
+    public var errorTail: [String]
+    public var customServiceID: String?
+
+    public var projectGroupKey: String {
+        customServiceID.map { "\(CustomServiceSpec.ID_PREFIX)\($0)" } ?? projectPath
+    }
+
+    public init(
+        serviceID: String,
+        projectName: String,
+        projectPath: String,
+        script: String,
+        packageManager: PackageManagerKind,
+        startedBy: ServiceStarter,
+        startedAt: TimeInterval,
+        exitedAt: TimeInterval,
+        exitCode: Int32? = nil,
+        signal: Int32? = nil,
+        exitReason: ServiceExitReason,
+        logPath: String,
+        errorTail: [String] = [],
+        customServiceID: String? = nil
+    ) {
+        self.serviceID = serviceID
+        self.projectName = projectName
+        self.projectPath = projectPath
+        self.script = script
+        self.packageManager = packageManager
+        self.startedBy = startedBy
+        self.startedAt = startedAt
+        self.exitedAt = exitedAt
+        self.exitCode = exitCode
+        self.signal = signal
+        self.exitReason = exitReason
+        self.logPath = logPath
+        self.errorTail = errorTail
+        self.customServiceID = customServiceID
+    }
+}
+
+/// 受管服务日志尾读取结果（含增量字节偏移、文件代号令牌与轮转/截断重置标记）。
 public struct ServiceLogTail: Codable, Sendable, Equatable {
     public var serviceID: String
     public var logPath: String
     public var lines: [String]
+    public var nextOffset: UInt64
+    public var didReset: Bool
+    public var fileToken: String?
 
-    public init(serviceID: String, logPath: String, lines: [String]) {
+    public init(
+        serviceID: String,
+        logPath: String,
+        lines: [String],
+        nextOffset: UInt64 = 0,
+        didReset: Bool = false,
+        fileToken: String? = nil
+    ) {
         self.serviceID = serviceID
         self.logPath = logPath
         self.lines = lines
+        self.nextOffset = nextOffset
+        self.didReset = didReset
+        self.fileToken = fileToken
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case serviceID
+        case logPath
+        case lines
+        case nextOffset
+        case didReset
+        case fileToken
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        serviceID = try container.decode(String.self, forKey: .serviceID)
+        logPath = try container.decode(String.self, forKey: .logPath)
+        lines = try container.decode([String].self, forKey: .lines)
+        nextOffset = try container.decodeIfPresent(UInt64.self, forKey: .nextOffset) ?? 0
+        didReset = try container.decodeIfPresent(Bool.self, forKey: .didReset) ?? false
+        fileToken = try container.decodeIfPresent(String.self, forKey: .fileToken)
     }
 }
 
-/// `CanopyServices` 向宿主推送的完整服务与项目快照。
+/// `CanopyServices` 向宿主推送的完整服务、项目与异常退出快照。
 public struct ServicesSnapshot: Codable, Sendable, Equatable {
     public var scanDirectories: [String]
     public var projects: [ProjectSummary]
     public var services: [ManagedService]
+    public var recentExits: [ExitedServiceRecord]
 
     public init(
         scanDirectories: [String] = [],
         projects: [ProjectSummary] = [],
-        services: [ManagedService] = []
+        services: [ManagedService] = [],
+        recentExits: [ExitedServiceRecord] = []
     ) {
         self.scanDirectories = scanDirectories
         self.projects = projects
         self.services = services
+        self.recentExits = recentExits
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case scanDirectories
+        case projects
+        case services
+        case recentExits
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        scanDirectories = try container.decodeIfPresent([String].self, forKey: .scanDirectories) ?? []
+        projects = try container.decodeIfPresent([ProjectSummary].self, forKey: .projects) ?? []
+        services = try container.decodeIfPresent([ManagedService].self, forKey: .services) ?? []
+        recentExits = try container.decodeIfPresent([ExitedServiceRecord].self, forKey: .recentExits) ?? []
     }
 }
 
@@ -692,6 +808,7 @@ public enum ControlPayload: Codable, Sendable, Equatable {
     case projects([ProjectSummary])
     case serviceEnsure(ServiceEnsureResult)
     case serviceLogs(ServiceLogTail)
+    case serviceExits([ExitedServiceRecord])
 
     private enum CodingKeys: String, CodingKey {
         case ping
@@ -705,6 +822,7 @@ public enum ControlPayload: Codable, Sendable, Equatable {
         case projects
         case serviceEnsure
         case serviceLogs
+        case serviceExits
     }
 
     public init(from decoder: Decoder) throws {
@@ -737,6 +855,8 @@ public enum ControlPayload: Codable, Sendable, Equatable {
             self = .serviceEnsure(try container.decode(ServiceEnsureResult.self, forKey: .serviceEnsure))
         case .serviceLogs:
             self = .serviceLogs(try container.decode(ServiceLogTail.self, forKey: .serviceLogs))
+        case .serviceExits:
+            self = .serviceExits(try container.decode([ExitedServiceRecord].self, forKey: .serviceExits))
         }
     }
 
@@ -765,6 +885,8 @@ public enum ControlPayload: Codable, Sendable, Equatable {
             try container.encode(value, forKey: .serviceEnsure)
         case .serviceLogs(let value):
             try container.encode(value, forKey: .serviceLogs)
+        case .serviceExits(let value):
+            try container.encode(value, forKey: .serviceExits)
         }
     }
 }

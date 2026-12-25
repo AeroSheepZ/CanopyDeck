@@ -31,6 +31,10 @@ public struct UserSettings: Codable, Sendable, Equatable {
     public var serviceScanDirectories: [String]
     /// 用户显式登记的自定义前台开发服务条目。默认为空。
     public var customServices: [CustomServiceSpec]
+    /// 在开发服务面板中置顶的项目标识集合（`ProjectSummary.id`）。保持用户置顶顺序。
+    public var pinnedProjectIDs: [String]
+    /// 每个项目上次由用户启动或设为默认的脚本名（不被 AI `ensure_service` 改写）。
+    public var lastScriptByProject: [String: String]
     /// 权限引导是否已经走完或跳过。
     public var hasFinishedPermissionOnboarding: Bool
     /// 界面语言。默认跟随系统。
@@ -60,6 +64,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
         assistantAllowedCommandIDs: Set<String> = [],
         serviceScanDirectories: [String] = [],
         customServices: [CustomServiceSpec] = [],
+        pinnedProjectIDs: [String] = [],
+        lastScriptByProject: [String: String] = [:],
         hasFinishedPermissionOnboarding: Bool = false,
         appLanguage: AppLanguagePreference = .system,
         appAppearance: AppAppearancePreference = .system
@@ -77,6 +83,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.assistantAllowedCommandIDs = assistantAllowedCommandIDs
         self.serviceScanDirectories = serviceScanDirectories
         self.customServices = customServices
+        self.pinnedProjectIDs = pinnedProjectIDs
+        self.lastScriptByProject = lastScriptByProject
         self.hasFinishedPermissionOnboarding = hasFinishedPermissionOnboarding
         self.appLanguage = appLanguage
         self.appAppearance = appAppearance
@@ -96,6 +104,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
         case assistantAllowedCommandIDs
         case serviceScanDirectories
         case customServices
+        case pinnedProjectIDs
+        case lastScriptByProject
         case hasFinishedPermissionOnboarding
         case appLanguage
         case appAppearance
@@ -149,6 +159,12 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.serviceScanDirectories = try container.decodeIfPresent([String].self, forKey: .serviceScanDirectories)
             ?? defaults.serviceScanDirectories
         self.customServices = Self.decodeLossyCustomServices(from: container) ?? defaults.customServices
+        let rawPinned = try container.decodeIfPresent([String].self, forKey: .pinnedProjectIDs)
+            ?? defaults.pinnedProjectIDs
+        var seenPinned = Set<String>()
+        self.pinnedProjectIDs = rawPinned.filter { !$0.isEmpty && seenPinned.insert($0).inserted }
+        self.lastScriptByProject = try container.decodeIfPresent([String: String].self, forKey: .lastScriptByProject)
+            ?? defaults.lastScriptByProject
         self.hasFinishedPermissionOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasFinishedPermissionOnboarding) ?? defaults.hasFinishedPermissionOnboarding
         self.appLanguage = try container.decodeIfPresent(AppLanguagePreference.self, forKey: .appLanguage) ?? defaults.appLanguage
         self.appAppearance = try container.decodeIfPresent(AppAppearancePreference.self, forKey: .appAppearance) ?? defaults.appAppearance
@@ -187,6 +203,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
         try container.encode(assistantAllowedCommandIDs, forKey: .assistantAllowedCommandIDs)
         try container.encode(serviceScanDirectories, forKey: .serviceScanDirectories)
         try container.encode(customServices, forKey: .customServices)
+        try container.encode(pinnedProjectIDs, forKey: .pinnedProjectIDs)
+        try container.encode(lastScriptByProject, forKey: .lastScriptByProject)
         try container.encode(hasFinishedPermissionOnboarding, forKey: .hasFinishedPermissionOnboarding)
         try container.encode(appLanguage, forKey: .appLanguage)
         try container.encode(appAppearance, forKey: .appAppearance)

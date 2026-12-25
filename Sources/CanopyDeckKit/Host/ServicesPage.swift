@@ -82,8 +82,29 @@ public enum ServiceDirectoryPicker {
     }
 
     public static func removeDirectory(_ path: String, from settingsStore: SettingsStore = .shared) {
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        let removedCanonical = trimmed.isEmpty ? "" : SafeSymlink.canonicalPath(trimmed)
         settingsStore.update { settings in
             settings.serviceScanDirectories.removeAll { $0 == path }
+            guard !removedCanonical.isEmpty, removedCanonical != "/" else { return }
+            let remainingRoots = settings.serviceScanDirectories.compactMap { raw -> String? in
+                let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !cleaned.isEmpty else { return nil }
+                let canonical = SafeSymlink.canonicalPath(cleaned)
+                return (canonical.isEmpty || canonical == "/") ? nil : canonical
+            }
+            func shouldPruneProjectID(_ id: String) -> Bool {
+                guard !id.hasPrefix(CustomServiceSpec.ID_PREFIX) else { return false }
+                let candidate = SafeSymlink.canonicalPath(id)
+                guard !candidate.isEmpty, candidate != "/" else { return false }
+                let inRemoved = (candidate == removedCanonical || candidate.hasPrefix(removedCanonical + "/"))
+                guard inRemoved else { return false }
+                return !remainingRoots.contains { root in
+                    candidate == root || candidate.hasPrefix(root + "/")
+                }
+            }
+            settings.pinnedProjectIDs.removeAll(where: shouldPruneProjectID)
+            settings.lastScriptByProject = settings.lastScriptByProject.filter { !shouldPruneProjectID($0.key) }
         }
     }
 }
@@ -93,20 +114,34 @@ public enum ServiceDirectoryPicker {
 @Observable
 final class ServicesViewModel {
     static let LOG_PREVIEW_LINES = 40
+    static let MAX_GREP_BYTES = 200
 
     let kernel: Kernel
+    let settingsStore: SettingsStore
     var busyKeys: Set<String> = []
     var expandedLogKey: String?
+    var expandedExitID: String?
+    var expandedProjectKey: String?
     var logLinesByInstanceKey: [String: [String]] = [:]
+    var logOffsetsByInstanceKey: [String: UInt64] = [:]
+    var logFileTokensByInstanceKey: [String: String] = [:]
+    /// 按 `service.id`（而非 `instanceKey`）保存过滤词，保证重启服务后过滤条件保留。
+    var logGrepByServiceID: [String: String] = [:]
+    var logFollowingKey: String?
+    var exitLogLinesByID: [String: [String]] = [:]
     var feedback: String?
     var feedbackIsFailure = false
     var armedStopKey: String?
 
     @ObservationIgnored private var feedbackToken = 0
     @ObservationIgnored private var armToken = 0
+    @ObservationIgnored private var followTask: Task<Void, Never>?
+    @ObservationIgnored private var logRequestGeneration: [String: Int] = [:]
+    @ObservationIgnored private var inFlightFullLogCounts: [String: Int] = [:]
 
-    init(kernel: Kernel) {
+    init(kernel: Kernel, settingsStore: SettingsStore = .shared) {
         self.kernel = kernel
+        self.settingsStore = settingsStore
     }
 
     static func instanceKey(for service: ManagedService) -> String {
@@ -134,22 +169,110 @@ final class ServicesViewModel {
         busyKeys.contains("start:\(projectID):\(script)")
     }
 
-    func pruneStaleState(for services: [ManagedService]) {
+    func pruneStaleState(
+        for services: [ManagedService],
+        exits: [ExitedServiceRecord] = [],
+        projects: [ProjectSummary]? = nil
+    ) {
         let liveKeys = Set(services.map(Self.instanceKey(for:)))
+        let liveServiceIDs = Set(services.map(\.id))
+        let runningGroupKeys = Set(services.map(\.projectGroupKey))
         if let expanded = expandedLogKey, !liveKeys.contains(expanded) {
             expandedLogKey = nil
+        }
+        if let following = logFollowingKey, !liveKeys.contains(following) {
+            stopFollowing()
         }
         if let armed = armedStopKey, !liveKeys.contains(armed) {
             armedStopKey = nil
             armToken += 1
         }
+        if let expandedProjectKey {
+            if expandedProjectKey.hasPrefix("running:") {
+                let instance = String(expandedProjectKey.dropFirst("running:".count))
+                if !liveKeys.contains(instance) {
+                    self.expandedProjectKey = nil
+                }
+            } else if expandedProjectKey.hasPrefix("recent:") {
+                let projectID = String(expandedProjectKey.dropFirst("recent:".count))
+                let projectStillExists = projects.map { $0.contains { $0.id == projectID } } ?? true
+                if runningGroupKeys.contains(projectID) || !projectStillExists {
+                    self.expandedProjectKey = nil
+                }
+            } else if expandedProjectKey.hasPrefix("search:"), let projects {
+                let projectID = String(expandedProjectKey.dropFirst("search:".count))
+                if !projects.contains(where: { $0.id == projectID }) {
+                    self.expandedProjectKey = nil
+                }
+            }
+        }
         logLinesByInstanceKey = logLinesByInstanceKey.filter { liveKeys.contains($0.key) }
+        logOffsetsByInstanceKey = logOffsetsByInstanceKey.filter { liveKeys.contains($0.key) }
+        logFileTokensByInstanceKey = logFileTokensByInstanceKey.filter { liveKeys.contains($0.key) }
+        logGrepByServiceID = logGrepByServiceID.filter {
+            liveServiceIDs.contains($0.key) || busyKeys.contains("restart:\($0.key)")
+        }
+        let exitIDs = Set(exits.map(\.serviceID))
+        if let expandedExitID, !exitIDs.contains(expandedExitID) {
+            self.expandedExitID = nil
+        }
+        exitLogLinesByID = exitLogLinesByID.filter { exitIDs.contains($0.key) }
     }
 
     func resetTransientState() {
+        stopFollowing()
         expandedLogKey = nil
+        expandedExitID = nil
+        expandedProjectKey = nil
         armedStopKey = nil
         armToken += 1
+    }
+
+    func toggleProjectDrawer(for key: String) {
+        if expandedProjectKey == key {
+            expandedProjectKey = nil
+        } else {
+            expandedProjectKey = key
+        }
+    }
+
+    func stopFollowing() {
+        followTask?.cancel()
+        followTask = nil
+        logFollowingKey = nil
+    }
+
+    func toggleFollow(for service: ManagedService) {
+        let key = Self.instanceKey(for: service)
+        if logFollowingKey == key {
+            stopFollowing()
+        } else {
+            startFollowing(service)
+        }
+    }
+
+    func startFollowing(_ service: ManagedService) {
+        let key = Self.instanceKey(for: service)
+        stopFollowing()
+        logFollowingKey = key
+        followTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(nanoseconds: FluidTheme.Dimension.SERVICES_LOG_FOLLOW_INTERVAL_NS)
+                } catch {
+                    break
+                }
+                guard let self, !Task.isCancelled, self.logFollowingKey == key else { break }
+                let stillLive = self.kernel.servicesSnapshot.services.contains { Self.instanceKey(for: $0) == key }
+                guard stillLive else {
+                    self.stopFollowing()
+                    break
+                }
+                if !self.busyKeys.contains("logs:\(key)") {
+                    self.loadLogs(for: service, incremental: true)
+                }
+            }
+        }
     }
 
     func refreshServices() {
@@ -163,9 +286,12 @@ final class ServicesViewModel {
         }
     }
 
-    func startService(project: ProjectSummary, script: String) {
+    func startService(project: ProjectSummary, script: String, rememberAsDefault: Bool = true) {
         let target = (project.customServiceID != nil) ? project.id : project.path
         let key = "start:\(project.id):\(script)"
+        if rememberAsDefault {
+            setDefaultScript(script, for: project)
+        }
         busyKeys.insert(key)
         Task {
             let result = await kernel.performCommand(
@@ -175,6 +301,82 @@ final class ServicesViewModel {
             )
             busyKeys.remove(key)
             showCommandOutcome(result)
+        }
+    }
+
+    func setDefaultScript(_ script: String, for project: ProjectSummary) {
+        guard project.scripts.contains(script) else { return }
+        settingsStore.update { settings in
+            settings.lastScriptByProject[project.id] = script
+        }
+    }
+
+    func togglePin(for projectID: String) {
+        settingsStore.update { settings in
+            if settings.pinnedProjectIDs.contains(projectID) {
+                settings.pinnedProjectIDs.removeAll { $0 == projectID }
+            } else {
+                settings.pinnedProjectIDs.append(projectID)
+            }
+        }
+    }
+
+    func restartExited(_ exit: ExitedServiceRecord) {
+        let target = exit.customServiceID.map { "\(CustomServiceSpec.ID_PREFIX)\($0)" } ?? exit.projectPath
+        let key = "restart-exit:\(exit.serviceID)"
+        busyKeys.insert(key)
+        Task {
+            let result = await kernel.performCommand(
+                AssistantCommandPolicy.servicesEnsure,
+                paths: [target, exit.script, ServiceStarter.user.rawValue],
+                silent: true
+            )
+            busyKeys.remove(key)
+            if !result.isFailure && expandedExitID == exit.serviceID {
+                expandedExitID = nil
+            }
+            showCommandOutcome(result)
+        }
+    }
+
+    func dismissExit(_ exit: ExitedServiceRecord) {
+        let key = "dismiss-exit:\(exit.serviceID)"
+        busyKeys.insert(key)
+        Task {
+            let result = await kernel.performCommand(
+                AssistantCommandPolicy.servicesExitDismiss,
+                paths: [exit.serviceID],
+                silent: true
+            )
+            busyKeys.remove(key)
+            if !result.isFailure && expandedExitID == exit.serviceID {
+                expandedExitID = nil
+            }
+            if result.isFailure {
+                showFailure(result.message)
+            }
+        }
+    }
+
+    func toggleExitLogs(for exit: ExitedServiceRecord) {
+        if expandedExitID == exit.serviceID {
+            expandedExitID = nil
+            return
+        }
+        expandedExitID = exit.serviceID
+        exitLogLinesByID[exit.serviceID] = exit.errorTail
+        let key = "exit-logs:\(exit.serviceID)"
+        busyKeys.insert(key)
+        Task {
+            let result = await kernel.performCommand(
+                AssistantCommandPolicy.servicesLogs,
+                paths: [exit.serviceID, String(Self.LOG_PREVIEW_LINES)],
+                silent: true
+            )
+            busyKeys.remove(key)
+            if let tail = result.serviceLogs {
+                exitLogLinesByID[exit.serviceID] = tail.lines
+            }
         }
     }
 
@@ -188,6 +390,7 @@ final class ServicesViewModel {
                 silent: true
             )
             busyKeys.remove(key)
+            pruneStaleState(for: kernel.servicesSnapshot.services, exits: kernel.servicesSnapshot.recentExits)
             showCommandOutcome(result)
         }
     }
@@ -264,33 +467,140 @@ final class ServicesViewModel {
         showFeedback(String(localized: "已拷贝路径", bundle: .module), isFailure: false)
     }
 
+    func copyLogs(_ lines: [String]) {
+        PasteboardHelper.copy(lines.joined(separator: "\n"))
+        showFeedback(String(localized: "已拷贝日志", bundle: .module), isFailure: false)
+    }
+
+    /// 仅允许打开 `Services/logs` 目录内真实 `.log` 普通文件，阻止软链或任意可执行文件被 LaunchServices 启动。
+    static func validatedLogFileURL(
+        _ rawPath: String,
+        allowedLogsRoot: URL = HostPaths.root().appendingPathComponent("Services/logs", isDirectory: true)
+    ) -> URL? {
+        let trimmed = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.hasPrefix("/") else { return nil }
+        let candidateURL = URL(fileURLWithPath: trimmed)
+        guard candidateURL.pathExtension.lowercased() == "log" else { return nil }
+        var statBuf = stat()
+        guard lstat(trimmed, &statBuf) == 0,
+              (statBuf.st_mode & S_IFMT) == S_IFREG else {
+            return nil
+        }
+        let canonicalRoot = SafeSymlink.canonicalPath(allowedLogsRoot.path)
+        let canonicalFile = SafeSymlink.canonicalPath(trimmed)
+        guard !canonicalRoot.isEmpty,
+              canonicalFile.hasPrefix(canonicalRoot + "/") else {
+            return nil
+        }
+        return URL(fileURLWithPath: canonicalFile)
+    }
+
+    func openLogFile(_ path: String) {
+        guard let url = Self.validatedLogFileURL(path) else {
+            showFailure(String(localized: "日志文件路径无效或已被替换为符号链接", bundle: .module))
+            return
+        }
+        if !NSWorkspace.shared.open(url) {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        }
+    }
+
+    func setLogGrep(_ text: String, for service: ManagedService) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.utf8.count > Self.MAX_GREP_BYTES {
+            showFailure(String(localized: "过滤关键词过长（最多 200 字节）", bundle: .module))
+            return
+        }
+        let key = Self.instanceKey(for: service)
+        if trimmed.isEmpty {
+            logGrepByServiceID.removeValue(forKey: service.id)
+        } else {
+            logGrepByServiceID[service.id] = trimmed
+        }
+        logOffsetsByInstanceKey.removeValue(forKey: key)
+        logFileTokensByInstanceKey.removeValue(forKey: key)
+        loadLogs(for: service, incremental: false)
+    }
+
+    /// 展开并跟随日志（若已展开则刷新并保持展开，不折叠）。
+    func showLogs(for service: ManagedService) {
+        let key = Self.instanceKey(for: service)
+        expandedLogKey = key
+        expandedExitID = nil
+        logOffsetsByInstanceKey.removeValue(forKey: key)
+        logFileTokensByInstanceKey.removeValue(forKey: key)
+        loadLogs(for: service, incremental: false)
+        startFollowing(service)
+    }
+
     func toggleLogs(for service: ManagedService) {
         let key = Self.instanceKey(for: service)
         if expandedLogKey == key {
             expandedLogKey = nil
+            if logFollowingKey == key {
+                stopFollowing()
+            }
             return
         }
-        expandedLogKey = key
-        loadLogs(for: service)
+        showLogs(for: service)
     }
 
-    func loadLogs(for service: ManagedService) {
+    func loadLogs(for service: ManagedService, incremental: Bool = false) {
         let key = Self.instanceKey(for: service)
         let busyKey = "logs:\(key)"
-        busyKeys.insert(busyKey)
+        let nextGen = (logRequestGeneration[key] ?? 0) + 1
+        logRequestGeneration[key] = nextGen
+        let grep = logGrepByServiceID[service.id]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let offset = incremental ? logOffsetsByInstanceKey[key] : nil
+        let token = incremental ? logFileTokensByInstanceKey[key] : nil
+        if !incremental {
+            inFlightFullLogCounts[key, default: 0] += 1
+            busyKeys.insert(busyKey)
+        }
+        var args = [service.id, String(Self.LOG_PREVIEW_LINES)]
+        if offset != nil || !grep.isEmpty || token != nil {
+            args.append(offset.map(String.init) ?? "")
+            if !grep.isEmpty || token != nil {
+                args.append(grep)
+                if let token {
+                    args.append(token)
+                }
+            }
+        }
         Task {
             let result = await kernel.performCommand(
                 AssistantCommandPolicy.servicesLogs,
-                paths: [service.id, String(Self.LOG_PREVIEW_LINES)],
+                paths: args,
                 silent: true
             )
-            busyKeys.remove(busyKey)
-            // 仅在原实例仍存活时回填日志或展示失败，避免迟到结果覆盖已停止提示并滞留常驻错误条。
+            if !incremental {
+                let remaining = (inFlightFullLogCounts[key] ?? 1) - 1
+                if remaining <= 0 {
+                    inFlightFullLogCounts.removeValue(forKey: key)
+                    busyKeys.remove(busyKey)
+                } else {
+                    inFlightFullLogCounts[key] = remaining
+                }
+            }
+            // 仅在原实例仍存活且请求未过期时回填日志，避免切换过滤词或停止服务后迟到结果覆盖状态。
             let stillLive = kernel.servicesSnapshot.services.contains { Self.instanceKey(for: $0) == key }
-            guard stillLive else { return }
+            guard stillLive, logRequestGeneration[key] == nextGen else { return }
             if let tail = result.serviceLogs {
-                logLinesByInstanceKey[key] = tail.lines
-            } else if result.isFailure {
+                logOffsetsByInstanceKey[key] = tail.nextOffset
+                if let fileToken = tail.fileToken {
+                    logFileTokensByInstanceKey[key] = fileToken
+                }
+                if !incremental || tail.didReset {
+                    logLinesByInstanceKey[key] = tail.lines
+                } else if !tail.lines.isEmpty {
+                    var merged = logLinesByInstanceKey[key] ?? []
+                    merged.append(contentsOf: tail.lines)
+                    if merged.count > FluidTheme.Dimension.SERVICES_LOG_MAX_BUFFERED_LINES {
+                        merged = Array(merged.suffix(FluidTheme.Dimension.SERVICES_LOG_MAX_BUFFERED_LINES))
+                    }
+                    logLinesByInstanceKey[key] = merged
+                }
+            } else if result.isFailure && !incremental {
                 showFailure(result.message)
             }
         }
@@ -402,50 +712,173 @@ struct ServiceLogPreviewBox: View {
     var viewModel: ServicesViewModel
     let service: ManagedService
     let maxHeight: CGFloat
+    var showsFilter: Bool = false
 
-    private func boundedDisplayText(_ lines: [String]) -> String {
-        let limit = FluidTheme.Dimension.SERVICES_LOG_DISPLAY_LINE_MAX_CHARS
-        return lines.map { line in
-            let clean = TerminalTextSanitizer.sanitize(line, collapseNewlines: true)
-            if clean.count <= limit { return clean }
-            return String(clean.prefix(limit)) + "…"
-        }.joined(separator: "\n")
-    }
+    @State private var grepDraft = ""
 
     var body: some View {
         let key = ServicesViewModel.instanceKey(for: service)
         let lines = viewModel.logLinesByInstanceKey[key] ?? []
         let loading = viewModel.busyKeys.contains("logs:\(key)")
+        let following = viewModel.logFollowingKey == key
         VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-            HStack {
-                Text(loading ? String(localized: "读取中…", bundle: .module) : String(localized: "日志尾", bundle: .module))
+            HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                Text(loading ? String(localized: "读取中…", bundle: .module) : String(localized: "日志", bundle: .module))
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
+                    .foregroundStyle(FluidTheme.Ink.caption)
+                if showsFilter {
+                    HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+                        Image(systemName: "line.3.horizontal.decrease")
+                            .font(.system(size: FluidTheme.Dimension.SERVICES_BADGE_FONT_SIZE))
+                            .foregroundStyle(FluidTheme.Ink.caption)
+                        TextField(
+                            "",
+                            text: $grepDraft,
+                            prompt: Text("过滤日志", bundle: .module)
+                        )
+                        .textFieldStyle(.plain)
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, design: .monospaced))
+                        .foregroundStyle(FluidTheme.Ink.primary)
+                        .onSubmit {
+                            viewModel.setLogGrep(grepDraft, for: service)
+                        }
+                        if !grepDraft.isEmpty {
+                            Button {
+                                grepDraft = ""
+                                viewModel.setLogGrep("", for: service)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: FluidTheme.Dimension.SERVICES_BADGE_FONT_SIZE))
+                                    .foregroundStyle(FluidTheme.Ink.caption)
+                            }
+                            .buttonStyle(PressButtonStyle())
+                            .help(String(localized: "清空过滤", bundle: .module))
+                            .accessibilityLabel(String(localized: "清空过滤", bundle: .module))
+                        }
+                    }
+                    .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
+                    .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
+                    .background(FluidTheme.Surface.card)
+                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+                    .frame(maxWidth: FluidTheme.Panel.INPUT_FIELD_WIDTH + 40)
+                }
+                Spacer(minLength: 0)
+                Button {
+                    viewModel.toggleFollow(for: service)
+                } label: {
+                    HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+                        Circle()
+                            .fill(following ? FluidTheme.ColorPalette.RUNNING : FluidTheme.Ink.disabled)
+                            .frame(width: FluidTheme.Dimension.SERVICES_SMALL_DOT_SIZE, height: FluidTheme.Dimension.SERVICES_SMALL_DOT_SIZE)
+                        Text("跟随", bundle: .module)
+                            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                            .foregroundStyle(following ? FluidTheme.Ink.primary : FluidTheme.Ink.caption)
+                    }
+                }
+                .buttonStyle(PressButtonStyle())
+                .help(following ? String(localized: "暂停自动刷新", bundle: .module) : String(localized: "开启自动刷新", bundle: .module))
+                HoverIconButton(
+                    systemName: "doc.on.doc",
+                    help: String(localized: "拷贝日志", bundle: .module),
+                    disabled: lines.isEmpty,
+                    iconFontSize: FluidTheme.Panel.ROW_HINT_FONT_SIZE
+                ) {
+                    viewModel.copyLogs(lines)
+                }
+                HoverIconButton(
+                    systemName: "arrow.up.right.square",
+                    help: String(localized: "打开日志文件", bundle: .module),
+                    iconFontSize: FluidTheme.Panel.ROW_HINT_FONT_SIZE
+                ) {
+                    viewModel.openLogFile(service.logPath)
+                }
+                HoverIconButton(
+                    systemName: "arrow.clockwise",
+                    help: String(localized: "刷新日志", bundle: .module),
+                    spinning: loading,
+                    disabled: loading,
+                    iconFontSize: FluidTheme.Panel.ROW_HINT_FONT_SIZE
+                ) {
+                    viewModel.loadLogs(for: service, incremental: false)
+                }
+            }
+            .zIndex(2)
+            ServiceLogLinesScrollView(lines: lines, loading: loading, maxHeight: maxHeight)
+        }
+        .padding(FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
+        .background(
+            RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
+                .fill(FluidTheme.Surface.switchWell)
+        )
+        .onAppear {
+            grepDraft = viewModel.logGrepByServiceID[service.id] ?? ""
+        }
+        .onChange(of: service.id) { _, newID in
+            grepDraft = viewModel.logGrepByServiceID[newID] ?? ""
+        }
+    }
+}
+
+private struct ServiceLogLinesScrollView: View {
+    let lines: [String]
+    let loading: Bool
+    let maxHeight: CGFloat
+
+    var body: some View {
+        if lines.isEmpty && !loading {
+            Text("暂无日志输出", bundle: .module)
+                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                .foregroundStyle(FluidTheme.Ink.caption)
+        } else {
+            ScrollView(.vertical, showsIndicators: true) {
+                LazyVStack(alignment: .leading, spacing: 1) {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                        let isError = ServicePresentationHelper.isErrorLogLine(line)
+                        Text(verbatim: ServicePresentationHelper.boundedDisplayLine(line))
+                            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, design: .monospaced))
+                            .foregroundStyle(isError ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }
+                }
+            }
+            .frame(maxHeight: maxHeight)
+        }
+    }
+}
+
+struct ServiceExitLogBox: View {
+    var viewModel: ServicesViewModel
+    let exit: ExitedServiceRecord
+    let maxHeight: CGFloat
+
+    var body: some View {
+        let lines = viewModel.exitLogLinesByID[exit.serviceID] ?? exit.errorTail
+        let loading = viewModel.busyKeys.contains("exit-logs:\(exit.serviceID)")
+        VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+            HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                Text(loading ? String(localized: "读取中…", bundle: .module) : String(localized: "退出日志", bundle: .module))
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
                     .foregroundStyle(FluidTheme.Ink.caption)
                 Spacer(minLength: 0)
-                Button {
-                    viewModel.loadLogs(for: service)
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                        .foregroundStyle(FluidTheme.Ink.secondary)
+                HoverIconButton(
+                    systemName: "doc.on.doc",
+                    help: String(localized: "拷贝日志", bundle: .module),
+                    disabled: lines.isEmpty,
+                    iconFontSize: FluidTheme.Panel.ROW_HINT_FONT_SIZE
+                ) {
+                    viewModel.copyLogs(lines)
                 }
-                .buttonStyle(PressButtonStyle())
-                .disabled(loading)
-            }
-            if lines.isEmpty && !loading {
-                Text("暂无日志输出", bundle: .module)
-                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                    .foregroundStyle(FluidTheme.Ink.caption)
-            } else {
-                ScrollView(.vertical, showsIndicators: true) {
-                    Text(boundedDisplayText(lines))
-                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, design: .monospaced))
-                        .foregroundStyle(FluidTheme.Ink.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
+                HoverIconButton(
+                    systemName: "arrow.up.right.square",
+                    help: String(localized: "打开日志文件", bundle: .module),
+                    iconFontSize: FluidTheme.Panel.ROW_HINT_FONT_SIZE
+                ) {
+                    viewModel.openLogFile(exit.logPath)
                 }
-                .frame(maxHeight: maxHeight)
             }
+            .zIndex(2)
+            ServiceLogLinesScrollView(lines: lines, loading: loading, maxHeight: maxHeight)
         }
         .padding(FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
         .background(
@@ -455,7 +888,7 @@ struct ServiceLogPreviewBox: View {
     }
 }
 
-struct ServiceProjectContextMenu: View {
+struct ServiceExternalActionsMenuItems: View {
     var viewModel: ServicesViewModel
     let path: String
     let includeRevealInFinder: Bool
@@ -483,22 +916,43 @@ struct ServiceProjectContextMenu: View {
     }
 }
 
-/// 受管开发服务启动器 L2 面板：默认仅呈现「正在运行」与「最近活跃（最多 3 个项目）」，搜索展开全部项目与自定义服务。
+/// 纯扁平项目级右键菜单：置顶与外部打开/拷贝路径，不混入命令列表或「设为默认命令」子菜单。
+struct ServiceProjectContextMenu: View {
+    var viewModel: ServicesViewModel
+    let path: String
+    let includeRevealInFinder: Bool
+    var isPinned: Bool? = nil
+    var onTogglePin: (() -> Void)? = nil
+
+    var body: some View {
+        if let isPinned, let onTogglePin {
+            Button(isPinned ? String(localized: "取消置顶", bundle: .module) : String(localized: "置顶项目", bundle: .module), action: onTogglePin)
+            Divider()
+        }
+        ServiceExternalActionsMenuItems(
+            viewModel: viewModel,
+            path: path,
+            includeRevealInFinder: includeRevealInFinder
+        )
+    }
+}
+
+/// 受管开发服务启动器 L2 面板：默认呈现「异常退出」「正在运行」与「常用与最近」，搜索自动露出匹配脚本。
 struct ServicesPage: View {
     var kernel: Kernel
     var settingsStore = SettingsStore.shared
 
-    private static let LAUNCH_SCRIPT_NAMES: Set<String> = ["dev", "start", "serve", "preview"]
-
     @State private var viewModel: ServicesViewModel
     @State private var query = ""
+    @State private var hoveredRowKey: String?
     @State private var emptyStateHeight: CGFloat = 0
     @State private var headerHeight: CGFloat = 0
     @State private var bodyHeight: CGFloat = 0
 
-    init(kernel: Kernel) {
+    init(kernel: Kernel, settingsStore: SettingsStore = .shared) {
         self.kernel = kernel
-        _viewModel = State(initialValue: ServicesViewModel(kernel: kernel))
+        self.settingsStore = settingsStore
+        _viewModel = State(initialValue: ServicesViewModel(kernel: kernel, settingsStore: settingsStore))
     }
 
     private var scanDirectories: [String] {
@@ -518,26 +972,28 @@ struct ServicesPage: View {
         return snapshot.projects.filter { $0.matches(query: trimmedQuery) }
     }
 
-    private static func hasLaunchScript(_ project: ProjectSummary) -> Bool {
-        project.scripts.contains { script in
-            let lowered = script.lowercased()
-            return LAUNCH_SCRIPT_NAMES.contains(lowered)
-                || lowered.hasPrefix("dev:")
-                || lowered.hasPrefix("start:")
-                || lowered.hasPrefix("serve:")
-                || lowered.hasPrefix("preview:")
+    private var pinnedProjects: [ProjectSummary] {
+        let pinnedIDs = settingsStore.settings.pinnedProjectIDs
+        guard !pinnedIDs.isEmpty else { return [] }
+        let runningKeys = Set(snapshot.services.map(\.projectGroupKey))
+        let byID = Dictionary(snapshot.projects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var seen = Set<String>()
+        return pinnedIDs.compactMap { id in
+            guard seen.insert(id).inserted, !runningKeys.contains(id), let project = byID[id] else { return nil }
+            return project
         }
     }
 
     private var recentProjects: [ProjectSummary] {
         let runningKeys = Set(snapshot.services.map(\.projectGroupKey))
-        let idle = snapshot.projects.filter { !runningKeys.contains($0.id) }
+        let pinnedSet = Set(settingsStore.settings.pinnedProjectIDs)
+        let idle = snapshot.projects.filter { !runningKeys.contains($0.id) && !pinnedSet.contains($0.id) }
         let sorted = idle.sorted { lhs, rhs in
             if lhs.lastUsedAt != rhs.lastUsedAt {
                 return lhs.lastUsedAt > rhs.lastUsedAt
             }
-            let lhsLaunch = Self.hasLaunchScript(lhs)
-            let rhsLaunch = Self.hasLaunchScript(rhs)
+            let lhsLaunch = ProjectScriptClassifier.hasLaunchScript(lhs)
+            let rhsLaunch = ProjectScriptClassifier.hasLaunchScript(rhs)
             if lhsLaunch != rhsLaunch {
                 return lhsLaunch && !rhsLaunch
             }
@@ -551,12 +1007,12 @@ struct ServicesPage: View {
     }
 
     private var isEmptyDirectory: Bool {
-        // 移除全部扫描目录与自定义服务后，只要仍有运行中服务，必须继续展示运行列表以保留停止入口。
+        // 移除全部扫描目录与自定义服务后，只要仍有运行中或异常退出服务，必须继续展示列表以保留操作入口。
         ServicesViewModel.hasNoConfiguredEntries(
             scanDirectories: scanDirectories,
             customServices: settingsStore.settings.customServices,
             runningServices: snapshot.services
-        )
+        ) && snapshot.recentExits.isEmpty
     }
 
     private var measuredTotalHeight: CGFloat {
@@ -582,7 +1038,13 @@ struct ServicesPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .preference(key: PopoverContentHeightKey.self, value: measuredTotalHeight)
         .onChange(of: snapshot.services) { _, services in
-            viewModel.pruneStaleState(for: services)
+            viewModel.pruneStaleState(for: services, exits: snapshot.recentExits, projects: snapshot.projects)
+        }
+        .onChange(of: snapshot.recentExits) { _, exits in
+            viewModel.pruneStaleState(for: snapshot.services, exits: exits, projects: snapshot.projects)
+        }
+        .onChange(of: snapshot.projects) { _, projects in
+            viewModel.pruneStaleState(for: snapshot.services, exits: snapshot.recentExits, projects: projects)
         }
         .onDisappear {
             viewModel.resetTransientState()
@@ -653,6 +1115,7 @@ struct ServicesPage: View {
                 }
             }
             .onMeasureHeight { headerHeight = $0 }
+            .zIndex(2)
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_GAP) {
                     if trimmedQuery.isEmpty {
@@ -682,6 +1145,14 @@ struct ServicesPage: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
                 .foregroundStyle(FluidTheme.Ink.primary)
+                .onSubmit {
+                    runFirstSearchMatch()
+                }
+                .onKeyPress(.escape) {
+                    guard !query.isEmpty else { return .ignored }
+                    query = ""
+                    return .handled
+                }
                 if !query.isEmpty {
                     Button {
                         query = ""
@@ -691,6 +1162,8 @@ struct ServicesPage: View {
                             .foregroundStyle(FluidTheme.Ink.caption)
                     }
                     .buttonStyle(PressButtonStyle())
+                    .help(String(localized: "清空搜索", bundle: .module))
+                    .accessibilityLabel(String(localized: "清空搜索", bundle: .module))
                 }
             }
             .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
@@ -733,22 +1206,51 @@ struct ServicesPage: View {
         disabled: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
-            ActiveSymbol(systemName: systemName, active: spinning)
-                .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .medium))
-                .foregroundStyle(disabled ? FluidTheme.Ink.disabled : FluidTheme.Ink.secondary)
-                .frame(width: FluidTheme.Chrome.POPOVER_ICON_BUTTON_SIZE, height: FluidTheme.Chrome.POPOVER_ICON_BUTTON_SIZE)
-                .background(FluidTheme.Surface.card)
-                .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+        HoverIconButton(
+            systemName: systemName,
+            help: help,
+            spinning: spinning,
+            disabled: disabled,
+            frameSize: FluidTheme.Chrome.POPOVER_ICON_BUTTON_SIZE,
+            filledBackground: true,
+            action: action
+        )
+    }
+
+    private func runFirstSearchMatch() {
+        guard !trimmedQuery.isEmpty, let first = filteredProjects.first else { return }
+        let matchedScripts = matchingScripts(in: first, query: trimmedQuery)
+        let targetScript = matchedScripts.first
+            ?? ProjectScriptClassifier.defaultScript(
+                for: first,
+                preferredByProject: settingsStore.settings.lastScriptByProject
+            )
+        guard let targetScript else { return }
+        if let running = snapshot.services.first(where: { $0.projectGroupKey == first.id && $0.script == targetScript }) {
+            viewModel.restartService(running)
+        } else {
+            viewModel.startService(project: first, script: targetScript)
         }
-        .buttonStyle(PressButtonStyle())
-        .disabled(disabled)
-        .help(help)
-        .accessibilityLabel(help)
+    }
+
+    private func matchingScripts(in project: ProjectSummary, query: String) -> [String] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !needle.isEmpty else { return [] }
+        return project.scripts.filter { $0.lowercased().contains(needle) }
     }
 
     @ViewBuilder
     private var defaultSections: some View {
+        if !snapshot.recentExits.isEmpty {
+            sectionHeader(String(localized: "异常退出", bundle: .module))
+            VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                ForEach(snapshot.recentExits) { exit in
+                    exitedServiceRow(exit)
+                }
+            }
+            .zIndex(hoveredRowKey?.hasPrefix("exit:") == true ? 10 : 0)
+        }
+
         if !snapshot.services.isEmpty {
             sectionHeader(String(localized: "正在运行", bundle: .module))
             VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
@@ -756,16 +1258,26 @@ struct ServicesPage: View {
                     runningServiceRow(service)
                 }
             }
+            .zIndex(hoveredRowKey?.hasPrefix("run:") == true ? 10 : 0)
         }
 
-        if !recentProjects.isEmpty {
-            sectionHeader(String(localized: "最近活跃", bundle: .module))
+        let pinned = pinnedProjects
+        let recent = recentProjects
+        if !pinned.isEmpty || !recent.isEmpty {
+            sectionHeader(
+                pinned.isEmpty
+                    ? String(localized: "最近活跃", bundle: .module)
+                    : String(localized: "常用与最近", bundle: .module)
+            )
             VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-                ForEach(recentProjects) { project in
-                    recentProjectRow(project)
+                ForEach(pinned) { project in
+                    recentProjectRow(project, isPinned: true)
+                }
+                ForEach(recent) { project in
+                    recentProjectRow(project, isPinned: false)
                 }
             }
-        } else if snapshot.services.isEmpty {
+        } else if snapshot.services.isEmpty && snapshot.recentExits.isEmpty {
             Text(
                 snapshot.projects.isEmpty
                     ? (scanDirectories.isEmpty && !settingsStore.settings.customServices.isEmpty
@@ -789,13 +1301,10 @@ struct ServicesPage: View {
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.vertical, FluidTheme.Panel.CARD_PADDING)
         } else {
-            let servicesByKey = Dictionary(
-                snapshot.services.map { ("\($0.projectGroupKey)\n\($0.script)", $0) },
-                uniquingKeysWith: { first, _ in first }
-            )
+            let servicesByGroup = Dictionary(grouping: snapshot.services, by: \.projectGroupKey)
             VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_SPACING) {
                 ForEach(filteredProjects) { project in
-                    searchProjectRow(project, servicesByKey: servicesByKey)
+                    searchProjectRow(project, runningServices: servicesByGroup[project.id] ?? [])
                 }
             }
         }
@@ -807,12 +1316,104 @@ struct ServicesPage: View {
             .foregroundStyle(FluidTheme.Ink.caption)
     }
 
+    private func exitedServiceRow(_ exit: ExitedServiceRecord) -> some View {
+        let logExpanded = viewModel.expandedExitID == exit.serviceID
+        let restarting = viewModel.busyKeys.contains("restart-exit:\(exit.serviceID)")
+        let dismissing = viewModel.busyKeys.contains("dismiss-exit:\(exit.serviceID)")
+        let rowKey = "exit:\(exit.serviceID)"
+        return VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+            HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                Circle()
+                    .fill(FluidTheme.ColorPalette.ACCENT)
+                    .frame(width: FluidTheme.Dimension.SERVICES_DOT_SIZE, height: FluidTheme.Dimension.SERVICES_DOT_SIZE)
+                VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_LINE_SPACING) {
+                    HStack(spacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING) {
+                        Text(exit.projectName)
+                            .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
+                            .foregroundStyle(FluidTheme.Ink.primary)
+                            .lineLimit(1)
+                        ServiceMicroBadge(text: exit.script, accent: false)
+                        ServiceMicroBadge(text: ServicePresentationHelper.exitReasonBadge(exit), accent: true)
+                    }
+                    Text(PathDisplay.compact(exit.projectPath))
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                        .foregroundStyle(FluidTheme.Ink.caption)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                        .help(exit.projectPath)
+                }
+                Spacer(minLength: 0)
+                HoverIconButton(
+                    systemName: logExpanded ? "doc.text.fill" : "doc.text",
+                    help: String(localized: "查看日志", bundle: .module),
+                    active: logExpanded
+                ) {
+                    viewModel.toggleExitLogs(for: exit)
+                }
+                HoverIconButton(
+                    systemName: "arrow.triangle.2.circlepath",
+                    help: String(localized: "重启服务", bundle: .module),
+                    spinning: restarting,
+                    disabled: restarting || dismissing
+                ) {
+                    viewModel.restartExited(exit)
+                }
+                HoverIconButton(
+                    systemName: "xmark",
+                    help: String(localized: "忽略", bundle: .module),
+                    disabled: restarting || dismissing,
+                    iconFontSize: FluidTheme.Dimension.SERVICES_COMPACT_ICON_FONT_SIZE
+                ) {
+                    viewModel.dismissExit(exit)
+                }
+            }
+            .zIndex(2)
+            if logExpanded {
+                ServiceExitLogBox(
+                    viewModel: viewModel,
+                    exit: exit,
+                    maxHeight: FluidTheme.Dimension.SERVICES_LOG_PREVIEW_MAX_HEIGHT
+                )
+            }
+        }
+        .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
+        .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
+        .background(
+            RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                .fill(FluidTheme.ColorPalette.ACCENT.opacity(FluidTheme.Dimension.SERVICES_AI_BADGE_OPACITY * 0.55))
+        )
+        .onHover { hovering in
+            if hovering {
+                hoveredRowKey = rowKey
+            } else if hoveredRowKey == rowKey {
+                hoveredRowKey = nil
+            }
+        }
+        .zIndex(hoveredRowKey == rowKey ? 10 : 0)
+        .contextMenu {
+            let groupKey = exit.projectGroupKey
+            let pinned = settingsStore.settings.pinnedProjectIDs.contains(groupKey)
+            ServiceProjectContextMenu(
+                viewModel: viewModel,
+                path: exit.projectPath,
+                includeRevealInFinder: false,
+                isPinned: pinned,
+                onTogglePin: { viewModel.togglePin(for: groupKey) }
+            )
+        }
+    }
+
     private func runningServiceRow(_ service: ManagedService) -> some View {
         let isStopping = viewModel.busyKeys.contains("stop:\(service.id)")
         let isRestarting = viewModel.busyKeys.contains("restart:\(service.id)")
         let busy = viewModel.isServiceBusy(service)
         let key = ServicesViewModel.instanceKey(for: service)
         let logExpanded = viewModel.expandedLogKey == key
+        let drawerKey = "running:\(key)"
+        let rowKey = "run:\(key)"
+        let commandsExpanded = viewModel.expandedProjectKey == drawerKey
+        let project = snapshot.projects.first { $0.id == service.projectGroupKey }
+        let siblingServices = snapshot.services.filter { $0.projectGroupKey == service.projectGroupKey }
         return VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
             HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                 Circle()
@@ -827,6 +1428,7 @@ struct ServicesPage: View {
                         ServiceMicroBadge(text: service.script, accent: false)
                         if service.startedBy == .ai {
                             ServiceMicroBadge(text: "AI", accent: true)
+                                .help(String(localized: "由本机助手启动", bundle: .module))
                         }
                     }
                     Text(PathDisplay.compact(service.projectPath))
@@ -834,44 +1436,55 @@ struct ServicesPage: View {
                         .foregroundStyle(FluidTheme.Ink.caption)
                         .lineLimit(1)
                         .truncationMode(.head)
+                        .help(service.projectPath)
                 }
                 Spacer(minLength: 0)
                 portActionButton(for: service)
-                Button {
+                if project != nil {
+                    HoverIconButton(
+                        systemName: commandsExpanded ? "chevron.up" : "chevron.down",
+                        help: commandsExpanded ? String(localized: "收起命令", bundle: .module) : String(localized: "展开命令", bundle: .module),
+                        active: commandsExpanded,
+                        iconFontSize: FluidTheme.Dimension.SERVICES_PLAY_ICON_FONT_SIZE,
+                        frameSize: FluidTheme.Dimension.SERVICES_INLINE_ICON_SIZE - 2
+                    ) {
+                        viewModel.toggleProjectDrawer(for: drawerKey)
+                    }
+                }
+                HoverIconButton(
+                    systemName: logExpanded ? "doc.text.fill" : "doc.text",
+                    help: String(localized: "查看日志", bundle: .module),
+                    active: logExpanded
+                ) {
                     viewModel.toggleLogs(for: service)
-                } label: {
-                    Image(systemName: logExpanded ? "doc.text.fill" : "doc.text")
-                        .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .medium))
-                        .foregroundStyle(logExpanded ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
-                        .frame(width: FluidTheme.Dimension.SERVICES_INLINE_ICON_SIZE, height: FluidTheme.Dimension.SERVICES_INLINE_ICON_SIZE)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(PressButtonStyle())
-                .help(String(localized: "查看日志尾", bundle: .module))
-                Button {
+                HoverIconButton(
+                    systemName: "arrow.triangle.2.circlepath",
+                    help: String(localized: "重启服务", bundle: .module),
+                    spinning: isRestarting,
+                    disabled: busy
+                ) {
                     viewModel.restartService(service)
-                } label: {
-                    ActiveSymbol(systemName: "arrow.triangle.2.circlepath", active: isRestarting)
-                        .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .medium))
-                        .foregroundStyle(busy ? FluidTheme.Ink.disabled : FluidTheme.Ink.secondary)
-                        .frame(width: FluidTheme.Dimension.SERVICES_INLINE_ICON_SIZE, height: FluidTheme.Dimension.SERVICES_INLINE_ICON_SIZE)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(PressButtonStyle())
-                .disabled(busy)
-                .help(String(localized: "重启服务", bundle: .module))
-                Button {
+                HoverIconButton(
+                    systemName: "stop.circle",
+                    help: String(localized: "停止服务", bundle: .module),
+                    spinning: isStopping,
+                    disabled: busy
+                ) {
                     viewModel.stopService(service)
-                } label: {
-                    ActiveSymbol(systemName: "stop.circle", active: isStopping)
-                        .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .medium))
-                        .foregroundStyle(busy ? FluidTheme.Ink.disabled : FluidTheme.Ink.secondary)
-                        .frame(width: FluidTheme.Dimension.SERVICES_INLINE_ICON_SIZE, height: FluidTheme.Dimension.SERVICES_INLINE_ICON_SIZE)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(PressButtonStyle())
-                .disabled(busy)
-                .help(String(localized: "停止服务", bundle: .module))
+            }
+            .zIndex(2)
+
+            if commandsExpanded, let project {
+                ProjectScriptsDropdownPanel(
+                    project: project,
+                    runningServices: siblingServices,
+                    viewModel: viewModel,
+                    settingsStore: settingsStore,
+                    onSelect: { viewModel.expandedProjectKey = nil }
+                )
             }
 
             if logExpanded {
@@ -888,8 +1501,24 @@ struct ServicesPage: View {
             RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
                 .fill(FluidTheme.Surface.card)
         )
+        .onHover { hovering in
+            if hovering {
+                hoveredRowKey = rowKey
+            } else if hoveredRowKey == rowKey {
+                hoveredRowKey = nil
+            }
+        }
+        .zIndex(hoveredRowKey == rowKey ? 10 : 0)
         .contextMenu {
-            ServiceProjectContextMenu(viewModel: viewModel, path: service.projectPath, includeRevealInFinder: false)
+            let groupKey = service.projectGroupKey
+            let pinned = settingsStore.settings.pinnedProjectIDs.contains(groupKey)
+            ServiceProjectContextMenu(
+                viewModel: viewModel,
+                path: service.projectPath,
+                includeRevealInFinder: false,
+                isPinned: pinned,
+                onTogglePin: { viewModel.togglePin(for: groupKey) }
+            )
         }
     }
 
@@ -931,78 +1560,130 @@ struct ServicesPage: View {
         }
     }
 
-    private func recentProjectRow(_ project: ProjectSummary) -> some View {
-        let primaryScript = project.scripts.first
-        let isStarting = primaryScript.map { viewModel.isStarting(projectID: project.id, script: $0) } ?? false
-        return HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
-            VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_LINE_SPACING) {
-                HStack(spacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING) {
-                    Text(project.name)
-                        .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .regular))
-                        .foregroundStyle(FluidTheme.Ink.primary)
-                        .lineLimit(1)
-                    ServiceMicroBadge(text: project.packageManager.rawValue, accent: false)
-                }
-                Text(PathDisplay.compact(project.path))
-                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                    .foregroundStyle(FluidTheme.Ink.caption)
-                    .lineLimit(1)
-                    .truncationMode(.head)
-            }
-            Spacer(minLength: 0)
-            if let primaryScript {
-                Button {
-                    viewModel.startService(project: project, script: primaryScript)
-                } label: {
-                    HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
-                        ActiveSymbol(systemName: "play.fill", active: isStarting)
-                            .font(.system(size: FluidTheme.Dimension.SERVICES_COMPACT_ICON_FONT_SIZE, weight: .semibold))
-                        Text(primaryScript)
-                            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
+    private func recentProjectRow(_ project: ProjectSummary, isPinned: Bool) -> some View {
+        let drawerKey = "recent:\(project.id)"
+        let commandsExpanded = viewModel.expandedProjectKey == drawerKey
+        return VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+            HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_LINE_SPACING) {
+                    HStack(spacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING) {
+                        if isPinned {
+                            Image(systemName: "pin.fill")
+                                .font(.system(size: FluidTheme.Dimension.SERVICES_PLAY_ICON_FONT_SIZE))
+                                .foregroundStyle(FluidTheme.Ink.caption)
+                        }
+                        Text(project.name)
+                            .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .regular))
+                            .foregroundStyle(FluidTheme.Ink.primary)
                             .lineLimit(1)
-                            .frame(maxWidth: FluidTheme.Dimension.SERVICES_SCRIPT_MAX_WIDTH, alignment: .leading)
+                        ServiceMicroBadge(text: project.packageManager.rawValue, accent: false)
                     }
-                    .foregroundStyle(FluidTheme.Ink.primary)
-                    .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
-                    .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING + FluidTheme.Chrome.FACE_CARD_LINE_SPACING)
-                    .background(
-                        RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                            .fill(FluidTheme.Surface.action)
-                    )
+                    Text(PathDisplay.compact(project.path))
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                        .foregroundStyle(FluidTheme.Ink.caption)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                        .help(project.path)
                 }
-                .buttonStyle(PressButtonStyle())
-                .disabled(isStarting)
+                Spacer(minLength: 0)
+                ProjectSplitRunButton(
+                    project: project,
+                    runningServices: [],
+                    viewModel: viewModel,
+                    settingsStore: settingsStore,
+                    isExpanded: commandsExpanded,
+                    onToggleExpand: { viewModel.toggleProjectDrawer(for: drawerKey) }
+                )
+            }
+            if commandsExpanded {
+                ProjectScriptsDropdownPanel(
+                    project: project,
+                    runningServices: [],
+                    viewModel: viewModel,
+                    settingsStore: settingsStore,
+                    onSelect: { viewModel.expandedProjectKey = nil }
+                )
             }
         }
         .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
         .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
         .contentShape(Rectangle())
         .contextMenu {
-            ServiceProjectContextMenu(viewModel: viewModel, path: project.path, includeRevealInFinder: false)
+            ServiceProjectContextMenu(
+                viewModel: viewModel,
+                path: project.path,
+                includeRevealInFinder: false,
+                isPinned: isPinned,
+                onTogglePin: { viewModel.togglePin(for: project.id) }
+            )
         }
     }
 
-    private func searchProjectRow(_ project: ProjectSummary, servicesByKey: [String: ManagedService]) -> some View {
-        VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-            VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_LINE_SPACING) {
-                HStack(spacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING) {
-                    Text(project.name)
-                        .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
-                        .foregroundStyle(FluidTheme.Ink.primary)
+    private func searchProjectRow(_ project: ProjectSummary, runningServices: [ManagedService]) -> some View {
+        let runningByScript = Dictionary(
+            runningServices.map { ($0.script, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let defaultScript = ProjectScriptClassifier.defaultScript(
+            for: project,
+            preferredByProject: settingsStore.settings.lastScriptByProject
+        )
+        let drawerKey = "search:\(project.id)"
+        let commandsExpanded = viewModel.expandedProjectKey == drawerKey
+        // 搜索命中非默认脚本（如 build / lint / mp-weixin）时直接露出匹配芯片，其余通过右侧展开箭头打开下拉框。
+        let inlineScripts = Array(
+            matchingScripts(in: project, query: trimmedQuery)
+                .filter { $0 != defaultScript }
+                .prefix(FluidTheme.Dimension.SERVICES_SEARCH_INLINE_MATCH_LIMIT)
+        )
+        return VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+            HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_LINE_SPACING) {
+                    HStack(spacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING) {
+                        if !runningServices.isEmpty {
+                            Circle()
+                                .fill(FluidTheme.ColorPalette.RUNNING)
+                                .frame(width: FluidTheme.Dimension.SERVICES_SMALL_DOT_SIZE, height: FluidTheme.Dimension.SERVICES_SMALL_DOT_SIZE)
+                        }
+                        Text(project.name)
+                            .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
+                            .foregroundStyle(FluidTheme.Ink.primary)
+                            .lineLimit(1)
+                        ServiceMicroBadge(text: project.packageManager.rawValue, accent: false)
+                    }
+                    Text(PathDisplay.compact(project.path))
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                        .foregroundStyle(FluidTheme.Ink.caption)
                         .lineLimit(1)
-                    ServiceMicroBadge(text: project.packageManager.rawValue, accent: false)
-                    Spacer(minLength: 0)
+                        .truncationMode(.head)
+                        .help(project.path)
                 }
-                Text(PathDisplay.compact(project.path))
-                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                    .foregroundStyle(FluidTheme.Ink.caption)
-                    .lineLimit(1)
-                    .truncationMode(.head)
+                Spacer(minLength: 0)
+                ProjectSplitRunButton(
+                    project: project,
+                    runningServices: runningServices,
+                    viewModel: viewModel,
+                    settingsStore: settingsStore,
+                    isExpanded: commandsExpanded,
+                    onToggleExpand: { viewModel.toggleProjectDrawer(for: drawerKey) }
+                )
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING) {
-                    ForEach(project.scripts, id: \.self) { script in
-                        let running = servicesByKey["\(project.id)\n\(script)"]
+            if commandsExpanded {
+                ProjectScriptsDropdownPanel(
+                    project: project,
+                    runningServices: runningServices,
+                    viewModel: viewModel,
+                    settingsStore: settingsStore,
+                    onSelect: { viewModel.expandedProjectKey = nil }
+                )
+            }
+            if !inlineScripts.isEmpty {
+                FlowChipLayout(
+                    horizontalSpacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING,
+                    verticalSpacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING
+                ) {
+                    ForEach(inlineScripts, id: \.self) { script in
+                        let running = runningByScript[script]
                         let isStarting = viewModel.isStarting(projectID: project.id, script: script)
                         let isBusy = running.map { viewModel.isServiceBusy($0) } ?? false
                         let isStopping = running.map { viewModel.busyKeys.contains("stop:\($0.id)") } ?? false
@@ -1061,7 +1742,14 @@ struct ServicesPage: View {
                 .fill(FluidTheme.Surface.card)
         )
         .contextMenu {
-            ServiceProjectContextMenu(viewModel: viewModel, path: project.path, includeRevealInFinder: false)
+            let pinned = settingsStore.settings.pinnedProjectIDs.contains(project.id)
+            ServiceProjectContextMenu(
+                viewModel: viewModel,
+                path: project.path,
+                includeRevealInFinder: false,
+                isPinned: pinned,
+                onTogglePin: { viewModel.togglePin(for: project.id) }
+            )
         }
     }
 }
