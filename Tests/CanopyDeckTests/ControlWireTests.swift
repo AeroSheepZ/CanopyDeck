@@ -89,7 +89,7 @@ struct ControlWireTests {
         #expect(stoppedResponse.error?.code == .notRunning)
     }
 
-    @Test("协议版本号不匹配时服务端返回 protocol_mismatch")
+    @Test("协议版本号不匹配时服务端与客户端均优先返回 protocol_mismatch")
     @MainActor
     func testProtocolMismatchRejected() async {
         let kernel = Kernel()
@@ -97,6 +97,21 @@ struct ControlWireTests {
         let response = await KernelControlServer.handle(request: request, kernel: kernel, appVersion: "vtest")
         #expect(!response.ok)
         #expect(response.error?.code == .protocolMismatch)
+
+        let mismatchedPayload = Data("{\"protocolVersion\":4,\"id\":\"cli-1\",\"ok\":true,\"payload\":{\"type\":\"services\",\"services\":[{\"id\":\"old\"}]}}".utf8)
+        let clientDecoded = ControlClient.decodeResponseCheckingProtocol(mismatchedPayload, requestID: "cli-1")
+        #expect(!clientDecoded.ok)
+        #expect(clientDecoded.error?.code == .protocolMismatch)
+
+        let corruptSameVersion = Data("{\"protocolVersion\":\(CONTROL_PROTOCOL_VERSION),\"id\":\"cli-2\",\"ok\":true,\"payload\":{\"type\":\"unknown\"}}".utf8)
+        let corruptDecoded = ControlClient.decodeResponseCheckingProtocol(corruptSameVersion, requestID: "cli-2")
+        #expect(!corruptDecoded.ok)
+        #expect(corruptDecoded.error?.code == .transportError)
+
+        let missingVersion = Data("{\"id\":\"cli-3\",\"ok\":true}".utf8)
+        let missingDecoded = ControlClient.decodeResponseCheckingProtocol(missingVersion, requestID: "cli-3")
+        #expect(!missingDecoded.ok)
+        #expect(missingDecoded.error?.code == .transportError)
     }
 
     @Test("命令访问控制区分不存在、未开放与已开放，日志 limit 与状态过滤生效")

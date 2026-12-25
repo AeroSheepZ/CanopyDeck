@@ -5,9 +5,9 @@ import Foundation
 import Testing
 @testable import CanopyDeckKit
 
-@Suite("前端服务控制面与权限门控测试")
+@Suite("开发服务控制面与权限门控测试")
 struct ServicesControlTests {
-    @Test("控制协议 v4 服务载荷扁平 JSON 往返且不含 _0 包裹")
+    @Test("控制协议 v5 服务载荷扁平 JSON 往返且不含 _0 包裹")
     func testServicePayloadsFlatJSONRoundTrip() throws {
         let project = ProjectSummary(
             name: "demo-web",
@@ -627,7 +627,7 @@ struct ServicesControlTests {
             StatusContribution(
                 id: "com.canopydeck.plugin.services.status",
                 ownerID: BuiltInPluginIDs.services,
-                text: "运行中的前端服务",
+                text: "运行中的开发服务",
                 systemImage: "play.rectangle.on.rectangle",
                 readings: [(label: "secret-app (dev)", value: ":3000")],
                 indicator: "1"
@@ -716,5 +716,360 @@ struct ServicesControlTests {
         ])
         #expect(kernel.leadingStatus()?.ownerID == "com.test.second")
         #expect(kernel.leadingStatus()?.indicator == "3")
+    }
+
+    @Test("ManagedService isStarting 与 customServiceID 协议往返及分组键一致")
+    func testManagedServiceStartingAndCustomIdentity() throws {
+        let project = ProjectSummary(
+            name: "api-server",
+            path: "/Users/test/app",
+            packageManager: .custom,
+            scripts: [CustomServiceSpec.DEFAULT_SCRIPT],
+            customServiceID: "svc-api"
+        )
+        #expect(project.id == "custom:svc-api")
+        #expect(project.matches(query: "custom"))
+        #expect(project.matches(query: "API-SERVER"))
+
+        let startingService = ManagedService(
+            id: "1122334455667788",
+            projectName: "api-server",
+            projectPath: "/Users/test/app",
+            script: CustomServiceSpec.DEFAULT_SCRIPT,
+            packageManager: .custom,
+            pid: 1234,
+            pgid: 1234,
+            startTimeSec: 1_700_000_000,
+            startTimeUsec: 123,
+            startedBy: .user,
+            startedAt: 1_700_000_000,
+            ports: [],
+            openURL: nil,
+            logPath: "/tmp/1122334455667788.log",
+            isRunning: true,
+            isStarting: true,
+            customServiceID: "svc-api"
+        )
+        #expect(startingService.projectGroupKey == project.id)
+
+        let resp = ControlResponse.success(id: "m1", payload: .services([startingService]))
+        let json = ControlClient.encodeCompactJSON(resp)
+        let decoded = try JSONDecoder().decode(ControlResponse.self, from: Data(json.utf8))
+        #expect(decoded == resp)
+
+        let runningPortless = ManagedService(
+            id: "1122334455667788",
+            projectName: "mp-weixin",
+            projectPath: "/Users/test/uni-app",
+            script: "dev:mp-weixin",
+            packageManager: .npm,
+            pid: 2345,
+            pgid: 2345,
+            startTimeSec: 1_700_000_000,
+            startTimeUsec: 456,
+            startedBy: .user,
+            startedAt: 1_700_000_000,
+            ports: [],
+            logPath: "/tmp/uni.log",
+            isRunning: true,
+            isStarting: false
+        )
+        #expect(runningPortless.projectGroupKey == "/Users/test/uni-app")
+        #expect(!runningPortless.isStarting)
+    }
+
+    @Test("CustomServiceSpec 字段校验覆盖非法输入、ID 约束、保留前缀、重名与 sanitizeList")
+    func testCustomServiceSpecValidation() throws {
+        let existing = CustomServiceSpec(
+            id: "api-1",
+            name: "API Server",
+            workingDirectory: "/tmp/api",
+            command: "uv run uvicorn app:app"
+        )
+
+        #expect(!CustomServiceSpec.isValidID(" api-1 "))
+        #expect(CustomServiceSpec.validateFields(id: "  ", name: "ok", workingDirectory: "/tmp/a", command: "echo ok") == .failure(.invalidID))
+        #expect(CustomServiceSpec.validateFields(id: "bad id!", name: "ok", workingDirectory: "/tmp/a", command: "echo ok") == .failure(.invalidID))
+        #expect(CustomServiceSpec.validateFields(name: "  ", workingDirectory: "/tmp/a", command: "echo ok") == .failure(.emptyName))
+        #expect(CustomServiceSpec.validateFields(name: "bad\nname", workingDirectory: "/tmp/a", command: "echo ok") == .failure(.invalidName))
+        #expect(CustomServiceSpec.validateFields(name: "Custom:foo", workingDirectory: "/tmp/a", command: "echo ok") == .failure(.reservedNamePrefix))
+        #expect(CustomServiceSpec.validateFields(name: String(repeating: "a", count: CustomServiceSpec.MAX_NAME_LENGTH + 1), workingDirectory: "/tmp/a", command: "echo ok") == .failure(.invalidName))
+        #expect(CustomServiceSpec.validateFields(name: "ok", workingDirectory: " ", command: "echo ok") == .failure(.emptyDirectory))
+        #expect(CustomServiceSpec.validateFields(name: "ok", workingDirectory: "relative/path", command: "echo ok") == .failure(.relativeDirectory))
+        #expect(CustomServiceSpec.validateFields(name: "ok", workingDirectory: "/", command: "echo ok") == .failure(.invalidDirectory))
+        #expect(CustomServiceSpec.validateFields(name: "ok", workingDirectory: "/tmp/a\0evil", command: "echo ok") == .failure(.invalidDirectory))
+        let multiByteDir = "/" + String(repeating: "项", count: 400)
+        #expect(multiByteDir.count < CustomServiceSpec.MAX_DIRECTORY_LENGTH)
+        #expect(multiByteDir.utf8.count > CustomServiceSpec.MAX_DIRECTORY_LENGTH)
+        #expect(CustomServiceSpec.validateDirectoryText(multiByteDir) == .failure(.invalidDirectory))
+        #expect(CustomServiceSpec.validateFields(name: "ok", workingDirectory: "/tmp/a", command: "  ") == .failure(.emptyCommand))
+        #expect(CustomServiceSpec.validateFields(name: "ok", workingDirectory: "/tmp/a", command: "echo\0bad") == .failure(.invalidCommand))
+        #expect(CustomServiceSpec.validateFields(name: "ok", workingDirectory: "/tmp/a", command: "echo\u{07}bell") == .failure(.invalidCommand))
+        #expect(CustomServiceSpec.validateFields(name: "ok", workingDirectory: "/tmp/a", command: String(repeating: "x", count: CustomServiceSpec.MAX_COMMAND_LENGTH + 1)) == .failure(.invalidCommand))
+        #expect(CustomServiceSpec.validateFields(name: "api server", workingDirectory: "/tmp/b", command: "echo 2", existing: [existing]) == .failure(.duplicateName))
+
+        let full = (0..<CustomServiceSpec.MAX_CUSTOM_SERVICES).map { idx in
+            CustomServiceSpec(id: "svc-\(idx)", name: "Svc \(idx)", workingDirectory: "/tmp/s\(idx)", command: "echo \(idx)")
+        }
+        #expect(CustomServiceSpec.validateFields(name: "overflow", workingDirectory: "/tmp/ov", command: "echo ov", existing: full) == .failure(.tooManyServices))
+
+        let edited = try CustomServiceSpec.validateFields(
+            id: existing.id,
+            name: "API Server",
+            workingDirectory: "/tmp/api",
+            command: "uv run uvicorn app:app --reload",
+            existing: [existing]
+        ).get()
+        #expect(edited.id == existing.id)
+        #expect(edited.command == "uv run uvicorn app:app --reload")
+
+        let sanitized = CustomServiceSpec.sanitizeList([
+            existing,
+            CustomServiceSpec(id: "api-1", name: "Duplicate ID", workingDirectory: "/tmp/dup", command: "echo 1"),
+            CustomServiceSpec(id: " api-1 ", name: "Padded Duplicate ID", workingDirectory: "/tmp/pad", command: "echo pad"),
+            CustomServiceSpec(id: "bad/id", name: "Bad ID", workingDirectory: "/tmp/bad", command: "echo 2"),
+            CustomServiceSpec(id: "nul-cmd", name: "Bad Cmd", workingDirectory: "/tmp/nul", command: "echo\0x"),
+            CustomServiceSpec(id: "valid-2", name: "Worker", workingDirectory: "/tmp/w", command: "echo ok")
+        ])
+        #expect(sanitized.valid.map(\.id) == ["api-1", "valid-2"])
+        #expect(sanitized.rejectedCount == 4)
+
+        let overLimit = (0..<(CustomServiceSpec.MAX_CUSTOM_SERVICES + 2)).map { idx in
+            CustomServiceSpec(id: "lim-\(idx)", name: "Limit \(idx)", workingDirectory: "/tmp/l\(idx)", command: "echo \(idx)")
+        }
+        let limited = CustomServiceSpec.sanitizeList(overLimit)
+        #expect(limited.valid.count == CustomServiceSpec.MAX_CUSTOM_SERVICES)
+        #expect(limited.rejectedCount == 2)
+    }
+
+    @Test("旧配置缺失 customServices 时默认为空、往返一致且单条损坏不清空权限字段")
+    func testCustomServicesSettingsDefaultAndRoundTrip() throws {
+        let data = try #require("{\"launchAtLogin\":false}".data(using: .utf8))
+        let decoded = try JSONDecoder().decode(UserSettings.self, from: data)
+        #expect(decoded.customServices.isEmpty)
+
+        let spec = CustomServiceSpec(
+            id: "worker-1",
+            name: "Worker",
+            workingDirectory: "/tmp/worker",
+            command: "go run ./cmd/worker"
+        )
+        let populated = UserSettings(customServices: [spec])
+        let encoded = try JSONEncoder().encode(populated)
+        let roundTripped = try JSONDecoder().decode(UserSettings.self, from: encoded)
+        #expect(roundTripped.customServices == [spec])
+
+        let mixedJSON = """
+        {
+          "assistantHiddenCommandIDs": ["com.canopydeck.plugin.services.logs"],
+          "customServices": [
+            {"id":"good-1","name":"Good","workingDirectory":"/tmp/good","command":"echo ok"},
+            {"id":123,"name":"BrokenObj"},
+            "not-an-object",
+            [1, 2],
+            null,
+            {"id":"good-2","name":"Good 2","workingDirectory":"/tmp/good2","command":"sleep 10"}
+          ]
+        }
+        """
+        let lossyDecoded = try JSONDecoder().decode(UserSettings.self, from: Data(mixedJSON.utf8))
+        #expect(lossyDecoded.assistantHiddenCommandIDs == ["com.canopydeck.plugin.services.logs"])
+        #expect(lossyDecoded.customServices.map(\.id) == ["good-1", "good-2"])
+    }
+
+    @Test("ProjectScanner resolveProject 处理 custom:<id>、重复 ID 与跨类型大小写碰撞")
+    func testProjectScannerResolveCustomServices() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("canopy_resolve_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let canonical = ProjectScanner.canonicalPath(tempDir.path)
+
+        let manifest = ProjectSummary(name: "shared", packageName: "@org/api", path: canonical, packageManager: .pnpm, scripts: ["dev"])
+        let custom1 = CustomServiceSpec(id: "c1", name: "Backend", workingDirectory: canonical, command: "go run .").makeProjectSummary()
+        let custom2 = CustomServiceSpec(id: "c2", name: "Worker", workingDirectory: canonical, command: "cargo run").makeProjectSummary()
+        let custom1Dup = CustomServiceSpec(id: "c1", name: "Backend Dup", workingDirectory: canonical, command: "go run .").makeProjectSummary()
+        let customCollide = CustomServiceSpec(id: "c3", name: "@ORG/API", workingDirectory: canonical, command: "echo api").makeProjectSummary()
+
+        // 精确 custom:<id> 匹配（大小写不敏感拦截保留前缀）、未命中与重复 ID 歧义。
+        let manifestWithCustomPkg = ProjectSummary(name: "pkg", packageName: "CUSTOM:c1", path: canonical + "/sub", packageManager: .npm, scripts: ["dev"])
+        #expect(ProjectScanner.resolveProject("custom:c1", in: [manifest, custom1, custom2]) == .found(custom1))
+        #expect(ProjectScanner.resolveProject("CUSTOM:c1", in: [manifestWithCustomPkg, custom1]) == .found(custom1))
+        #expect(ProjectScanner.resolveProject("custom:missing", in: [manifest, custom1, custom2]) == .notFound)
+        if case .ambiguous(let dupMatches) = ProjectScanner.resolveProject("custom:c1", in: [custom1, custom1Dup]) {
+            #expect(dupMatches.count == 2)
+        } else {
+            Issue.record("expected ambiguous result for duplicate custom IDs")
+        }
+
+        // 自定义服务名与 manifest packageName 大小写碰撞返回歧义。
+        if case .ambiguous(let collideMatches) = ProjectScanner.resolveProject("@org/api", in: [manifest, customCollide]) {
+            #expect(Set(collideMatches.map(\.id)) == Set([manifest.id, customCollide.id]))
+        } else {
+            Issue.record("expected ambiguous result for custom name colliding with packageName")
+        }
+
+        // 同目录存在 manifest 与 custom 时，路径查询优先命中 manifest。
+        #expect(ProjectScanner.resolveProject(tempDir.path, in: [custom1, manifest]) == .found(manifest))
+        // 仅单个 custom 时，路径查询命中该 custom。
+        #expect(ProjectScanner.resolveProject(tempDir.path, in: [custom1]) == .found(custom1))
+        // 仅多个 custom 共用目录时，路径查询报歧义。
+        if case .ambiguous(let matches) = ProjectScanner.resolveProject(tempDir.path, in: [custom1, custom2]) {
+            #expect(matches.map(\.id) == ["custom:c1", "custom:c2"])
+        } else {
+            Issue.record("expected ambiguous result for two custom services sharing one directory")
+        }
+    }
+
+    @Test("CustomServiceEditorLogic 校验目录、符号链接规范化，并在运行或启动中阻止编辑/删除")
+    @MainActor
+    func testCustomServiceEditorLogicSaveAndDelete() throws {
+        let suiteName = "com.canopydeck.tests.custom-service.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let store = SettingsStore(userDefaults: defaults)
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("canopy_editor_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let linkDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("canopy_editor_link_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: linkDir, withDestinationURL: tempDir)
+        defer {
+            try? FileManager.default.removeItem(at: linkDir)
+            try? FileManager.default.removeItem(at: tempDir)
+        }
+
+        if case .failure = CustomServiceEditorLogic.save(
+            editingID: nil,
+            name: "Rel",
+            workingDirectory: "relative/dir",
+            command: "echo ok",
+            settingsStore: store
+        ) {} else {
+            Issue.record("expected failure for relative directory")
+        }
+
+        if case .failure = CustomServiceEditorLogic.save(
+            editingID: nil,
+            name: "Root",
+            workingDirectory: "/",
+            command: "echo ok",
+            settingsStore: store
+        ) {} else {
+            Issue.record("expected failure for root directory")
+        }
+
+        if case .failure = CustomServiceEditorLogic.save(
+            editingID: nil,
+            name: "NulPath",
+            workingDirectory: tempDir.path + "\0evil",
+            command: "echo ok",
+            settingsStore: store
+        ) {} else {
+            Issue.record("expected failure for directory containing NUL")
+        }
+
+        if case .failure = CustomServiceEditorLogic.save(
+            editingID: nil,
+            name: "Missing",
+            workingDirectory: tempDir.appendingPathComponent("nonexistent").path,
+            command: "echo ok",
+            settingsStore: store
+        ) {} else {
+            Issue.record("expected failure for missing directory")
+        }
+
+        // 通过符号链接传入目录时，落盘必须为 realpath 规范化路径。
+        let created: CustomServiceSpec
+        if case .saved(let spec) = CustomServiceEditorLogic.save(
+            editingID: nil,
+            name: "Demo Worker",
+            workingDirectory: linkDir.path,
+            command: "sleep 30",
+            settingsStore: store
+        ) {
+            created = spec
+        } else {
+            Issue.record("expected save success")
+            return
+        }
+        #expect(store.settings.customServices == [created])
+        #expect(created.workingDirectory == ProjectScanner.canonicalPath(tempDir.path))
+
+        let running = ManagedService(
+            id: "deadbeef00112233",
+            projectName: created.name,
+            projectPath: created.workingDirectory,
+            script: CustomServiceSpec.DEFAULT_SCRIPT,
+            packageManager: .custom,
+            pid: 7777,
+            pgid: 7777,
+            startTimeSec: 1_700_000_000,
+            startTimeUsec: 0,
+            startedBy: .user,
+            startedAt: 1_700_000_000,
+            logPath: "/tmp/demo.log",
+            isRunning: true,
+            isStarting: false,
+            customServiceID: created.id
+        )
+
+        if case .blockedRunning = CustomServiceEditorLogic.delete(created, runningServices: [running], settingsStore: store) {
+            #expect(store.settings.customServices.count == 1)
+        } else {
+            Issue.record("expected delete blocked while running")
+        }
+
+        if case .blockedRunning = CustomServiceEditorLogic.delete(created, runningServices: [], isStarting: true, settingsStore: store) {
+            #expect(store.settings.customServices.count == 1)
+        } else {
+            Issue.record("expected delete blocked while starting")
+        }
+
+        if case .failure = CustomServiceEditorLogic.save(
+            editingID: created.id,
+            name: "Renamed",
+            workingDirectory: created.workingDirectory,
+            command: "sleep 60",
+            runningServices: [running],
+            settingsStore: store
+        ) {} else {
+            Issue.record("expected edit blocked while running")
+        }
+
+        #expect(ServicesViewModel.hasNoConfiguredEntries(scanDirectories: [], customServices: [], runningServices: []))
+        #expect(!ServicesViewModel.hasNoConfiguredEntries(scanDirectories: [], customServices: [created], runningServices: []))
+        #expect(!ServicesViewModel.hasNoConfiguredEntries(scanDirectories: [], customServices: [], runningServices: [running]))
+
+        #expect(CustomServiceEditorLogic.delete(created, runningServices: [], settingsStore: store) == .deleted)
+        #expect(store.settings.customServices.isEmpty)
+
+        // 验证按索引删除仅删目标条目，不误删同 ID 副本，越界与 ID 不匹配返回 .notFound。
+        store.update { settings in
+            settings.customServices = [created, CustomServiceSpec(id: created.id, name: "Dup", workingDirectory: created.workingDirectory, command: "echo dup")]
+        }
+        #expect(CustomServiceEditorLogic.deleteByIndex(at: 99, specID: created.id, runningServices: [], settingsStore: store) == .notFound)
+        #expect(CustomServiceEditorLogic.deleteByIndex(at: 1, specID: "wrong-id", runningServices: [], settingsStore: store) == .notFound)
+        #expect(CustomServiceEditorLogic.deleteByIndex(at: 1, specID: created.id, runningServices: [], settingsStore: store) == .deleted)
+        #expect(store.settings.customServices.count == 1)
+        #expect(store.settings.customServices.first?.name == "Demo Worker")
+    }
+
+    @Test("ExternalToolPlugin 在工具未启动或已退出时不误报自定义服务同步失败")
+    @MainActor
+    func testExternalToolPluginPushPreferencesWithoutSession() {
+        let kernel = Kernel()
+        let plugin = ExternalToolPlugin(
+            id: "com.test.services-no-session",
+            displayName: "测试服务",
+            executableName: "CanopyDoesNotExist",
+            receivesScanDirectories: true
+        )
+        plugin.activate(kernel)
+        let logCountBefore = kernel.logs.count
+        plugin.pushPreferences()
+        #expect(kernel.logs.count == logCountBefore)
+        plugin.deactivate()
     }
 }

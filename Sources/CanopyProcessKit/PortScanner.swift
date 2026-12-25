@@ -274,11 +274,22 @@ public enum PortScanner {
         return result
     }
 
+    public enum ProcessGroupLiveness: Equatable, Sendable {
+        case alive
+        case exited
+        case unknown
+    }
+
+    /// 检查进程组是否仍有当前用户的存活（非僵尸）成员，并区分枚举失败。
+    public static func groupLiveness(_ pgid: pid_t) -> ProcessGroupLiveness {
+        let snapshot = snapshotProcessGroups([pgid])
+        guard snapshot.enumeratedOK else { return .unknown }
+        return (snapshot.groups[pgid]?.members.isEmpty ?? true) ? .exited : .alive
+    }
+
     /// 检查进程组中是否仍存在任意属于当前用户的存活（非僵尸）成员。
     public static func hasLiveProcessInGroup(_ pgid: pid_t) -> Bool {
-        let snapshot = snapshotProcessGroups([pgid])
-        guard snapshot.enumeratedOK else { return true }
-        return !(snapshot.groups[pgid]?.members.isEmpty ?? true)
+        groupLiveness(pgid) != .exited
     }
 
     private static func enumeratePIDs() -> [pid_t]? {

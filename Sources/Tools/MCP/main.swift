@@ -538,20 +538,20 @@ enum CanopyMCPMain {
             tools.append(tool("stop_port", description, properties, required: required))
         }
         if openIDs.contains("com.canopydeck.plugin.services.refresh") {
-            tools.append(tool("list_services", ProcessLocalization.string("列出运行中的受管前端开发服务及端口", bundle: .module), [:]))
-            tools.append(tool("list_projects", ProcessLocalization.string("列出用户配置目录中已扫描的前端项目与脚本", bundle: .module), [
+            tools.append(tool("list_services", ProcessLocalization.string("列出运行中的受管开发服务及端口", bundle: .module), [:]))
+            tools.append(tool("list_projects", ProcessLocalization.string("列出已扫描项目与已登记自定义服务", bundle: .module), [
                 "query": ["type": "string"]
             ]))
         }
         if openIDs.contains("com.canopydeck.plugin.services.ensure") {
-            tools.append(tool("ensure_service", ProcessLocalization.string("幂等启动或复用前端开发服务（已运行时直接返回复用实例）", bundle: .module), [
+            tools.append(tool("ensure_service", ProcessLocalization.string("幂等启动或复用开发服务（已运行时直接返回复用实例）", bundle: .module), [
                 "project": ["type": "string"],
                 "script": ["type": "string"]
             ], required: ["project", "script"]))
         }
         let requiredForRestart = AssistantCommandPolicy.requiredCommandIDs(for: AssistantCommandPolicy.servicesRestart)
         if requiredForRestart.allSatisfy({ openIDs.contains($0) }) {
-            tools.append(tool("restart_service", ProcessLocalization.string("原子重启运行中的受管前端服务（沿用原启动来源）", bundle: .module), [
+            tools.append(tool("restart_service", ProcessLocalization.string("原子重启运行中的受管开发服务（沿用原启动来源）", bundle: .module), [
                 "serviceID": ["type": "string"]
             ], required: ["serviceID"]))
         }
@@ -565,18 +565,18 @@ enum CanopyMCPMain {
             let description: String
             if allowsServiceStop && allowsServiceKill {
                 properties["force"] = ["type": "boolean"]
-                description = ProcessLocalization.string("停止受管前端服务进程组（force=true 立即发送 SIGKILL）", bundle: .module)
+                description = ProcessLocalization.string("停止受管开发服务进程组（force=true 立即发送 SIGKILL）", bundle: .module)
             } else if allowsServiceKill {
                 properties["force"] = ["type": "boolean", "enum": [true]]
                 required.append("force")
                 description = ProcessLocalization.string("当前仅授权强制终止服务（SIGKILL），须传 force=true", bundle: .module)
             } else {
-                description = ProcessLocalization.string("优雅停止受管前端服务进程组（SIGTERM，超时升级 SIGKILL）", bundle: .module)
+                description = ProcessLocalization.string("优雅停止受管开发服务进程组（SIGTERM，超时升级 SIGKILL）", bundle: .module)
             }
             tools.append(tool("stop_service", description, properties, required: required))
         }
         if openIDs.contains("com.canopydeck.plugin.services.logs") {
-            tools.append(tool("read_service_logs", ProcessLocalization.string("读取受管前端服务的最近日志输出", bundle: .module), [
+            tools.append(tool("read_service_logs", ProcessLocalization.string("读取受管开发服务的最近日志输出", bundle: .module), [
                 "serviceID": ["type": "string"],
                 "lines": ["type": "integer", "minimum": 1, "maximum": 500]
             ], required: ["serviceID"]))

@@ -81,22 +81,6 @@
         }
       }
     },
-    "前端服务": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "前端服务"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dev Services"
-          }
-        }
-      }
-    },
     "参数格式应为 project、script 及可选来源": {
       "localizations": {
         "zh-Hans": {
@@ -193,18 +177,66 @@
         }
       }
     },
-    "尚未配置项目扫描目录，请先在设置或面板中添加目录": {
+    "尚未配置项目扫描目录或自定义服务，请先在设置或全部项目窗口中添加": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "尚未配置项目扫描目录，请先在设置或面板中添加目录"
+            "value": "尚未配置项目扫描目录或自定义服务，请先在设置或全部项目窗口中添加"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No scan directories configured yet; add one in Settings or the panel"
+            "value": "No scan directories or custom services configured yet; add one in Settings or All Projects"
+          }
+        }
+      }
+    },
+    "工作目录不存在或已被替换为符号链接：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作目录不存在或已被替换为符号链接：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Working directory does not exist or was replaced with a symlink: %@"
+          }
+        }
+      }
+    },
+    "工作目录包含符号链接重定向：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作目录包含符号链接重定向：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Working directory contains a symlink redirect: %@"
+          }
+        }
+      }
+    },
+    "工作目录无效或包含非法字符：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作目录无效或包含非法字符：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Working directory is invalid or contains illegal characters: %@"
           }
         }
       }
@@ -321,6 +353,22 @@
         }
       }
     },
+    "已忽略 %lld 条无效或重复的自定义服务配置": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已忽略 %lld 条无效或重复的自定义服务配置"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignored %lld invalid or duplicate custom service entries"
+          }
+        }
+      }
+    },
     "已打开 %@": {
       "localizations": {
         "zh-Hans": {
@@ -365,6 +413,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Blocked stopping protected process group %@"
+          }
+        }
+      }
+    },
+    "开发服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开发服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dev Services"
           }
         }
       }
@@ -849,6 +913,38 @@
         }
       }
     },
+    "自定义服务 %@ 不存在或已被移除": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义服务 %@ 不存在或已被移除"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom service %@ does not exist or was removed"
+          }
+        }
+      }
+    },
+    "自定义服务 %@ 已被移除，已取消重启": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义服务 %@ 已被移除，已取消重启"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom service %@ was removed; restart canceled"
+          }
+        }
+      }
+    },
     "请提供服务标识": {
       "localizations": {
         "zh-Hans": {
@@ -881,18 +977,34 @@
         }
       }
     },
-    "运行中的前端服务": {
+    "运行中": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "运行中的前端服务"
+            "value": "运行中"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Running Frontend Services"
+            "value": "Running"
+          }
+        }
+      }
+    },
+    "运行中的开发服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行中的开发服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Running Dev Services"
           }
         }
       }
@@ -993,18 +1105,18 @@
         }
       }
     },
-    "项目名不唯一，请传完整路径：%@": {
+    "项目名不唯一，请传完整路径或标识：%@": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "项目名不唯一，请传完整路径：%@"
+            "value": "项目名不唯一，请传完整路径或标识：%@"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project name is ambiguous; pass full path: %@"
+            "value": "Project name is ambiguous; pass the full path or ID: %@"
           }
         }
       }

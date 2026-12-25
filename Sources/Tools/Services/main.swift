@@ -3,7 +3,7 @@ import CanopyToolWire
 import Darwin
 import Foundation
 
-/// 独立前端服务启动器工具进程。扫描用户配置目录并托管开发服务进程组。
+/// 独立开发服务启动器工具进程。扫描用户配置目录并托管开发服务进程组（含自定义前台命令）。
 enum ServicesToolMain {
     static let pluginID = "com.canopydeck.plugin.services"
     static let panelID = "com.canopydeck.plugin.services.panel"
@@ -36,7 +36,7 @@ enum ServicesToolMain {
 
         peer.send(.hello(ToolManifest(
             id: pluginID,
-            name: ProcessLocalization.string("前端服务", bundle: .module),
+            name: ProcessLocalization.string("开发服务", bundle: .module),
             commands: [
                 ToolCommandSpec(
                     id: refreshCommandID,
@@ -87,7 +87,7 @@ enum ServicesToolMain {
             panels: [
                 ToolPanelSpec(
                     id: panelID,
-                    title: ProcessLocalization.string("前端服务", bundle: .module),
+                    title: ProcessLocalization.string("开发服务", bundle: .module),
                     systemImage: "play.rectangle.on.rectangle",
                     services: true
                 )
@@ -134,6 +134,15 @@ enum ServicesToolMain {
                     guard !stopFlag.isStopping else { return }
                     let versioned = supervisor.updateScanDirectories(directories)
                     _ = state.emitSnapshot(versioned, onlyIfChanged: false, peer: peer)
+                }
+            case .customServices(let specs):
+                fastQueue.async {
+                    guard !stopFlag.isStopping else { return }
+                    let outcome = supervisor.updateCustomServices(specs)
+                    if outcome.rejectedCount > 0 {
+                        _ = peer.send(.log(ProcessLocalization.string("已忽略 %lld 条无效或重复的自定义服务配置", bundle: .module, outcome.rejectedCount)))
+                    }
+                    _ = state.emitSnapshot(outcome.versioned, onlyIfChanged: false, peer: peer)
                 }
             case .perform(let requestID, let commandID, let paths):
                 let isSlow = (commandID == ensureCommandID || commandID == restartCommandID || commandID == stopCommandID || commandID == killCommandID)
@@ -493,7 +502,7 @@ private final class PublishedState: @unchecked Sendable {
             // 空闲时保持 indicator 为空，不制造菜单栏噪音。
             return ToolStatusLine(
                 id: ServicesToolMain.statusID,
-                text: ProcessLocalization.string("前端服务", bundle: .module),
+                text: ProcessLocalization.string("开发服务", bundle: .module),
                 systemImage: "play.rectangle.on.rectangle",
                 level: .quiet,
                 readings: [],
@@ -502,7 +511,9 @@ private final class PublishedState: @unchecked Sendable {
         }
         let readings = services.map { service in
             let value = service.ports.first.map { ":\($0.port)" }
-                ?? ProcessLocalization.string("启动中", bundle: .module)
+                ?? (service.isStarting
+                    ? ProcessLocalization.string("启动中", bundle: .module)
+                    : ProcessLocalization.string("运行中", bundle: .module))
             return ToolReading(
                 label: "\(service.projectName) (\(service.script))",
                 value: value
@@ -510,7 +521,7 @@ private final class PublishedState: @unchecked Sendable {
         }
         return ToolStatusLine(
             id: ServicesToolMain.statusID,
-            text: ProcessLocalization.string("运行中的前端服务", bundle: .module),
+            text: ProcessLocalization.string("运行中的开发服务", bundle: .module),
             systemImage: "play.rectangle.on.rectangle",
             level: .quiet,
             readings: readings,

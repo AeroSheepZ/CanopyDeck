@@ -1654,18 +1654,18 @@
         }
       }
     },
-    "幂等启动或复用前端服务": {
+    "幂等启动或复用开发服务": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "幂等启动或复用前端服务"
+            "value": "幂等启动或复用开发服务"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start or reuse a frontend dev server"
+            "value": "Start or reuse a dev service"
           }
         }
       }

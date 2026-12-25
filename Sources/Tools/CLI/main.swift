@@ -561,25 +561,9 @@ enum CanopyCLIMain {
 
         case .projects(let projects):
             if projects.isEmpty {
-                return ProcessLocalization.string("没有已扫描到的前端项目", bundle: .module)
+                return ProcessLocalization.string("没有已扫描或已登记的项目", bundle: .module)
             }
-            return projects.map { project in
-                let scripts = sanitizeTSVField(project.scripts.joined(separator: ","))
-                var fields = [
-                    sanitizeTSVField(project.name),
-                    project.packageManager.rawValue,
-                    scripts,
-                    sanitizeTSVField(project.path)
-                ]
-                if let packageName = project.packageName {
-                    let sanitizedPackage = sanitizeTSVField(packageName).trimmingCharacters(in: .whitespaces)
-                    let sanitizedName = sanitizeTSVField(project.name).trimmingCharacters(in: .whitespaces)
-                    if !sanitizedPackage.isEmpty && sanitizedPackage != sanitizedName {
-                        fields.append("pkg:\(sanitizedPackage)")
-                    }
-                }
-                return fields.joined(separator: "\t")
-            }.joined(separator: "\n")
+            return projects.map(formatProjectLine).joined(separator: "\n")
 
         case .serviceEnsure(let ensured):
             let tag = ensured.reused ? "reused" : "started"
@@ -597,8 +581,29 @@ enum CanopyCLIMain {
         }
     }
 
+    static func formatProjectLine(_ project: ProjectSummary) -> String {
+        let scripts = sanitizeTSVField(project.scripts.joined(separator: ","))
+        var fields = [
+            sanitizeTSVField(project.name),
+            project.packageManager.rawValue,
+            scripts,
+            sanitizeTSVField(project.path)
+        ]
+        if project.customServiceID != nil {
+            fields.append("id:\(sanitizeTSVField(project.id))")
+        } else if let packageName = project.packageName {
+            let sanitizedPackage = sanitizeTSVField(packageName).trimmingCharacters(in: .whitespaces)
+            let sanitizedName = sanitizeTSVField(project.name).trimmingCharacters(in: .whitespaces)
+            if !sanitizedPackage.isEmpty && sanitizedPackage != sanitizedName {
+                fields.append("pkg:\(sanitizedPackage)")
+            }
+        }
+        return fields.joined(separator: "\t")
+    }
+
     private static func formatServiceLine(_ service: ManagedService) -> String {
-        let portText = service.ports.first.map { ":\($0.port)" } ?? "starting"
+        let portText = service.ports.first.map { ":\($0.port)" }
+            ?? (service.isStarting ? "starting" : "running")
         var fields = [
             sanitizeTSVField(service.id),
             sanitizeTSVField(service.projectName),
@@ -617,7 +622,7 @@ enum CanopyCLIMain {
 
     private static func usageText() -> String {
         ProcessLocalization.string(
-            "用法：canopy <ping|plugins|commands|call|status|logs|ports|port-stop|services> [--json]\n  ping                                                             检查运行状态与协议版本\n  plugins                                                          列出插件与启用状态\n  commands                                                         列出对本机助手开放的命令\n  call <commandID> [--path p]                                      执行已开放命令\n  status [--no-alerts]                                             读取状态摘要\n  logs [--limit n]                                                 读取最近日志\n  ports [--loopback]                                               列出监听 TCP 端口\n  port-stop <pid> <port> [--force] [--start-sec n --start-usec n]  停止监听进程（需在助手页显式开启）\n  services list                                                    列出运行中的受管前端服务\n  services projects [--query q]                                    列出已扫描的前端项目与脚本\n  services ensure <project> <script>                               幂等启动或复用前端服务\n  services restart <serviceID>                                     原子重启运行中的受管服务\n  services stop <serviceID> [--force]                              停止受管服务（--force 需在助手页开启）\n  services logs <serviceID> [--lines n]                            读取受管服务日志尾",
+            "用法：canopy <ping|plugins|commands|call|status|logs|ports|port-stop|services> [--json]\n  ping                                                             检查运行状态与协议版本\n  plugins                                                          列出插件与启用状态\n  commands                                                         列出对本机助手开放的命令\n  call <commandID> [--path p]                                      执行已开放命令\n  status [--no-alerts]                                             读取状态摘要\n  logs [--limit n]                                                 读取最近日志\n  ports [--loopback]                                               列出监听 TCP 端口\n  port-stop <pid> <port> [--force] [--start-sec n --start-usec n]  停止监听进程（需在助手页显式开启）\n  services list                                                    列出运行中的受管开发服务\n  services projects [--query q]                                    列出已扫描项目与自定义服务\n  services ensure <project> <script>                               幂等启动或复用开发服务\n  services restart <serviceID>                                     原子重启运行中的受管服务\n  services stop <serviceID> [--force]                              停止受管服务（--force 需在助手页开启）\n  services logs <serviceID> [--lines n]                            读取受管服务日志尾",
             bundle: .module
         )
     }

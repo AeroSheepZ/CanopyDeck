@@ -27,6 +27,12 @@ public struct ProjectsWindowView: View {
     @State private var runFilter: RunFilter = .all
     @State private var pmFilter: PackageManagerKind?
     @State private var showDirectoryBar = false
+    @State private var editingCustomService: CustomServiceSheetRequest?
+
+    private struct CustomServiceSheetRequest: Identifiable {
+        let id = UUID()
+        let spec: CustomServiceSpec?
+    }
 
     public init(kernel: Kernel = .shared) {
         self.kernel = kernel
@@ -37,24 +43,29 @@ public struct ProjectsWindowView: View {
         settingsStore.settings.serviceScanDirectories
     }
 
+    private var customServices: [CustomServiceSpec] {
+        settingsStore.settings.customServices
+    }
+
     private var snapshot: ServicesSnapshot {
         kernel.servicesSnapshot
     }
 
     private func computeViewData() -> (
-        servicesByPath: [String: [ManagedService]],
+        servicesByKey: [String: [ManagedService]],
         filteredProjects: [ProjectSummary],
-        orphanServices: [ManagedService]
+        orphanServices: [ManagedService],
+        invalidCustomEntries: [(index: Int, spec: CustomServiceSpec)]
     ) {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let servicesByPath = Dictionary(grouping: snapshot.services, by: \.projectPath)
-        let projectPaths = Set(snapshot.projects.map(\.path))
+        let servicesByKey = Dictionary(grouping: snapshot.services, by: \.projectGroupKey)
+        let projectIDs = Set(snapshot.projects.map(\.id))
 
         let filteredProjects = snapshot.projects.filter { project in
             if !needle.isEmpty && !project.matches(query: needle) {
                 return false
             }
-            let isRunning = servicesByPath[project.path] != nil
+            let isRunning = servicesByKey[project.id] != nil
             switch runFilter {
             case .all:
                 break
@@ -69,25 +80,27 @@ public struct ProjectsWindowView: View {
             return true
         }
 
-        // 已不在扫描列表中的存活服务仍须露出，保证移除目录或删改 package.json 后仍能查看与停止。
+        // 已不在扫描列表或自定义配置中的存活服务仍须露出，保证移除目录或删除条目后仍能查看与停止。
         let orphanServices: [ManagedService]
         if runFilter == .stopped {
             orphanServices = []
         } else {
             let loweredNeedle = needle.lowercased()
             orphanServices = snapshot.services.filter { service in
-                guard !projectPaths.contains(service.projectPath) else { return false }
+                guard !projectIDs.contains(service.projectGroupKey) else { return false }
                 if let pmFilter, service.packageManager != pmFilter { return false }
                 if !loweredNeedle.isEmpty {
                     let matches = service.projectName.lowercased().contains(loweredNeedle)
                         || service.projectPath.lowercased().contains(loweredNeedle)
+                        || service.packageManager.rawValue.lowercased().contains(loweredNeedle)
                         || service.script.lowercased().contains(loweredNeedle)
                     if !matches { return false }
                 }
                 return true
             }
         }
-        return (servicesByPath, filteredProjects, orphanServices)
+        let invalidCustomEntries = CustomServiceSpec.partitionList(customServices).invalid
+        return (servicesByKey, filteredProjects, orphanServices, invalidCustomEntries)
     }
 
     public var body: some View {
@@ -123,9 +136,10 @@ public struct ProjectsWindowView: View {
             .background(FluidTheme.ColorPalette.BACKGROUND)
             .zIndex(1)
             projectListBody(
-                servicesByPath: data.servicesByPath,
+                servicesByKey: data.servicesByKey,
                 filteredProjects: data.filteredProjects,
-                orphanServices: data.orphanServices
+                orphanServices: data.orphanServices,
+                invalidCustomEntries: data.invalidCustomEntries
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
@@ -146,6 +160,21 @@ public struct ProjectsWindowView: View {
         .onChange(of: snapshot.services) { _, services in
             viewModel.pruneStaleState(for: services)
         }
+        .sheet(item: $editingCustomService) { request in
+            CustomServiceEditorSheet(
+                editingSpec: request.spec,
+                runningServices: snapshot.services,
+                settingsStore: settingsStore,
+                onDismiss: { editingCustomService = nil },
+                onSaved: { spec in
+                    editingCustomService = nil
+                    viewModel.showFeedback(
+                        String(localized: "已保存自定义服务 \(spec.name)", bundle: .module),
+                        isFailure: false
+                    )
+                }
+            )
+        }
     }
 
     private var divider: some View {
@@ -159,7 +188,7 @@ public struct ProjectsWindowView: View {
             Image(systemName: "exclamationmark.triangle")
                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
                 .foregroundStyle(FluidTheme.ColorPalette.ACCENT)
-            Text("前端服务工具未启用或未运行，请在设置「工具」页检查状态。", bundle: .module)
+            Text("开发服务工具未启用或未运行，请在设置「工具」页检查状态。", bundle: .module)
                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
                 .foregroundStyle(FluidTheme.Ink.secondary)
             Spacer(minLength: 0)
@@ -206,15 +235,37 @@ public struct ProjectsWindowView: View {
             .frame(width: FluidTheme.Dimension.PROJECTS_STATE_FILTER_WIDTH)
 
             Picker("", selection: $pmFilter) {
-                Text("全部包管", bundle: .module).tag(PackageManagerKind?.none)
+                Text("全部运行器", bundle: .module).tag(PackageManagerKind?.none)
                 Text("bun").tag(Optional(PackageManagerKind.bun))
                 Text("pnpm").tag(Optional(PackageManagerKind.pnpm))
                 Text("yarn").tag(Optional(PackageManagerKind.yarn))
                 Text("npm").tag(Optional(PackageManagerKind.npm))
+                Text("custom").tag(Optional(PackageManagerKind.custom))
             }
             .labelsHidden()
             .pickerStyle(.menu)
             .frame(width: FluidTheme.Dimension.PROJECTS_PM_PICKER_WIDTH)
+
+            Button {
+                editingCustomService = CustomServiceSheetRequest(spec: nil)
+            } label: {
+                HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+                    Image(systemName: "plus")
+                        .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .medium))
+                    Text("自定义", bundle: .module)
+                        .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
+                }
+                .foregroundStyle(viewModel.isServiceAvailable ? FluidTheme.Ink.secondary : FluidTheme.Ink.disabled)
+                .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
+                .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
+                .background(
+                    RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                        .fill(FluidTheme.Surface.card)
+                )
+            }
+            .buttonStyle(PressButtonStyle())
+            .disabled(!viewModel.isServiceAvailable)
+            .help(String(localized: "添加自定义服务", bundle: .module))
 
             Button {
                 showDirectoryBar.toggle()
@@ -315,37 +366,50 @@ public struct ProjectsWindowView: View {
 
     @ViewBuilder
     private func projectListBody(
-        servicesByPath: [String: [ManagedService]],
+        servicesByKey: [String: [ManagedService]],
         filteredProjects: [ProjectSummary],
-        orphanServices: [ManagedService]
+        orphanServices: [ManagedService],
+        invalidCustomEntries: [(index: Int, spec: CustomServiceSpec)]
     ) -> some View {
-        if !viewModel.isServiceAvailable && snapshot.services.isEmpty && snapshot.projects.isEmpty {
-            Text("前端服务工具未启用或未运行，请在设置「工具」页检查状态。", bundle: .module)
+        if !viewModel.isServiceAvailable && snapshot.services.isEmpty && snapshot.projects.isEmpty && invalidCustomEntries.isEmpty {
+            Text("开发服务工具未启用或未运行，请在设置「工具」页检查状态。", bundle: .module)
                 .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
                 .foregroundStyle(FluidTheme.Ink.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        } else if scanDirectories.isEmpty && snapshot.services.isEmpty {
+        } else if ServicesViewModel.hasNoConfiguredEntries(
+            scanDirectories: scanDirectories,
+            customServices: customServices,
+            runningServices: snapshot.services
+        ) {
             VStack(spacing: FluidTheme.Panel.SECTION_GAP) {
                 Image(systemName: "folder.badge.plus")
                     .font(.system(size: FluidTheme.Chrome.FINDER_TARGET_ICON_SIZE, weight: .regular))
                     .foregroundStyle(FluidTheme.Ink.secondary)
-                Text("尚未添加项目目录", bundle: .module)
+                Text("尚未添加项目目录或自定义服务", bundle: .module)
                     .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
                     .foregroundStyle(FluidTheme.Ink.primary)
-                actionButton(
-                    String(localized: "添加项目目录…", bundle: .module),
-                    prominent: true,
-                    disabled: !viewModel.isServiceAvailable
-                ) {
-                    ServiceDirectoryPicker.chooseDirectoryAsync { path in
-                        if let path {
-                            ServiceDirectoryPicker.addDirectory(path, to: settingsStore)
+                HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                    actionButton(
+                        String(localized: "添加项目目录…", bundle: .module),
+                        prominent: true,
+                        disabled: !viewModel.isServiceAvailable
+                    ) {
+                        ServiceDirectoryPicker.chooseDirectoryAsync { path in
+                            if let path {
+                                ServiceDirectoryPicker.addDirectory(path, to: settingsStore)
+                            }
                         }
+                    }
+                    actionButton(
+                        String(localized: "添加自定义服务…", bundle: .module),
+                        disabled: !viewModel.isServiceAvailable
+                    ) {
+                        editingCustomService = CustomServiceSheetRequest(spec: nil)
                     }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        } else if filteredProjects.isEmpty && orphanServices.isEmpty {
+        } else if filteredProjects.isEmpty && orphanServices.isEmpty && invalidCustomEntries.isEmpty {
             Text("没有匹配的项目", bundle: .module)
                 .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
                 .foregroundStyle(FluidTheme.Ink.secondary)
@@ -354,15 +418,55 @@ public struct ProjectsWindowView: View {
             ScrollView(.vertical, showsIndicators: true) {
                 LazyVStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
                     if !orphanServices.isEmpty {
-                        Text("运行中（未在当前扫描目录）", bundle: .module)
+                        Text("运行中（未在当前配置）", bundle: .module)
                             .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
                             .foregroundStyle(FluidTheme.Ink.caption)
                         ForEach(orphanServices) { service in
                             orphanServiceCard(service)
                         }
                     }
+                    if !invalidCustomEntries.isEmpty {
+                        Text("无效或重复的自定义服务", bundle: .module)
+                            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
+                            .foregroundStyle(FluidTheme.Ink.caption)
+                        ForEach(invalidCustomEntries, id: \.index) { entry in
+                            HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                                Text(entry.spec.name.isEmpty ? entry.spec.id : entry.spec.name)
+                                    .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
+                                    .foregroundStyle(FluidTheme.Ink.primary)
+                                    .lineLimit(1)
+                                Text(entry.spec.workingDirectory)
+                                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, design: .monospaced))
+                                    .foregroundStyle(FluidTheme.Ink.caption)
+                                    .lineLimit(1)
+                                    .truncationMode(.head)
+                                Spacer(minLength: 0)
+                                Button {
+                                    if case .blockedRunning(let message) = CustomServiceEditorLogic.deleteByIndex(
+                                        at: entry.index,
+                                        specID: entry.spec.id,
+                                        runningServices: snapshot.services,
+                                        settingsStore: settingsStore
+                                    ) {
+                                        viewModel.showFeedback(message, isFailure: true)
+                                    }
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .medium))
+                                        .foregroundStyle(FluidTheme.Ink.secondary)
+                                }
+                                .buttonStyle(PressButtonStyle())
+                                .help(String(localized: "删除自定义服务", bundle: .module))
+                            }
+                            .padding(FluidTheme.Panel.CARD_PADDING)
+                            .background(
+                                RoundedRectangle(cornerRadius: FluidTheme.Panel.CARD_CORNER_RADIUS, style: .continuous)
+                                    .fill(FluidTheme.Surface.card)
+                            )
+                        }
+                    }
                     ForEach(filteredProjects) { project in
-                        projectCard(project, runningServices: servicesByPath[project.path] ?? [])
+                        projectCard(project, runningServices: servicesByKey[project.id] ?? [])
                     }
                 }
                 .padding(FluidTheme.Panel.CARD_PADDING)
@@ -453,6 +557,46 @@ public struct ProjectsWindowView: View {
                     .truncationMode(.head)
                     .frame(minWidth: FluidTheme.Panel.FIGURE_NAME_WIDTH, alignment: .trailing)
                     .help(project.path)
+                if let customID = project.customServiceID,
+                   let spec = customServices.first(where: { $0.id == customID }) {
+                    let isActiveOrStarting = !runningServices.isEmpty
+                        || project.scripts.contains { viewModel.isStarting(projectID: project.id, script: $0) }
+                    Button {
+                        editingCustomService = CustomServiceSheetRequest(spec: spec)
+                    } label: {
+                        Image(systemName: "pencil")
+                            .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .medium))
+                            .foregroundStyle(isActiveOrStarting ? FluidTheme.Ink.disabled : FluidTheme.Ink.secondary)
+                    }
+                    .buttonStyle(PressButtonStyle())
+                    .disabled(isActiveOrStarting)
+                    .help(
+                        isActiveOrStarting
+                            ? String(localized: "请先停止该服务再编辑", bundle: .module)
+                            : String(localized: "编辑自定义服务", bundle: .module)
+                    )
+                    Button {
+                        if case .blockedRunning(let message) = CustomServiceEditorLogic.delete(
+                            spec,
+                            runningServices: snapshot.services,
+                            isStarting: isActiveOrStarting,
+                            settingsStore: settingsStore
+                        ) {
+                            viewModel.showFeedback(message, isFailure: true)
+                        }
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .medium))
+                            .foregroundStyle(isActiveOrStarting ? FluidTheme.Ink.disabled : FluidTheme.Ink.secondary)
+                    }
+                    .buttonStyle(PressButtonStyle())
+                    .disabled(isActiveOrStarting)
+                    .help(
+                        isActiveOrStarting
+                            ? String(localized: "请先停止该服务再删除", bundle: .module)
+                            : String(localized: "删除自定义服务", bundle: .module)
+                    )
+                }
             }
 
             if !runningServices.isEmpty {
@@ -467,7 +611,7 @@ public struct ProjectsWindowView: View {
                 LazyHStack(spacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING) {
                     ForEach(project.scripts, id: \.self) { script in
                         let running = runningByScript[script]
-                        let isStarting = viewModel.isStarting(projectPath: project.path, script: script)
+                        let isStarting = viewModel.isStarting(projectID: project.id, script: script)
                         let isBusy = running.map { viewModel.isServiceBusy($0) } ?? false
                         let armed = running.map { viewModel.armedStopKey == ServicesViewModel.instanceKey(for: $0) } ?? false
                         Button {
@@ -544,10 +688,14 @@ public struct ProjectsWindowView: View {
                         .help(port.openURL)
                 }
                 .buttonStyle(PressButtonStyle())
-            } else {
+            } else if service.isStarting {
                 Text("启动中", bundle: .module)
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
                     .foregroundStyle(FluidTheme.Ink.caption)
+            } else {
+                Text("运行中", bundle: .module)
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                    .foregroundStyle(FluidTheme.Ink.secondary)
             }
             Text(verbatim: "PID \(String(service.pid))")
                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, design: .monospaced))
@@ -596,7 +744,7 @@ public struct ProjectsWindowView: View {
         HStack {
             Text(
                 String(
-                    localized: "\(filteredCount) / \(snapshot.projects.count) 个项目 · \(snapshot.services.count) 个运行中 · \(scanDirectories.count) 个扫描目录",
+                    localized: "\(filteredCount) / \(snapshot.projects.count) 个项目 · \(snapshot.services.count) 个运行中 · \(scanDirectories.count) 个扫描目录 · \(customServices.count) 个自定义",
                     bundle: .module
                 )
             )

@@ -40,6 +40,7 @@ final class ServiceSupervisor: @unchecked Sendable {
         var startedBy: ServiceStarter
         var startedAt: TimeInterval
         var logPath: String
+        var customServiceID: String?
     }
 
     private struct PersistedState: Codable, Sendable {
@@ -74,11 +75,13 @@ final class ServiceSupervisor: @unchecked Sendable {
     private let scanLock = NSLock()
 
     private var scanDirectories: [String] = []
+    private var customServices: [CustomServiceSpec] = []
     private var lastUsedByProject: [String: TimeInterval] = [:]
     private var recordsByID: [String: PersistedServiceRecord] = [:]
     private var knownServicePIDs: Set<pid_t> = []
     private var launchingIDs: Set<String> = []
     private var inFlightServiceIDs: Set<String> = []
+    private var cachedManifestProjects: [ProjectSummary] = []
     private var cachedProjects: [ProjectSummary] = []
     private var lastProjectScanAt: Date = .distantPast
     private var lastForcedRescanAt: Date = .distantPast
@@ -102,8 +105,9 @@ final class ServiceSupervisor: @unchecked Sendable {
         loadStateAndAdopt()
     }
 
-    static func serviceID(canonicalProjectPath: String, script: String) -> String {
-        let input = "\(canonicalProjectPath)\n\(script)"
+    static func serviceID(canonicalProjectPath: String, script: String, customServiceID: String? = nil) -> String {
+        let input = customServiceID.map { "\(CustomServiceSpec.ID_PREFIX)\($0)" }
+            ?? "\(canonicalProjectPath)\n\(script)"
         let digest = SHA256.hash(data: Data(input.utf8))
         return digest.prefix(8).map { String(format: "%02x", $0) }.joined()
     }
@@ -117,6 +121,30 @@ final class ServiceSupervisor: @unchecked Sendable {
         scanDirectories = directories
         stateLock.unlock()
         return refreshSnapshotVersioned(forceProjectRescan: true, liveOnly: false)
+    }
+
+    func updateCustomServices(_ specs: [CustomServiceSpec]) -> (versioned: VersionedSnapshot, rejectedCount: Int) {
+        let sanitized = CustomServiceSpec.sanitizeList(specs)
+        stateLock.lock()
+        customServices = sanitized.valid
+        rebuildCachedProjectsLocked()
+        stateLock.unlock()
+        return (refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true), sanitized.rejectedCount)
+    }
+
+    /// 在持有 `stateLock` 下合并自动扫描项目与已登记自定义服务。
+    private func rebuildCachedProjectsLocked() {
+        var merged: [ProjectSummary] = cachedManifestProjects.map { project in
+            var updated = project
+            updated.lastUsedAt = max(project.lastUsedAt, lastUsedByProject[project.path] ?? 0)
+            return updated
+        }
+        for spec in customServices {
+            let key = spec.projectID
+            let usedAt = lastUsedByProject[key] ?? 0
+            merged.append(spec.makeProjectSummary(lastUsedAt: usedAt))
+        }
+        cachedProjects = merged.sorted(by: Self.projectSortOrder)
     }
 
     func refreshSnapshot(forceProjectRescan: Bool, liveOnly: Bool = false) -> ServicesSnapshot {
@@ -141,12 +169,8 @@ final class ServiceSupervisor: @unchecked Sendable {
             scanLock.unlock()
             stateLock.lock()
             if scanDirectories == dirs {
-                // 以最新内存 lastUsedByProject 覆盖，避免并发 ensure 写入的活跃时间被覆盖回退。
-                cachedProjects = scanned.map { project in
-                    var updated = project
-                    updated.lastUsedAt = max(project.lastUsedAt, lastUsedByProject[project.path] ?? 0)
-                    return updated
-                }.sorted(by: Self.projectSortOrder)
+                cachedManifestProjects = scanned
+                rebuildCachedProjectsLocked()
                 lastProjectScanAt = Date()
             }
             stateLock.unlock()
@@ -169,7 +193,7 @@ final class ServiceSupervisor: @unchecked Sendable {
             let isLaunching = launching.contains(record.id)
             if isRecordAlive(record, groupState: groupState, enumeratedOK: groupsSnapshot.enumeratedOK, isLaunching: isLaunching) {
                 let ports = groupState?.ports ?? []
-                liveServices.append(makeManagedService(record: record, ports: ports))
+                liveServices.append(makeManagedService(record: record, ports: ports, isStarting: isLaunching))
             } else if !isLaunching {
                 staleIDs.append(record.id)
             }
@@ -269,7 +293,11 @@ final class ServiceSupervisor: @unchecked Sendable {
             return .failure(ProcessLocalization.string("项目 %@ 中未找到脚本 %@", bundle: .module, project.name, trimmedScript))
         }
 
-        let id = Self.serviceID(canonicalProjectPath: project.path, script: trimmedScript)
+        let id = Self.serviceID(
+            canonicalProjectPath: project.path,
+            script: trimmedScript,
+            customServiceID: project.customServiceID
+        )
         acquireServiceLock(id)
         defer { releaseServiceLock(id) }
 
@@ -287,9 +315,9 @@ final class ServiceSupervisor: @unchecked Sendable {
             let groupState = groupSnap.groups[existing.pgid]
             if isRecordAlive(existing, groupState: groupState, enumeratedOK: groupSnap.enumeratedOK, isLaunching: false) {
                 let now = Date().timeIntervalSince1970
-                touchProjectLastUsed(project.path, at: now)
+                touchProjectLastUsed(project.id, at: now)
                 _ = saveState()
-                let managed = makeManagedService(record: existing, ports: groupState?.ports ?? [])
+                let managed = makeManagedService(record: existing, ports: groupState?.ports ?? [], isStarting: false)
                 let tail = readTailLines(from: existing.logPath, maxLines: 30)
                 let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
                 return .ok(ServiceEnsureResult(service: managed, reused: true, logTail: tail), versioned)
@@ -299,15 +327,19 @@ final class ServiceSupervisor: @unchecked Sendable {
             stateLock.unlock()
         }
 
-        guard let executable = resolvePackageManagerExecutable(project.packageManager) else {
-            return .failure(ProcessLocalization.string("未找到包管理器 %@", bundle: .module, project.packageManager.rawValue))
+        let launchPlan: LaunchPlan
+        switch resolveLaunchPlan(for: project, script: trimmedScript, isRestart: false) {
+        case .ok(let plan):
+            launchPlan = plan
+        case .failure(let message):
+            return .failure(message)
         }
 
         return spawnAndWaitForService(
             id: id,
-            project: project,
+            project: launchPlan.effectiveProject,
             script: trimmedScript,
-            executable: executable,
+            launchPlan: launchPlan,
             source: source,
             isStopping: isStopping
         )
@@ -353,8 +385,8 @@ final class ServiceSupervisor: @unchecked Sendable {
         guard project.scripts.contains(record.script) else {
             return .failure(ProcessLocalization.string("项目 %@ 中未找到脚本 %@，已取消重启", bundle: .module, project.name, record.script))
         }
-        guard let executable = resolvePackageManagerExecutable(project.packageManager) else {
-            return .failure(ProcessLocalization.string("未找到包管理器 %@，已取消重启", bundle: .module, project.packageManager.rawValue))
+        if case .failure(let message) = resolveLaunchPlan(for: project, script: record.script, isRestart: true) {
+            return .failure(message)
         }
 
         switch terminateVerifiedRecord(record, force: false, isStopping: isStopping) {
@@ -379,21 +411,108 @@ final class ServiceSupervisor: @unchecked Sendable {
             return .failure(ProcessLocalization.string("工具正在退出", bundle: .module))
         }
 
+        // 停机等待期间配置或目录可能被修改/删除/替换为符号链接，拉起前必须重新解析并复核。
+        let freshProject: ProjectSummary
+        switch resolveProjectForRestart(record) {
+        case .ok(let resolved):
+            freshProject = resolved
+        case .failure(let message):
+            return .failure(message)
+        }
+        guard freshProject.scripts.contains(record.script) else {
+            return .failure(ProcessLocalization.string("项目 %@ 中未找到脚本 %@，已取消重启", bundle: .module, freshProject.name, record.script))
+        }
+        let freshLaunchPlan: LaunchPlan
+        switch resolveLaunchPlan(for: freshProject, script: record.script, isRestart: true) {
+        case .ok(let plan):
+            freshLaunchPlan = plan
+        case .failure(let message):
+            return .failure(message)
+        }
+
         return spawnAndWaitForService(
             id: trimmedID,
-            project: project,
+            project: freshLaunchPlan.effectiveProject,
             script: record.script,
-            executable: executable,
+            launchPlan: freshLaunchPlan,
             source: record.startedBy,
             isStopping: isStopping
         )
+    }
+
+    private struct LaunchPlan {
+        let effectiveProject: ProjectSummary
+        let executable: String
+        let arguments: [String]
+        let bannerCommand: String
+    }
+
+    private enum LaunchPlanResolution {
+        case ok(LaunchPlan)
+        case failure(String)
+    }
+
+    /// 仅在当前登录 shell 为 POSIX 兼容 shell 时沿用，其余（如 tcsh/csh/fish）统一回退 `/bin/zsh`。
+    static func posixShellForCustomCommand(from loginShell: String) -> String {
+        let name = URL(fileURLWithPath: loginShell).lastPathComponent.lowercased()
+        let posixShells: Set<String> = ["zsh", "bash", "dash", "sh", "ksh"]
+        return posixShells.contains(name) ? loginShell : LOGIN_SHELL_FALLBACK
+    }
+
+    private func resolveLaunchPlan(for project: ProjectSummary, script trimmedScript: String, isRestart: Bool) -> LaunchPlanResolution {
+        if let customID = project.customServiceID {
+            stateLock.lock()
+            let spec = customServices.first { $0.id == customID }
+            let usedAt = lastUsedByProject["\(CustomServiceSpec.ID_PREFIX)\(customID)"] ?? project.lastUsedAt
+            stateLock.unlock()
+            guard let spec else {
+                let msg = isRestart
+                    ? ProcessLocalization.string("自定义服务 %@ 已被移除，已取消重启", bundle: .module, project.name)
+                    : ProcessLocalization.string("自定义服务 %@ 不存在或已被移除", bundle: .module, project.name)
+                return .failure(msg)
+            }
+            if case .failure = CustomServiceSpec.validateDirectoryText(spec.workingDirectory) {
+                return .failure(ProcessLocalization.string("工作目录无效或包含非法字符：%@", bundle: .module, spec.workingDirectory))
+            }
+            var pathStat = stat()
+            guard lstat(spec.workingDirectory, &pathStat) == 0,
+                  (pathStat.st_mode & S_IFMT) == S_IFDIR else {
+                return .failure(ProcessLocalization.string("工作目录不存在或已被替换为符号链接：%@", bundle: .module, spec.workingDirectory))
+            }
+            guard ProjectScanner.canonicalPath(spec.workingDirectory) == spec.workingDirectory else {
+                return .failure(ProcessLocalization.string("工作目录包含符号链接重定向：%@", bundle: .module, spec.workingDirectory))
+            }
+            let shell = Self.posixShellForCustomCommand(from: allowedLoginShell())
+            let safeName = TerminalTextSanitizer.sanitizeTSVField(spec.name)
+            return .ok(LaunchPlan(
+                effectiveProject: spec.makeProjectSummary(lastUsedAt: usedAt),
+                executable: shell,
+                arguments: [shell, "-lc", spec.command],
+                // 横幅仅记服务名与标识，防止命令中的内联密钥写入日志并经日志接口外泄。
+                bannerCommand: "custom: \(safeName) (\(spec.id))"
+            ))
+        }
+
+        guard let executable = resolvePackageManagerExecutable(project.packageManager) else {
+            let msg = isRestart
+                ? ProcessLocalization.string("未找到包管理器 %@，已取消重启", bundle: .module, project.packageManager.rawValue)
+                : ProcessLocalization.string("未找到包管理器 %@", bundle: .module, project.packageManager.rawValue)
+            return .failure(msg)
+        }
+        let safeScript = TerminalTextSanitizer.sanitizeTSVField(trimmedScript)
+        return .ok(LaunchPlan(
+            effectiveProject: project,
+            executable: executable,
+            arguments: [executable, "run", trimmedScript],
+            bannerCommand: "\(project.packageManager.rawValue) run \(safeScript)"
+        ))
     }
 
     private func spawnAndWaitForService(
         id: String,
         project: ProjectSummary,
         script trimmedScript: String,
-        executable: String,
+        launchPlan: LaunchPlan,
         source: ServiceStarter,
         isStopping: () -> Bool
     ) -> EnsureOutcome {
@@ -407,7 +526,7 @@ final class ServiceSupervisor: @unchecked Sendable {
         let logURL = logsDirURL.appendingPathComponent("\(id).log")
         // 仅在无进程占用该日志文件时执行启动前轮转，避免与运行中 O_APPEND 写入竞态丢日志。
         rotateLogIfOversized(logURL.path, threshold: Self.MAX_LOG_BYTES)
-        guard appendLaunchBanner(to: logURL.path, project: project, script: trimmedScript, source: source) else {
+        guard appendLaunchBanner(to: logURL.path, commandText: launchPlan.bannerCommand, source: source) else {
             return .failure(ProcessLocalization.string("无法安全写入日志文件（请检查是否为符号链接或权限不足）", bundle: .module))
         }
 
@@ -415,10 +534,9 @@ final class ServiceSupervisor: @unchecked Sendable {
             return .failure(ProcessLocalization.string("工具正在退出", bundle: .module))
         }
 
-        let args = [executable, "run", trimmedScript]
         let spawnResult = spawnProcessGroup(
-            executable: executable,
-            arguments: args,
+            executable: launchPlan.executable,
+            arguments: launchPlan.arguments,
             workingDirectory: project.path,
             logPath: logURL.path,
             environment: childEnvironment()
@@ -446,7 +564,8 @@ final class ServiceSupervisor: @unchecked Sendable {
             startTimeUsec: initialBSD?.pbi_start_tvusec ?? 0,
             startedBy: source,
             startedAt: now,
-            logPath: logURL.path
+            logPath: logURL.path,
+            customServiceID: project.customServiceID
         )
 
         stateLock.lock()
@@ -471,9 +590,9 @@ final class ServiceSupervisor: @unchecked Sendable {
         while true {
             reapExitedChildren()
             if isStopping() {
-                touchProjectLastUsed(project.path, at: now)
+                touchProjectLastUsed(project.id, at: now)
                 _ = saveState()
-                let managed = makeManagedService(record: record, ports: discoveredPorts)
+                let managed = makeManagedService(record: record, ports: discoveredPorts, isStarting: true)
                 let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
                 return .ok(ServiceEnsureResult(service: managed, reused: false, logTail: []), versioned)
             }
@@ -506,19 +625,40 @@ final class ServiceSupervisor: @unchecked Sendable {
 
         stateLock.lock()
         recordsByID[id] = finalRecord
+        launchingIDs.remove(id)
         stateLock.unlock()
-        touchProjectLastUsed(project.path, at: now)
+        touchProjectLastUsed(project.id, at: now)
         if !saveState() {
             return .failure(ProcessLocalization.string("服务已启动，但写入状态文件失败", bundle: .module))
         }
 
-        let managed = makeManagedService(record: finalRecord, ports: discoveredPorts)
+        let managed = makeManagedService(record: finalRecord, ports: discoveredPorts, isStarting: false)
         let tail = readTailLines(from: logURL.path, maxLines: 40)
         let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
         return .ok(ServiceEnsureResult(service: managed, reused: false, logTail: tail), versioned)
     }
 
     private func resolveProjectForRestart(_ record: PersistedServiceRecord) -> ProjectResolution {
+        if let customID = record.customServiceID {
+            stateLock.lock()
+            let spec = customServices.first { $0.id == customID }
+            let usedAt = lastUsedByProject["\(CustomServiceSpec.ID_PREFIX)\(customID)"] ?? 0
+            stateLock.unlock()
+            guard let spec else {
+                return .failure(ProcessLocalization.string("自定义服务 %@ 已被移除，已取消重启", bundle: .module, record.projectName))
+            }
+            var pathStat = stat()
+            guard lstat(spec.workingDirectory, &pathStat) == 0,
+                  (pathStat.st_mode & S_IFMT) == S_IFDIR else {
+                return .failure(ProcessLocalization.string("工作目录不存在或已被替换为符号链接：%@", bundle: .module, spec.workingDirectory))
+            }
+            let canonical = ProjectScanner.canonicalPath(spec.workingDirectory)
+            guard canonical == spec.workingDirectory else {
+                return .failure(ProcessLocalization.string("工作目录包含符号链接重定向：%@", bundle: .module, spec.workingDirectory))
+            }
+            return .ok(spec.makeProjectSummary(lastUsedAt: usedAt))
+        }
+
         var pathStat = stat()
         guard lstat(record.projectPath, &pathStat) == 0,
               (pathStat.st_mode & S_IFMT) == S_IFDIR else {
@@ -531,7 +671,7 @@ final class ServiceSupervisor: @unchecked Sendable {
 
         stateLock.lock()
         let dirs = scanDirectories
-        let cached = cachedProjects.first { $0.path == canonical }
+        let cached = cachedProjects.first { $0.path == canonical && $0.customServiceID == nil }
         let usedAt = lastUsedByProject[canonical] ?? 0
         stateLock.unlock()
 
@@ -635,6 +775,34 @@ final class ServiceSupervisor: @unchecked Sendable {
                 if isStopping() {
                     reapExitedChildren()
                     return .interruptedByShutdown
+                }
+                // 升级 SIGKILL 前复核枚举成功、进程身份未变化/读取未失败、非受保护进程组且仍有存活成员。
+                let preKillSnap = PortScanner.snapshotProcessGroups([record.pgid])
+                guard preKillSnap.enumeratedOK else {
+                    return .failure(ProcessLocalization.string("无法枚举进程组状态，已取消停止 %@", bundle: .module, record.projectName))
+                }
+                switch PortScanner.readBSDInfo(forPID: record.pid) {
+                case .ok(let info):
+                    if info.pbi_start_tvsec != record.startTimeSec || info.pbi_start_tvusec != record.startTimeUsec || pid_t(info.pbi_pgid) != record.pgid {
+                        stateLock.lock()
+                        recordsByID.removeValue(forKey: record.id)
+                        stateLock.unlock()
+                        _ = saveState()
+                        return .failure(ProcessLocalization.string("服务 %@ 进程身份已变化，已取消并清理记录", bundle: .module, record.projectName))
+                    }
+                case .exited:
+                    break
+                case .failed:
+                    return .failure(ProcessLocalization.string("无法读取服务 %@ 进程信息，已取消停止", bundle: .module, record.projectName))
+                }
+                let preKillState = preKillSnap.groups[record.pgid]
+                guard isRecordAlive(record, groupState: preKillState, enumeratedOK: true, isLaunching: false) else {
+                    reapExitedChildren()
+                    return .terminated(escalated: false)
+                }
+                guard record.pgid == record.pid,
+                      !PortScanner.isProtectedProcessGroup(record.pgid, members: preKillState?.members ?? []) else {
+                    return .failure(ProcessLocalization.string("已阻止停止受保护进程组 %@", bundle: .module, String(record.pgid)))
                 }
                 escalated = true
                 _ = kill(-record.pgid, SIGKILL)
@@ -767,16 +935,17 @@ final class ServiceSupervisor: @unchecked Sendable {
         stateLock.lock()
         let projects = cachedProjects
         let dirs = scanDirectories
+        let hasCustom = !customServices.isEmpty
         stateLock.unlock()
 
         if !projects.isEmpty {
-            let firstAttempt = resolveProject(query, in: projects, scanDirectories: dirs)
+            let firstAttempt = resolveProject(query, in: projects, scanDirectories: dirs, hasCustomServices: hasCustom)
             if case .ok = firstAttempt {
                 return firstAttempt
             }
         }
         guard !dirs.isEmpty else {
-            return .failure(ProcessLocalization.string("尚未配置项目扫描目录，请先在设置或面板中添加目录", bundle: .module))
+            return resolveProject(query, in: projects, scanDirectories: dirs, hasCustomServices: hasCustom)
         }
         stateLock.lock()
         let now = Date()
@@ -786,26 +955,30 @@ final class ServiceSupervisor: @unchecked Sendable {
         }
         stateLock.unlock()
         guard allowForcedScan else {
-            return resolveProject(query, in: projects, scanDirectories: dirs)
+            return resolveProject(query, in: projects, scanDirectories: dirs, hasCustomServices: hasCustom)
         }
         let freshSnapshot = refreshSnapshot(forceProjectRescan: true, liveOnly: false)
-        return resolveProject(query, in: freshSnapshot.projects, scanDirectories: freshSnapshot.scanDirectories)
+        stateLock.lock()
+        let freshHasCustom = !customServices.isEmpty
+        stateLock.unlock()
+        return resolveProject(query, in: freshSnapshot.projects, scanDirectories: freshSnapshot.scanDirectories, hasCustomServices: freshHasCustom)
     }
 
     private func resolveProject(
         _ query: String,
         in projects: [ProjectSummary],
-        scanDirectories dirs: [String]
+        scanDirectories dirs: [String],
+        hasCustomServices: Bool
     ) -> ProjectResolution {
         switch ProjectScanner.resolveProject(query, in: projects) {
         case .found(let project):
             return .ok(project)
         case .ambiguous(let matches):
-            let paths = matches.map(\.path).joined(separator: ", ")
-            return .failure(ProcessLocalization.string("项目名不唯一，请传完整路径：%@", bundle: .module, paths))
+            let ids = matches.map(\.id).joined(separator: ", ")
+            return .failure(ProcessLocalization.string("项目名不唯一，请传完整路径或标识：%@", bundle: .module, ids))
         case .notFound:
-            if dirs.isEmpty {
-                return .failure(ProcessLocalization.string("尚未配置项目扫描目录，请先在设置或面板中添加目录", bundle: .module))
+            if dirs.isEmpty && !hasCustomServices {
+                return .failure(ProcessLocalization.string("尚未配置项目扫描目录或自定义服务，请先在设置或全部项目窗口中添加", bundle: .module))
             }
             return .failure(ProcessLocalization.string("未找到项目 %@", bundle: .module, query))
         }
@@ -822,10 +995,10 @@ final class ServiceSupervisor: @unchecked Sendable {
         return lhs.path < rhs.path
     }
 
-    private func touchProjectLastUsed(_ path: String, at timestamp: TimeInterval) {
+    private func touchProjectLastUsed(_ projectID: String, at timestamp: TimeInterval) {
         stateLock.lock()
-        lastUsedByProject[path] = timestamp
-        for index in cachedProjects.indices where cachedProjects[index].path == path {
+        lastUsedByProject[projectID] = timestamp
+        for index in cachedProjects.indices where cachedProjects[index].id == projectID {
             cachedProjects[index].lastUsedAt = timestamp
         }
         cachedProjects.sort(by: Self.projectSortOrder)
@@ -884,7 +1057,10 @@ final class ServiceSupervisor: @unchecked Sendable {
             // 主进程已退出时，要求组内仍有启动时间不早于记录且工作目录位于项目根目录内的子进程（防止 PGID 复用误判）。
             let canonicalProject = ProjectScanner.canonicalPath(record.projectPath)
             return members.contains { member in
-                if record.startTimeSec != 0 && member.startTimeSec < record.startTimeSec {
+                if record.startTimeSec != 0 && (
+                    member.startTimeSec < record.startTimeSec
+                    || (member.startTimeSec == record.startTimeSec && member.startTimeUsec < record.startTimeUsec)
+                ) {
                     return false
                 }
                 if isLaunching {
@@ -911,7 +1087,7 @@ final class ServiceSupervisor: @unchecked Sendable {
         }
     }
 
-    private func makeManagedService(record: PersistedServiceRecord, ports: [ListeningPort]) -> ManagedService {
+    private func makeManagedService(record: PersistedServiceRecord, ports: [ListeningPort], isStarting: Bool) -> ManagedService {
         ManagedService(
             id: record.id,
             projectName: record.projectName,
@@ -927,7 +1103,9 @@ final class ServiceSupervisor: @unchecked Sendable {
             ports: ports,
             openURL: ports.first?.openURL,
             logPath: record.logPath,
-            isRunning: true
+            isRunning: true,
+            isStarting: isStarting,
+            customServiceID: record.customServiceID
         )
     }
 
@@ -973,6 +1151,7 @@ final class ServiceSupervisor: @unchecked Sendable {
                 && record.pid > 1
                 && record.pgid == record.pid
                 && record.startTimeSec != 0
+                && (record.customServiceID.map { CustomServiceSpec.isValidID($0) } ?? true)
         }.map { record -> PersistedServiceRecord in
             var sanitized = record
             sanitized.logPath = logsDirURL.appendingPathComponent("\(record.id).log").path
@@ -1064,7 +1243,10 @@ final class ServiceSupervisor: @unchecked Sendable {
         var probedEntries: [String] = []
         var probeSucceeded = false
         if !skipProbe {
-            let shell = allowedLoginShell()
+            let loginShell = allowedLoginShell()
+            let shell = URL(fileURLWithPath: loginShell).lastPathComponent.lowercased() == "fish"
+                ? loginShell
+                : Self.posixShellForCustomCommand(from: loginShell)
             if let probed = probeLoginShellPATH(shell: shell) {
                 probedEntries = Self.sanitizePATHEntries(probed)
                 probeSucceeded = !probedEntries.isEmpty
@@ -1151,7 +1333,7 @@ final class ServiceSupervisor: @unchecked Sendable {
 
     /// 在独立进程组内异步读取登录 Shell 的 `PATH`，防 >64KB 管道死锁或后台子进程继承 stdout 永挂。
     private func probeLoginShellPATH(shell: String) -> String? {
-        let isFish = URL(fileURLWithPath: shell).lastPathComponent == "fish"
+        let isFish = URL(fileURLWithPath: shell).lastPathComponent.lowercased() == "fish"
         let script = isFish ? "string join : $PATH" : "printf '%s' \"$PATH\""
         var pipeFDs: [Int32] = [0, 0]
         guard pipe(&pipeFDs) == 0 else { return nil }
@@ -1326,11 +1508,52 @@ final class ServiceSupervisor: @unchecked Sendable {
             return .failure("redirect stderr failed: \(String(cString: strerror(dupStderrStatus)))")
         }
 
-        let chdirStatus = workingDirectory.withCString { path in
-            posix_spawn_file_actions_addchdir_np(&actions, path)
+        var expectedStat = stat()
+        guard lstat(workingDirectory, &expectedStat) == 0,
+              (expectedStat.st_mode & S_IFMT) == S_IFDIR else {
+            return .failure("workingDirectory is missing or replaced with a symlink")
+        }
+
+        let dirFD = Darwin.open(workingDirectory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard dirFD >= 0 else {
+            return .failure("open workingDirectory failed: \(String(cString: strerror(errno)))")
+        }
+        defer { Darwin.close(dirFD) }
+
+        var fdStat = stat()
+        guard fstat(dirFD, &fdStat) == 0,
+              fdStat.st_dev == expectedStat.st_dev,
+              fdStat.st_ino == expectedStat.st_ino else {
+            return .failure("workingDirectory identity changed during launch")
+        }
+
+        // 兼容 APFS firmlink（例如 /System/Volumes/Data/Users/... 与 F_GETPATH 的 /Users/... 口径差异）。
+        var realPathBuf = [CChar](repeating: 0, count: Int(PATH_MAX))
+        guard fcntl(dirFD, F_GETPATH, &realPathBuf) == 0 else {
+            return .failure("workingDirectory path lookup failed")
+        }
+        let resolvedFDPath = String(
+            decoding: realPathBuf.prefix(while: { $0 != 0 }).map(UInt8.init(bitPattern:)),
+            as: UTF8.self
+        )
+        let dataPrefix = "/System/Volumes/Data/"
+        func stripDataVolumePrefix(_ path: String) -> String {
+            path.hasPrefix(dataPrefix) ? String(path.dropFirst(dataPrefix.count - 1)) : path
+        }
+        let normalizedFDPath = stripDataVolumePrefix(ProjectScanner.canonicalPath(resolvedFDPath))
+        let normalizedWorkingDir = stripDataVolumePrefix(workingDirectory)
+        guard normalizedFDPath == normalizedWorkingDir || resolvedFDPath == normalizedWorkingDir else {
+            return .failure("workingDirectory path mismatch or redirected")
+        }
+
+        let chdirStatus: Int32
+        if #available(macOS 26.0, *) {
+            chdirStatus = posix_spawn_file_actions_addfchdir(&actions, dirFD)
+        } else {
+            chdirStatus = posix_spawn_file_actions_addfchdir_np(&actions, dirFD)
         }
         guard chdirStatus == 0 else {
-            return .failure("chdir failed: \(String(cString: strerror(chdirStatus)))")
+            return .failure("fchdir failed: \(String(cString: strerror(chdirStatus)))")
         }
 
         let cArgs = arguments.map { strdup($0) }
@@ -1429,8 +1652,7 @@ final class ServiceSupervisor: @unchecked Sendable {
 
     private func appendLaunchBanner(
         to path: String,
-        project: ProjectSummary,
-        script: String,
+        commandText: String,
         source: ServiceStarter
     ) -> Bool {
         logLock.lock()
@@ -1445,8 +1667,7 @@ final class ServiceSupervisor: @unchecked Sendable {
         _ = fchmod(fd, Self.FILE_MODE)
         let formatter = ISO8601DateFormatter()
         let stamp = formatter.string(from: Date())
-        let safeScript = TerminalTextSanitizer.sanitizeTSVField(script)
-        let banner = "\n--- [\(stamp)] \(project.packageManager.rawValue) run \(safeScript) (\(source.rawValue)) ---\n"
+        let banner = "\n--- [\(stamp)] \(commandText) (\(source.rawValue)) ---\n"
         return writeAll(Data(banner.utf8), to: fd)
     }
 

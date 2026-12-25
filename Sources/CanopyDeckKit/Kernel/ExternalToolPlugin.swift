@@ -10,7 +10,7 @@ public final class ExternalToolPlugin: CanopyPlugin {
     private let executableName: String
     /// 这个工具会登记状态。进程还没送来第一条时，常驻短指标不改用后面已经先到的状态。
     private let publishesStatus: Bool
-    /// 是否向该工具同步用户配置的前端项目扫描目录。
+    /// 是否向该工具同步用户配置的项目扫描目录与自定义开发服务。
     private let receivesScanDirectories: Bool
     private var session: ToolSession?
     private var kernel: Kernel?
@@ -18,6 +18,8 @@ public final class ExternalToolPlugin: CanopyPlugin {
     private var appliedServicesVersion: UInt64 = 0
     private var appliedStatusVersion: UInt64 = 0
     private var lastSentScanDirectories: [String]?
+    private var lastSentCustomServices: [CustomServiceSpec]?
+    private var lastFailedCustomServices: [CustomServiceSpec]?
 
     var hasRunningSession: Bool { session != nil }
 
@@ -43,6 +45,8 @@ public final class ExternalToolPlugin: CanopyPlugin {
         appliedServicesVersion = 0
         appliedStatusVersion = 0
         lastSentScanDirectories = nil
+        lastSentCustomServices = nil
+        lastFailedCustomServices = nil
         if publishesStatus {
             kernel.setStatusExpected(id, expected: true)
         }
@@ -71,13 +75,15 @@ public final class ExternalToolPlugin: CanopyPlugin {
         appliedServicesVersion = 0
         appliedStatusVersion = 0
         lastSentScanDirectories = nil
+        lastSentCustomServices = nil
+        lastFailedCustomServices = nil
         kernel?.setStatusExpected(id, expected: false)
         kernel?.clearOwner(id)
         kernel = nil
     }
 
     public func pushPreferences() {
-        guard kernel != nil else { return }
+        guard kernel != nil, let session else { return }
         let stored = SettingsStore.shared.pluginPreferences(for: id)
         var values: [String: ToolPref] = [:]
         for (key, value) in stored {
@@ -92,11 +98,21 @@ public final class ExternalToolPlugin: CanopyPlugin {
                 values[key] = .selection(selection)
             }
         }
-        session?.send(.preferences(values))
+        session.send(.preferences(values))
         if receivesScanDirectories {
             let dirs = SettingsStore.shared.settings.serviceScanDirectories
-            if lastSentScanDirectories != dirs, session?.send(.scanDirectories(dirs)) == true {
+            if lastSentScanDirectories != dirs, session.send(.scanDirectories(dirs)) {
                 lastSentScanDirectories = dirs
+            }
+            let custom = SettingsStore.shared.settings.customServices
+            if lastSentCustomServices != custom && lastFailedCustomServices != custom {
+                if session.send(.customServices(custom)) {
+                    lastSentCustomServices = custom
+                    lastFailedCustomServices = nil
+                } else {
+                    lastFailedCustomServices = custom
+                    kernel?.log("\(displayName) 自定义服务配置超出传输上限或通道异常，未同步")
+                }
             }
         }
     }
@@ -201,6 +217,8 @@ public final class ExternalToolPlugin: CanopyPlugin {
                 fields: manifest.preferences.map(Self.preferenceField)
             )
             lastSentScanDirectories = nil
+            lastSentCustomServices = nil
+            lastFailedCustomServices = nil
             pushPreferences()
         case .status(let line, let version):
             if version > appliedStatusVersion {
@@ -418,7 +436,7 @@ final class ToolSession: @unchecked Sendable {
                             status: status,
                             statusVersion: statusVersion
                         ))
-                    case .perform, .dropFiles, .preferences, .scanDirectories, .shutdown:
+                    case .perform, .dropFiles, .preferences, .scanDirectories, .customServices, .shutdown:
                         break
                     }
                 }

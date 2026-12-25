@@ -30,7 +30,7 @@ extension Kernel {
         ))
         install(ExternalToolPlugin(
             id: "com.canopydeck.plugin.services",
-            displayName: String(localized: "前端服务", bundle: .module),
+            displayName: String(localized: "开发服务", bundle: .module),
             executableName: "CanopyServices",
             publishesStatus: true,
             receivesScanDirectories: true

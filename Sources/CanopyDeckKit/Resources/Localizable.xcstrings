@@ -81,18 +81,34 @@
         }
       }
     },
-    "%lld / %lld 个项目 · %lld 个运行中 · %lld 个扫描目录": {
+    "%lld / %lld 个项目 · %lld 个运行中 · %lld 个扫描目录 · %lld 个自定义": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld / %lld 个项目 · %lld 个运行中 · %lld 个扫描目录"
+            "value": "%lld / %lld 个项目 · %lld 个运行中 · %lld 个扫描目录 · %lld 个自定义"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld / %lld projects · %lld running · %lld folders"
+            "value": "%lld / %lld projects · %lld running · %lld folders · %lld custom"
+          }
+        }
+      }
+    },
+    "/path/to/project": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/path/to/project"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/path/to/project"
           }
         }
       }
@@ -241,6 +257,54 @@
         }
       }
     },
+    "例如：API 服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例如：API 服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. API Server"
+          }
+        }
+      }
+    },
+    "例如：uv run uvicorn app:app --reload": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例如：uv run uvicorn app:app --reload"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. uv run uvicorn app:app --reload"
+          }
+        }
+      }
+    },
+    "保存": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        }
+      }
+    },
     "停止服务": {
       "localizations": {
         "zh-Hans": {
@@ -273,18 +337,18 @@
         }
       }
     },
-    "全部包管": {
+    "全部运行器": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "全部包管"
+            "value": "全部运行器"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "All PMs"
+            "value": "All Runners"
           }
         }
       }
@@ -401,6 +465,22 @@
         }
       }
     },
+    "删除自定义服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除自定义服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Custom Service"
+          }
+        }
+      }
+    },
     "刷新服务": {
       "localizations": {
         "zh-Hans": {
@@ -417,38 +497,6 @@
         }
       }
     },
-    "前端服务": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "前端服务"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dev Services"
-          }
-        }
-      }
-    },
-    "前端服务工具未启用或未运行，请在设置「工具」页检查状态。": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "前端服务工具未启用或未运行，请在设置「工具」页检查状态。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Frontend Services tool is disabled or not running. Check Settings → Tools."
-          }
-        }
-      }
-    },
     "剪贴板": {
       "localizations": {
         "zh-Hans": {
@@ -461,6 +509,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Clipboard"
+          }
+        }
+      }
+    },
+    "取消": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
           }
         }
       }
@@ -545,6 +609,38 @@
         }
       }
     },
+    "可扫描 package.json 目录，或在全部项目中登记自定义前台命令": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可扫描 package.json 目录，或在全部项目中登记自定义前台命令"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan package.json folders or register custom foreground commands in All Projects"
+          }
+        }
+      }
+    },
+    "名称": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名称"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name"
+          }
+        }
+      }
+    },
     "启动中": {
       "localizations": {
         "zh-Hans": {
@@ -557,6 +653,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Starting"
+          }
+        }
+      }
+    },
+    "启动命令过长或包含非法字符": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动命令过长或包含非法字符"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Command is too long or contains invalid characters"
+          }
+        }
+      }
+    },
+    "启动命令（前台运行，勿内联密钥）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动命令（前台运行，勿内联密钥）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Command (foreground; do not inline secrets)"
           }
         }
       }
@@ -769,18 +897,18 @@
         }
       }
     },
-    "尚未添加项目目录": {
+    "尚未添加项目目录或自定义服务": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "尚未添加项目目录"
+            "value": "尚未添加项目目录或自定义服务"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No project folders added"
+            "value": "No scan folders or custom services added yet"
           }
         }
       }
@@ -797,6 +925,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "Screen Recording"
+          }
+        }
+      }
+    },
+    "工作目录": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作目录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Working Directory"
+          }
+        }
+      }
+    },
+    "工作目录不存在或不是有效目录": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作目录不存在或不是有效目录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Working directory does not exist or is not a valid folder"
+          }
+        }
+      }
+    },
+    "工作目录必须是绝对路径": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作目录必须是绝对路径"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Working directory must be an absolute path"
+          }
+        }
+      }
+    },
+    "工作目录无效（不能为根目录、过长或包含非法字符）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作目录无效（不能为根目录、过长或包含非法字符）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid working directory (cannot be /, too long, or contain invalid characters)"
           }
         }
       }
@@ -881,6 +1073,22 @@
         }
       }
     },
+    "已保存自定义服务 %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存自定义服务 %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved custom service %@"
+          }
+        }
+      }
+    },
     "已修复失效 Skill 软链：%@": {
       "localizations": {
         "zh-Hans": {
@@ -941,6 +1149,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Removed Skill for %@"
+          }
+        }
+      }
+    },
+    "已存在同名自定义服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已存在同名自定义服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A custom service with this name already exists"
           }
         }
       }
@@ -1101,6 +1325,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "App is running from App Translocation; move it to Applications before linking"
+          }
+        }
+      }
+    },
+    "开发服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开发服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dev Services"
+          }
+        }
+      }
+    },
+    "开发服务工具未启用或未运行，请在设置「工具」页检查状态。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开发服务工具未启用或未运行，请在设置「工具」页检查状态。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dev Services tool is disabled or not running. Check Settings → Tools."
           }
         }
       }
@@ -1425,18 +1681,18 @@
         }
       }
     },
-    "操作失败：前端服务工具不可用": {
+    "操作失败：开发服务工具不可用": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "操作失败：前端服务工具不可用"
+            "value": "操作失败：开发服务工具不可用"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Action failed: Frontend Services tool is unavailable"
+            "value": "Action failed: Dev Services tool is unavailable"
           }
         }
       }
@@ -1469,6 +1725,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Add to Shelf"
+          }
+        }
+      }
+    },
+    "无效或重复的自定义服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无效或重复的自定义服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid or Duplicate Custom Services"
           }
         }
       }
@@ -1697,18 +1969,66 @@
         }
       }
     },
-    "未在配置目录中找到前端项目": {
+    "服务名称不能以 custom: 开头": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未在配置目录中找到前端项目"
+            "value": "服务名称不能以 custom: 开头"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No frontend projects found in configured folders"
+            "value": "Service name cannot start with custom:"
+          }
+        }
+      }
+    },
+    "服务名称过长或包含非法控制字符": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务名称过长或包含非法控制字符"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Service name is too long or contains invalid control characters"
+          }
+        }
+      }
+    },
+    "服务标识无效或冲突": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务标识无效或冲突"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid or conflicting service ID"
+          }
+        }
+      }
+    },
+    "未在配置目录中找到项目": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未在配置目录中找到项目"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No projects found in configured folders"
           }
         }
       }
@@ -1725,6 +2045,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Command not found: %@"
+          }
+        }
+      }
+    },
+    "未找到有效自定义服务，请在全部项目中清理": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到有效自定义服务，请在全部项目中清理"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No valid custom services found; clean them up in All Projects"
           }
         }
       }
@@ -2098,22 +2434,6 @@
         }
       }
     },
-    "添加后自动识别 package.json 与包管理器": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "添加后自动识别 package.json 与包管理器"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Detects package.json and package managers automatically after adding"
-          }
-        }
-      }
-    },
     "添加目录": {
       "localizations": {
         "zh-Hans": {
@@ -2142,6 +2462,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Add Folder…"
+          }
+        }
+      }
+    },
+    "添加自定义服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加自定义服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Custom Service"
+          }
+        }
+      }
+    },
+    "添加自定义服务…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加自定义服务…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Custom Service…"
           }
         }
       }
@@ -2355,6 +2707,22 @@
         }
       }
     },
+    "管理自定义服务…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理自定义服务…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage Custom Services…"
+          }
+        }
+      }
+    },
     "系统分享菜单": {
       "localizations": {
         "zh-Hans": {
@@ -2387,6 +2755,22 @@
         }
       }
     },
+    "编辑自定义服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑自定义服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Custom Service"
+          }
+        }
+      }
+    },
     "自动化（Finder）": {
       "localizations": {
         "zh-Hans": {
@@ -2399,6 +2783,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Automation (Finder)"
+          }
+        }
+      }
+    },
+    "自定义": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom"
+          }
+        }
+      }
+    },
+    "自定义服务数量已达上限": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义服务数量已达上限"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maximum number of custom services reached"
           }
         }
       }
@@ -2515,6 +2931,86 @@
         }
       }
     },
+    "请先停止该服务再删除": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先停止该服务再删除"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop this service before deleting it"
+          }
+        }
+      }
+    },
+    "请先停止该服务再编辑": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先停止该服务再编辑"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop this service before editing it"
+          }
+        }
+      }
+    },
+    "请输入前台启动命令": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入前台启动命令"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a foreground start command"
+          }
+        }
+      }
+    },
+    "请输入服务名称": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入服务名称"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a service name"
+          }
+        }
+      }
+    },
+    "请选择工作目录": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请选择工作目录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a working directory"
+          }
+        }
+      }
+    },
     "读写失败：%@": {
       "localizations": {
         "zh-Hans": {
@@ -2611,18 +3107,18 @@
         }
       }
     },
-    "运行中（未在当前扫描目录）": {
+    "运行中（未在当前配置）": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "运行中（未在当前扫描目录）"
+            "value": "运行中（未在当前配置）"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Running (outside configured folders)"
+            "value": "Running (not in current configuration)"
           }
         }
       }
@@ -2803,18 +3299,34 @@
         }
       }
     },
-    "选择包含前端项目的目录（支持 Workspace，最多向下扫描 2 层）": {
+    "选择…": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "选择包含前端项目的目录（支持 Workspace，最多向下扫描 2 层）"
+            "value": "选择…"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose a folder containing frontend projects (supports Workspaces, up to 2 levels deep)"
+            "value": "Choose…"
+          }
+        }
+      }
+    },
+    "选择包含项目的目录（支持 Workspace，最多向下扫描 2 层）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择包含项目的目录（支持 Workspace，最多向下扫描 2 层）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a folder containing projects (supports Workspaces, up to 2 levels deep)"
           }
         }
       }

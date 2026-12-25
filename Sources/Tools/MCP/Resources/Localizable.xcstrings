@@ -273,18 +273,18 @@
         }
       }
     },
-    "优雅停止受管前端服务进程组（SIGTERM，超时升级 SIGKILL）": {
+    "优雅停止受管开发服务进程组（SIGTERM，超时升级 SIGKILL）": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "优雅停止受管前端服务进程组（SIGTERM，超时升级 SIGKILL）"
+            "value": "优雅停止受管开发服务进程组（SIGTERM，超时升级 SIGKILL）"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gracefully stop a managed frontend service process group (SIGTERM, escalating to SIGKILL)"
+            "value": "Gracefully stop a managed dev service process group (SIGTERM, escalating to SIGKILL)"
           }
         }
       }
@@ -305,18 +305,18 @@
         }
       }
     },
-    "停止受管前端服务进程组（force=true 立即发送 SIGKILL）": {
+    "停止受管开发服务进程组（force=true 立即发送 SIGKILL）": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "停止受管前端服务进程组（force=true 立即发送 SIGKILL）"
+            "value": "停止受管开发服务进程组（force=true 立即发送 SIGKILL）"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stop a managed frontend service process group (force=true sends SIGKILL)"
+            "value": "Stop a managed dev service process group (force=true sends SIGKILL)"
           }
         }
       }
@@ -353,6 +353,22 @@
         }
       }
     },
+    "列出已扫描项目与已登记自定义服务": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列出已扫描项目与已登记自定义服务"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List scanned projects and registered custom services"
+          }
+        }
+      }
+    },
     "列出当前用户正在监听的 TCP 端口": {
       "localizations": {
         "zh-Hans": {
@@ -365,22 +381,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "List listening TCP ports owned by the current user"
-          }
-        }
-      }
-    },
-    "列出用户配置目录中已扫描的前端项目与脚本": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "列出用户配置目录中已扫描的前端项目与脚本"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "List scanned frontend projects and scripts from configured directories"
           }
         }
       }
@@ -401,18 +401,18 @@
         }
       }
     },
-    "列出运行中的受管前端开发服务及端口": {
+    "列出运行中的受管开发服务及端口": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "列出运行中的受管前端开发服务及端口"
+            "value": "列出运行中的受管开发服务及端口"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "List running managed frontend dev services and ports"
+            "value": "List running managed dev services and ports"
           }
         }
       }
@@ -433,34 +433,34 @@
         }
       }
     },
-    "原子重启运行中的受管前端服务（沿用原启动来源）": {
+    "原子重启运行中的受管开发服务（沿用原启动来源）": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "原子重启运行中的受管前端服务（沿用原启动来源）"
+            "value": "原子重启运行中的受管开发服务（沿用原启动来源）"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Atomically restart a running managed frontend service (preserves starter)"
+            "value": "Atomically restart a running managed dev service (preserves starter)"
           }
         }
       }
     },
-    "幂等启动或复用前端开发服务（已运行时直接返回复用实例）": {
+    "幂等启动或复用开发服务（已运行时直接返回复用实例）": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "幂等启动或复用前端开发服务（已运行时直接返回复用实例）"
+            "value": "幂等启动或复用开发服务（已运行时直接返回复用实例）"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Idempotently start or reuse a frontend dev service"
+            "value": "Idempotently start or reuse a dev service"
           }
         }
       }
@@ -593,18 +593,18 @@
         }
       }
     },
-    "读取受管前端服务的最近日志输出": {
+    "读取受管开发服务的最近日志输出": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "读取受管前端服务的最近日志输出"
+            "value": "读取受管开发服务的最近日志输出"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Read recent log tail lines for a managed frontend service"
+            "value": "Read recent log tail lines for a managed dev service"
           }
         }
       }

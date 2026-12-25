@@ -20,7 +20,7 @@ public enum ServiceDirectoryPicker {
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = false
         panel.prompt = String(localized: "添加目录", bundle: .module)
-        panel.message = String(localized: "选择包含前端项目的目录（支持 Workspace，最多向下扫描 2 层）", bundle: .module)
+        panel.message = String(localized: "选择包含项目的目录（支持 Workspace，最多向下扫描 2 层）", bundle: .module)
         return panel
     }
 
@@ -117,12 +117,21 @@ final class ServicesViewModel {
         kernel.commands.contains { $0.id == AssistantCommandPolicy.servicesRefresh }
     }
 
+    /// 扫描目录、自定义服务与运行中服务三者皆空时才视作未配置态，确保仍可管理/停止存量项。
+    static func hasNoConfiguredEntries(
+        scanDirectories: [String],
+        customServices: [CustomServiceSpec],
+        runningServices: [ManagedService]
+    ) -> Bool {
+        scanDirectories.isEmpty && customServices.isEmpty && runningServices.isEmpty
+    }
+
     func isServiceBusy(_ service: ManagedService) -> Bool {
         busyKeys.contains("stop:\(service.id)") || busyKeys.contains("restart:\(service.id)")
     }
 
-    func isStarting(projectPath: String, script: String) -> Bool {
-        busyKeys.contains("start:\(projectPath):\(script)")
+    func isStarting(projectID: String, script: String) -> Bool {
+        busyKeys.contains("start:\(projectID):\(script)")
     }
 
     func pruneStaleState(for services: [ManagedService]) {
@@ -155,12 +164,13 @@ final class ServicesViewModel {
     }
 
     func startService(project: ProjectSummary, script: String) {
-        let key = "start:\(project.path):\(script)"
+        let target = (project.customServiceID != nil) ? project.id : project.path
+        let key = "start:\(project.id):\(script)"
         busyKeys.insert(key)
         Task {
             let result = await kernel.performCommand(
                 AssistantCommandPolicy.servicesEnsure,
-                paths: [project.path, script, ServiceStarter.user.rawValue],
+                paths: [target, script, ServiceStarter.user.rawValue],
                 silent: true
             )
             busyKeys.remove(key)
@@ -296,7 +306,7 @@ final class ServicesViewModel {
 
     private func showFailure(_ message: String) {
         let text = message.isEmpty
-            ? String(localized: "操作失败：前端服务工具不可用", bundle: .module)
+            ? String(localized: "操作失败：开发服务工具不可用", bundle: .module)
             : message
         showFeedback(text, isFailure: true)
     }
@@ -473,7 +483,7 @@ struct ServiceProjectContextMenu: View {
     }
 }
 
-/// 受管前端服务启动器 L2 面板：默认仅呈现「正在运行」与「最近活跃（最多 3 个项目）」，搜索展开全部项目与脚本。
+/// 受管开发服务启动器 L2 面板：默认仅呈现「正在运行」与「最近活跃（最多 3 个项目）」，搜索展开全部项目与自定义服务。
 struct ServicesPage: View {
     var kernel: Kernel
     var settingsStore = SettingsStore.shared
@@ -520,8 +530,8 @@ struct ServicesPage: View {
     }
 
     private var recentProjects: [ProjectSummary] {
-        let runningPaths = Set(snapshot.services.map(\.projectPath))
-        let idle = snapshot.projects.filter { !runningPaths.contains($0.path) }
+        let runningKeys = Set(snapshot.services.map(\.projectGroupKey))
+        let idle = snapshot.projects.filter { !runningKeys.contains($0.id) }
         let sorted = idle.sorted { lhs, rhs in
             if lhs.lastUsedAt != rhs.lastUsedAt {
                 return lhs.lastUsedAt > rhs.lastUsedAt
@@ -541,8 +551,12 @@ struct ServicesPage: View {
     }
 
     private var isEmptyDirectory: Bool {
-        // 移除全部扫描目录时只要仍有运行中服务，必须继续展示运行列表以保留停止入口。
-        scanDirectories.isEmpty && snapshot.services.isEmpty
+        // 移除全部扫描目录与自定义服务后，只要仍有运行中服务，必须继续展示运行列表以保留停止入口。
+        ServicesViewModel.hasNoConfiguredEntries(
+            scanDirectories: scanDirectories,
+            customServices: settingsStore.settings.customServices,
+            runningServices: snapshot.services
+        )
     }
 
     private var measuredTotalHeight: CGFloat {
@@ -580,29 +594,45 @@ struct ServicesPage: View {
             Image(systemName: "folder.badge.plus")
                 .font(.system(size: FluidTheme.Chrome.FINDER_TARGET_ICON_SIZE, weight: .regular))
                 .foregroundStyle(FluidTheme.Ink.secondary)
-            Text("尚未添加项目目录", bundle: .module)
+            Text("尚未添加项目目录或自定义服务", bundle: .module)
                 .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
                 .foregroundStyle(FluidTheme.Ink.primary)
-            Text("添加后自动识别 package.json 与包管理器", bundle: .module)
+            Text("可扫描 package.json 目录，或在全部项目中登记自定义前台命令", bundle: .module)
                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
                 .foregroundStyle(FluidTheme.Ink.caption)
                 .multilineTextAlignment(.center)
-            Button {
-                if let path = ServiceDirectoryPicker.chooseDirectory(using: kernel) {
-                    ServiceDirectoryPicker.addDirectory(path, to: settingsStore)
+            HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+                Button {
+                    if let path = ServiceDirectoryPicker.chooseDirectory(using: kernel) {
+                        ServiceDirectoryPicker.addDirectory(path, to: settingsStore)
+                    }
+                } label: {
+                    Text("添加项目目录…", bundle: .module)
+                        .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
+                        .foregroundStyle(FluidTheme.ColorPalette.ON_ACCENT)
+                        .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
+                        .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
+                        .background(
+                            RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                                .fill(FluidTheme.ColorPalette.ACCENT)
+                        )
                 }
-            } label: {
-                Text("添加项目目录…", bundle: .module)
-                    .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
-                    .foregroundStyle(FluidTheme.ColorPalette.ON_ACCENT)
-                    .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
-                    .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
-                    .background(
-                        RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                            .fill(FluidTheme.ColorPalette.ACCENT)
-                    )
+                .buttonStyle(PressButtonStyle())
+                if let openAll = kernel.onOpenProjectsWindow {
+                    Button(action: openAll) {
+                        Text("管理自定义服务…", bundle: .module)
+                            .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
+                            .foregroundStyle(FluidTheme.Ink.primary)
+                            .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
+                            .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
+                            .background(
+                                RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                                    .fill(FluidTheme.Surface.action)
+                            )
+                    }
+                    .buttonStyle(PressButtonStyle())
+                }
             }
-            .buttonStyle(PressButtonStyle())
         }
         .padding(FluidTheme.Panel.CARD_PADDING)
         .fixedSize(horizontal: false, vertical: true)
@@ -738,7 +768,9 @@ struct ServicesPage: View {
         } else if snapshot.services.isEmpty {
             Text(
                 snapshot.projects.isEmpty
-                    ? String(localized: "未在配置目录中找到前端项目", bundle: .module)
+                    ? (scanDirectories.isEmpty && !settingsStore.settings.customServices.isEmpty
+                        ? String(localized: "未找到有效自定义服务，请在全部项目中清理", bundle: .module)
+                        : String(localized: "未在配置目录中找到项目", bundle: .module))
                     : String(localized: "没有可展示的项目", bundle: .module)
             )
             .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE))
@@ -758,7 +790,7 @@ struct ServicesPage: View {
                 .padding(.vertical, FluidTheme.Panel.CARD_PADDING)
         } else {
             let servicesByKey = Dictionary(
-                snapshot.services.map { ("\($0.projectPath)\n\($0.script)", $0) },
+                snapshot.services.map { ("\($0.projectGroupKey)\n\($0.script)", $0) },
                 uniquingKeysWith: { first, _ in first }
             )
             VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_SPACING) {
@@ -888,16 +920,20 @@ struct ServicesPage: View {
                     viewModel.copyURL(firstPort.openURL)
                 }
             }
-        } else {
+        } else if service.isStarting {
             Text("启动中", bundle: .module)
                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
                 .foregroundStyle(FluidTheme.Ink.caption)
+        } else {
+            Text("运行中", bundle: .module)
+                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                .foregroundStyle(FluidTheme.Ink.secondary)
         }
     }
 
     private func recentProjectRow(_ project: ProjectSummary) -> some View {
         let primaryScript = project.scripts.first
-        let isStarting = primaryScript.map { viewModel.isStarting(projectPath: project.path, script: $0) } ?? false
+        let isStarting = primaryScript.map { viewModel.isStarting(projectID: project.id, script: $0) } ?? false
         return HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
             VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_LINE_SPACING) {
                 HStack(spacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING) {
@@ -966,8 +1002,8 @@ struct ServicesPage: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING) {
                     ForEach(project.scripts, id: \.self) { script in
-                        let running = servicesByKey["\(project.path)\n\(script)"]
-                        let isStarting = viewModel.isStarting(projectPath: project.path, script: script)
+                        let running = servicesByKey["\(project.id)\n\(script)"]
+                        let isStarting = viewModel.isStarting(projectID: project.id, script: script)
                         let isBusy = running.map { viewModel.isServiceBusy($0) } ?? false
                         let isStopping = running.map { viewModel.busyKeys.contains("stop:\($0.id)") } ?? false
                         let armed = running.map { viewModel.armedStopKey == ServicesViewModel.instanceKey(for: $0) } ?? false

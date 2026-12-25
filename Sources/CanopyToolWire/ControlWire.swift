@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 /// 控制面协议版本号。宿主、CLI 与 MCP 严格校验一致。
-public let CONTROL_PROTOCOL_VERSION = 4
+public let CONTROL_PROTOCOL_VERSION = 5
 
 /// 内置控制面插件与复合命令授权的唯一真源，避免宿主、MCP 与设置页各自硬编码规则。
 public enum BuiltInPluginIDs {
@@ -338,12 +338,187 @@ public struct ListeningPort: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
-/// 前端项目包管理器枚举。
+/// 服务运行器/包管理器枚举（含显式登记的自定义前台命令）。
 public enum PackageManagerKind: String, Codable, Sendable, Equatable {
     case bun
     case pnpm
     case yarn
     case npm
+    case custom
+}
+
+/// 用户显式登记的自定义前台开发服务条目。
+/// CLI / MCP 仅允许按已登记条目启停，绝不接受外部传入任意 shell 命令。
+public struct CustomServiceSpec: Codable, Sendable, Equatable, Identifiable {
+    public static let DEFAULT_SCRIPT = "run"
+    public static let ID_PREFIX = "custom:"
+    public static let MAX_CUSTOM_SERVICES = 64
+    public static let MAX_NAME_LENGTH = 80
+    public static let MAX_DIRECTORY_LENGTH = 1024
+    public static let MAX_COMMAND_LENGTH = 1024
+
+    public var id: String
+    public var name: String
+    public var workingDirectory: String
+    public var command: String
+
+    public init(id: String = UUID().uuidString.lowercased(), name: String, workingDirectory: String, command: String) {
+        self.id = id
+        self.name = name
+        self.workingDirectory = workingDirectory
+        self.command = command
+    }
+
+    public var projectID: String {
+        "\(Self.ID_PREFIX)\(id)"
+    }
+
+    public func makeProjectSummary(lastUsedAt: TimeInterval = 0) -> ProjectSummary {
+        ProjectSummary(
+            name: name,
+            packageName: nil,
+            path: workingDirectory,
+            packageManager: .custom,
+            scripts: [Self.DEFAULT_SCRIPT],
+            lastUsedAt: lastUsedAt,
+            customServiceID: id
+        )
+    }
+
+    public enum ValidationError: Error, Equatable, Sendable {
+        case invalidID
+        case duplicateID
+        case emptyName
+        case invalidName
+        case reservedNamePrefix
+        case emptyDirectory
+        case relativeDirectory
+        case invalidDirectory
+        case emptyCommand
+        case invalidCommand
+        case duplicateName
+        case tooManyServices
+    }
+
+    /// 纯字段校验（不访问文件系统），供表单弹窗、控制层、服务端与单元测试共用。
+    public static func validateFields(
+        id: String? = nil,
+        name rawName: String,
+        workingDirectory rawDir: String,
+        command rawCommand: String,
+        existing: [CustomServiceSpec] = []
+    ) -> Result<CustomServiceSpec, ValidationError> {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return .failure(.emptyName) }
+        guard name.count <= MAX_NAME_LENGTH,
+              !name.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else {
+            return .failure(.invalidName)
+        }
+        guard !name.lowercased().hasPrefix(ID_PREFIX) else {
+            return .failure(.reservedNamePrefix)
+        }
+
+        let dir: String
+        switch validateDirectoryText(rawDir) {
+        case .success(let validDir):
+            dir = validDir
+        case .failure(let error):
+            return .failure(error)
+        }
+
+        let command = rawCommand.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !command.isEmpty else { return .failure(.emptyCommand) }
+        guard command.count <= MAX_COMMAND_LENGTH,
+              !command.unicodeScalars.contains(where: { scalar in
+                  scalar.value == 0x7F || (scalar.value < 0x20 && scalar.value != 0x09 && scalar.value != 0x0A)
+              }) else {
+            return .failure(.invalidCommand)
+        }
+
+        let effectiveID: String
+        let isEditingExisting: Bool
+        if let id {
+            guard isValidID(id) else {
+                return .failure(.invalidID)
+            }
+            effectiveID = id
+            isEditingExisting = existing.contains { $0.id == id }
+        } else {
+            effectiveID = UUID().uuidString.lowercased()
+            isEditingExisting = false
+        }
+        if !isEditingExisting, existing.count >= MAX_CUSTOM_SERVICES {
+            return .failure(.tooManyServices)
+        }
+        if id == nil && existing.contains(where: { $0.id == effectiveID }) {
+            return .failure(.duplicateID)
+        }
+        let hasDuplicate = existing.contains { item in
+            item.id != effectiveID && item.name.caseInsensitiveCompare(name) == .orderedSame
+        }
+        guard !hasDuplicate else { return .failure(.duplicateName) }
+        return .success(CustomServiceSpec(
+            id: effectiveID,
+            name: name,
+            workingDirectory: dir,
+            command: command
+        ))
+    }
+
+    /// 拆分自定义服务列表为有效项与无效/重复项（供服务端与 L3 窗口共享唯一真源）。
+    public static func partitionList(_ specs: [CustomServiceSpec]) -> (
+        valid: [CustomServiceSpec],
+        invalid: [(index: Int, spec: CustomServiceSpec)]
+    ) {
+        var accepted: [CustomServiceSpec] = []
+        var invalid: [(index: Int, spec: CustomServiceSpec)] = []
+        var seenIDs = Set<String>()
+        for (index, spec) in specs.enumerated() {
+            guard isValidID(spec.id), !seenIDs.contains(spec.id) else {
+                invalid.append((index: index, spec: spec))
+                continue
+            }
+            switch validateFields(
+                id: spec.id,
+                name: spec.name,
+                workingDirectory: spec.workingDirectory,
+                command: spec.command,
+                existing: accepted
+            ) {
+            case .success(let normalized):
+                seenIDs.insert(normalized.id)
+                accepted.append(normalized)
+            case .failure:
+                invalid.append((index: index, spec: spec))
+            }
+        }
+        return (accepted, invalid)
+    }
+
+    /// 校验并按 `id` 去重自定义服务列表（服务端与测试共用）。
+    public static func sanitizeList(_ specs: [CustomServiceSpec]) -> (valid: [CustomServiceSpec], rejectedCount: Int) {
+        let partitioned = partitionList(specs)
+        return (partitioned.valid, partitioned.invalid.count)
+    }
+
+    /// 检查目录文本是否满足绝对路径、非根目录、无控制字符与 UTF-8 字节长度约束。
+    public static func validateDirectoryText(_ rawDir: String) -> Result<String, ValidationError> {
+        let dir = rawDir.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !dir.isEmpty else { return .failure(.emptyDirectory) }
+        guard dir.utf8.count <= MAX_DIRECTORY_LENGTH,
+              !dir.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else {
+            return .failure(.invalidDirectory)
+        }
+        guard dir.hasPrefix("/") else { return .failure(.relativeDirectory) }
+        guard dir != "/" else { return .failure(.invalidDirectory) }
+        return .success(dir)
+    }
+
+    /// 严格校验 ID，禁止前后空白与非 ASCII 安全字符（与 `ServiceSupervisor.isValidServiceID` 口径一致）。
+    public static func isValidID(_ raw: String) -> Bool {
+        guard !raw.isEmpty, raw.count <= 64 else { return false }
+        return raw.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+    }
 }
 
 /// 受管服务启动来源，用于 UI 展示低调 `AI` 标记。
@@ -352,7 +527,7 @@ public enum ServiceStarter: String, Codable, Sendable, Equatable {
     case ai
 }
 
-/// 自动发现的一个前端项目（含 workspace 子包）。
+/// 自动发现的项目（含 workspace 子包）或用户显式登记的自定义开发服务条目。
 public struct ProjectSummary: Codable, Sendable, Equatable, Identifiable {
     public var id: String
     public var name: String
@@ -362,6 +537,8 @@ public struct ProjectSummary: Codable, Sendable, Equatable, Identifiable {
     public var packageManager: PackageManagerKind
     public var scripts: [String]
     public var lastUsedAt: TimeInterval
+    /// 若为自定义命令服务，记录稳定 `CustomServiceSpec.id` 以防同目录撞键。
+    public var customServiceID: String?
 
     public init(
         name: String,
@@ -369,24 +546,27 @@ public struct ProjectSummary: Codable, Sendable, Equatable, Identifiable {
         path: String,
         packageManager: PackageManagerKind,
         scripts: [String],
-        lastUsedAt: TimeInterval = 0
+        lastUsedAt: TimeInterval = 0,
+        customServiceID: String? = nil
     ) {
-        self.id = path
+        self.id = customServiceID.map { "\(CustomServiceSpec.ID_PREFIX)\($0)" } ?? path
         self.name = name
         self.packageName = packageName
         self.path = path
         self.packageManager = packageManager
         self.scripts = scripts
         self.lastUsedAt = lastUsedAt
+        self.customServiceID = customServiceID
     }
 
-    /// 按显示名（目录名）、原始包名（`package.json` `name`）、完整路径或脚本名执行大小写不敏感检索。
+    /// 按显示名（目录名或自定义服务名）、原始包名（`package.json` `name`）、完整路径、脚本名或运行器名执行大小写不敏感检索。
     public func matches(query rawQuery: String) -> Bool {
         let needle = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !needle.isEmpty else { return true }
         return name.lowercased().contains(needle)
             || (packageName?.lowercased().contains(needle) ?? false)
             || path.lowercased().contains(needle)
+            || packageManager.rawValue.lowercased().contains(needle)
             || scripts.contains { $0.lowercased().contains(needle) }
     }
 }
@@ -408,6 +588,15 @@ public struct ManagedService: Codable, Sendable, Equatable, Identifiable {
     public var openURL: String?
     public var logPath: String
     public var isRunning: Bool
+    /// 仅在启动后端口观察窗内为 `true`；无端口但存活的服务应展示「运行中」而非永久「启动中」。
+    public var isStarting: Bool
+    /// 若来自 `CustomServiceSpec`，记录稳定条目 ID 以避免与同目录其他服务混组。
+    public var customServiceID: String?
+
+    /// 与 `ProjectSummary.id` 对齐的分组键。
+    public var projectGroupKey: String {
+        customServiceID.map { "\(CustomServiceSpec.ID_PREFIX)\($0)" } ?? projectPath
+    }
 
     public init(
         id: String,
@@ -424,7 +613,9 @@ public struct ManagedService: Codable, Sendable, Equatable, Identifiable {
         ports: [ListeningPort] = [],
         openURL: String? = nil,
         logPath: String,
-        isRunning: Bool = true
+        isRunning: Bool = true,
+        isStarting: Bool = false,
+        customServiceID: String? = nil
     ) {
         self.id = id
         self.projectName = projectName
@@ -441,6 +632,8 @@ public struct ManagedService: Codable, Sendable, Equatable, Identifiable {
         self.openURL = openURL
         self.logPath = logPath
         self.isRunning = isRunning
+        self.isStarting = isStarting
+        self.customServiceID = customServiceID
     }
 }
 
@@ -646,10 +839,14 @@ public enum ControlFraming {
         try writeAll(packet, to: fd)
     }
 
-    public static func readJSON<T: Decodable>(_ type: T.Type, from fd: Int32) throws -> T {
+    public static func readFrame(from fd: Int32) throws -> Data {
         let header = try readExact(from: fd, count: MemoryLayout<UInt32>.size)
         let length = try ToolFraming.decodeLengthPrefix(header, maxBytes: CONTROL_MAX_FRAME_BYTES)
-        let body = try readExact(from: fd, count: length)
+        return try readExact(from: fd, count: length)
+    }
+
+    public static func readJSON<T: Decodable>(_ type: T.Type, from fd: Int32) throws -> T {
+        let body = try readFrame(from: fd)
         return try JSONDecoder().decode(type, from: body)
     }
 
@@ -761,17 +958,30 @@ public enum ControlClient {
         let request = ControlRequest(id: id, op: op)
         do {
             try ControlFraming.writeJSON(request, to: fd)
-            let response = try ControlFraming.readJSON(ControlResponse.self, from: fd)
-            guard response.protocolVersion == CONTROL_PROTOCOL_VERSION else {
-                return .failure(
-                    id: id,
-                    code: .protocolMismatch,
-                    message: "expected protocol \(CONTROL_PROTOCOL_VERSION), got \(response.protocolVersion); restart CanopyDeck or install a matching version"
-                )
-            }
-            return response
+            let raw = try ControlFraming.readFrame(from: fd)
+            return Self.decodeResponseCheckingProtocol(raw, requestID: id)
         } catch {
             return .failure(id: id, code: .transportError, message: error.localizedDescription)
+        }
+    }
+
+    /// 先轻量校验 `protocolVersion`，再解码完整载荷，避免跨版本返回报成传输错误。
+    public static func decodeResponseCheckingProtocol(_ data: Data, requestID: String) -> ControlResponse {
+        struct VersionHeader: Decodable {
+            let protocolVersion: Int
+        }
+        do {
+            let header = try JSONDecoder().decode(VersionHeader.self, from: data)
+            guard header.protocolVersion == CONTROL_PROTOCOL_VERSION else {
+                return .failure(
+                    id: requestID,
+                    code: .protocolMismatch,
+                    message: "expected protocol \(CONTROL_PROTOCOL_VERSION), got \(header.protocolVersion); restart CanopyDeck or install a matching version"
+                )
+            }
+            return try JSONDecoder().decode(ControlResponse.self, from: data)
+        } catch {
+            return .failure(id: requestID, code: .transportError, message: error.localizedDescription)
         }
     }
 

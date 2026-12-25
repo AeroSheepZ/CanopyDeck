@@ -9,7 +9,7 @@ public enum ProjectResolutionResult: Equatable, Sendable {
     case notFound
 }
 
-/// 扫描用户配置的根目录及其声明的 Workspace，发现前端项目与脚本。
+/// 扫描用户配置的根目录及其声明的 Workspace，发现项目与脚本。
 public enum ProjectScanner {
     /// 默认扫描最大深度（根目录为 0，最多向下 2 层）。
     static let MAX_SCAN_DEPTH = 2
@@ -198,16 +198,43 @@ public enum ProjectScanner {
         )
     }
 
-    /// 解析项目查询：路径查询（`/`、`~` 或 `~/`）仅匹配规范化路径且失败即止；名称查询跨目录名与 `packageName` 统一做大小写不敏感消歧。
+    /// 解析项目查询：支持 `custom:<id>` 精确匹配；路径查询（`/`、`~` 或 `~/`）仅匹配规范化路径并在撞键时返回歧义；名称查询跨目录名/自定义名与 `packageName` 做大小写不敏感消歧。
     public static func resolveProject(_ rawQuery: String, in projects: [ProjectSummary]) -> ProjectResolutionResult {
         let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return .notFound }
 
+        if query.lowercased().hasPrefix(CustomServiceSpec.ID_PREFIX) {
+            let exactMatches = projects.filter { $0.id == query }
+            if exactMatches.count == 1, let exact = exactMatches.first {
+                return .found(exact)
+            }
+            if exactMatches.count > 1 {
+                return .ambiguous(exactMatches)
+            }
+            let foldedMatches = projects.filter {
+                $0.customServiceID != nil && $0.id.caseInsensitiveCompare(query) == .orderedSame
+            }
+            if foldedMatches.count == 1, let single = foldedMatches.first {
+                return .found(single)
+            }
+            if foldedMatches.count > 1 {
+                return .ambiguous(foldedMatches)
+            }
+            return .notFound
+        }
+
         let isPathQuery = query.hasPrefix("/") || query == "~" || query.hasPrefix("~/")
         if isPathQuery {
             let canonicalQuery = canonicalPath(query)
-            if let exactPath = projects.first(where: { $0.path == canonicalQuery }) {
-                return .found(exactPath)
+            if let manifestProject = projects.first(where: { $0.path == canonicalQuery && $0.customServiceID == nil }) {
+                return .found(manifestProject)
+            }
+            let customMatches = projects.filter { $0.path == canonicalQuery && $0.customServiceID != nil }
+            if customMatches.count == 1, let single = customMatches.first {
+                return .found(single)
+            }
+            if customMatches.count > 1 {
+                return .ambiguous(customMatches)
             }
             return .notFound
         }

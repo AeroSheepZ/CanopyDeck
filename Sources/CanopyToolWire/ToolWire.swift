@@ -25,6 +25,7 @@ public enum ToolEnvelope: Codable, Sendable, Equatable {
     case ports([ListeningPort])
     case servicesSnapshot(ServicesSnapshot)
     case scanDirectories([String])
+    case customServices([CustomServiceSpec])
     case log(String)
     case perform(requestID: String, commandID: String, paths: [String])
     case dropFiles(requestID: String, dropID: String, paths: [String])
@@ -195,7 +196,7 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
     public var showToolbarWhenEmpty: Bool
     /// 为真时行尾删除/停止动作启用两段式确认。
     public var confirmsDelete: Bool
-    /// 为真时外壳把这一页画成受管前端服务启动器。
+    /// 为真时外壳把这一页画成受管开发服务启动器。
     public var services: Bool
 
     public init(

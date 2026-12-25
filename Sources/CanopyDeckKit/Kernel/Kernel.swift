@@ -148,7 +148,7 @@ public struct PanelContribution: Identifiable {
     public var openCommandID: String?
     /// 为真时这一页是暂存架，不画成普通列表。
     public var shelf: Bool
-    /// 为真时这一页是受管前端服务启动器。
+    /// 为真时这一页是受管开发服务启动器。
     public var services: Bool
     /// 列表为空时的提示文案。
     public var emptyHint: String?
@@ -377,7 +377,7 @@ public final class Kernel {
     /// 当前由工具进程推送的监听 TCP 端口快照。
     public private(set) var listeningPorts: [ListeningPort] = []
     private var portsOwnerID: String?
-    /// 当前由工具进程推送的前端服务与项目快照。
+    /// 当前由工具进程推送的开发服务与项目快照。
     public private(set) var servicesSnapshot: ServicesSnapshot = ServicesSnapshot()
     private var servicesOwnerID: String?
     /// 按面板 ID 注册的通用条目装饰器，避免内核硬编码具体插件 ID 与展示文案。

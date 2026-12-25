@@ -65,7 +65,7 @@ struct SettingsAssistantForm: View {
     private var quickCommands: [(command: String, summary: String)] {
         [
             ("canopy status", String(localized: "读取当前状态摘要", bundle: .module)),
-            ("canopy services ensure <project> <script>", String(localized: "幂等启动或复用前端服务", bundle: .module)),
+            ("canopy services ensure <project> <script>", String(localized: "幂等启动或复用开发服务", bundle: .module)),
             ("canopy ports", String(localized: "列出监听端口与受管服务", bundle: .module)),
         ]
     }

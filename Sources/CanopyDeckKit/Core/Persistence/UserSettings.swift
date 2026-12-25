@@ -1,5 +1,6 @@
-import Foundation
+import CanopyToolWire
 import CoreGraphics
+import Foundation
 
 /// 用户偏好设置模型（集中持久化唯一事实源）
 public struct UserSettings: Codable, Sendable, Equatable {
@@ -26,8 +27,10 @@ public struct UserSettings: Codable, Sendable, Equatable {
     public var assistantHiddenCommandIDs: Set<String>
     /// 需显式授权的高危命令集合（如停止监听进程）。空集合表示全部默认关闭。
     public var assistantAllowedCommandIDs: Set<String>
-    /// 前端服务扫描目录。默认为空，由用户主动添加后才扫描。
+    /// 开发服务扫描目录。默认为空，由用户主动添加后才扫描。
     public var serviceScanDirectories: [String]
+    /// 用户显式登记的自定义前台开发服务条目。默认为空。
+    public var customServices: [CustomServiceSpec]
     /// 权限引导是否已经走完或跳过。
     public var hasFinishedPermissionOnboarding: Bool
     /// 界面语言。默认跟随系统。
@@ -56,6 +59,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         assistantHiddenCommandIDs: Set<String> = [],
         assistantAllowedCommandIDs: Set<String> = [],
         serviceScanDirectories: [String] = [],
+        customServices: [CustomServiceSpec] = [],
         hasFinishedPermissionOnboarding: Bool = false,
         appLanguage: AppLanguagePreference = .system,
         appAppearance: AppAppearancePreference = .system
@@ -72,6 +76,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.assistantHiddenCommandIDs = assistantHiddenCommandIDs
         self.assistantAllowedCommandIDs = assistantAllowedCommandIDs
         self.serviceScanDirectories = serviceScanDirectories
+        self.customServices = customServices
         self.hasFinishedPermissionOnboarding = hasFinishedPermissionOnboarding
         self.appLanguage = appLanguage
         self.appAppearance = appAppearance
@@ -90,6 +95,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         case assistantHiddenCommandIDs
         case assistantAllowedCommandIDs
         case serviceScanDirectories
+        case customServices
         case hasFinishedPermissionOnboarding
         case appLanguage
         case appAppearance
@@ -142,6 +148,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
             ?? defaults.assistantAllowedCommandIDs
         self.serviceScanDirectories = try container.decodeIfPresent([String].self, forKey: .serviceScanDirectories)
             ?? defaults.serviceScanDirectories
+        self.customServices = Self.decodeLossyCustomServices(from: container) ?? defaults.customServices
         self.hasFinishedPermissionOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasFinishedPermissionOnboarding) ?? defaults.hasFinishedPermissionOnboarding
         self.appLanguage = try container.decodeIfPresent(AppLanguagePreference.self, forKey: .appLanguage) ?? defaults.appLanguage
         self.appAppearance = try container.decodeIfPresent(AppAppearancePreference.self, forKey: .appAppearance) ?? defaults.appAppearance
@@ -179,9 +186,61 @@ public struct UserSettings: Codable, Sendable, Equatable {
         try container.encode(assistantHiddenCommandIDs, forKey: .assistantHiddenCommandIDs)
         try container.encode(assistantAllowedCommandIDs, forKey: .assistantAllowedCommandIDs)
         try container.encode(serviceScanDirectories, forKey: .serviceScanDirectories)
+        try container.encode(customServices, forKey: .customServices)
         try container.encode(hasFinishedPermissionOnboarding, forKey: .hasFinishedPermissionOnboarding)
         try container.encode(appLanguage, forKey: .appLanguage)
         try container.encode(appAppearance, forKey: .appAppearance)
+    }
+
+    /// 逐元素容错解码自定义服务，防止单条损坏配置牵连整份偏好（含助手权限开关）重置。
+    private static func decodeLossyCustomServices(from container: KeyedDecodingContainer<CodingKeys>) -> [CustomServiceSpec]? {
+        guard container.contains(.customServices),
+              var arrayContainer = try? container.nestedUnkeyedContainer(forKey: .customServices) else {
+            return nil
+        }
+        struct DynamicKey: CodingKey {
+            var stringValue: String
+            var intValue: Int?
+            init?(stringValue: String) { self.stringValue = stringValue }
+            init?(intValue: Int) { self.stringValue = "\(intValue)"; self.intValue = intValue }
+        }
+        struct SkipAnyJSON: Decodable {
+            init(from decoder: Decoder) throws {
+                if let single = try? decoder.singleValueContainer() {
+                    if single.decodeNil()
+                        || (try? single.decode(Bool.self)) != nil
+                        || (try? single.decode(Double.self)) != nil
+                        || (try? single.decode(String.self)) != nil {
+                        return
+                    }
+                }
+                if var unkeyed = try? decoder.unkeyedContainer() {
+                    while !unkeyed.isAtEnd {
+                        _ = try unkeyed.decode(SkipAnyJSON.self)
+                    }
+                    return
+                }
+                if let keyed = try? decoder.container(keyedBy: DynamicKey.self) {
+                    for key in keyed.allKeys {
+                        _ = try keyed.decode(SkipAnyJSON.self, forKey: key)
+                    }
+                }
+            }
+        }
+        var result: [CustomServiceSpec] = []
+        while !arrayContainer.isAtEnd {
+            let beforeIndex = arrayContainer.currentIndex
+            if let spec = try? arrayContainer.decode(CustomServiceSpec.self) {
+                result.append(spec)
+            } else {
+                _ = try? arrayContainer.decode(SkipAnyJSON.self)
+                // 防御极端解码器未前进导致死循环。
+                if arrayContainer.currentIndex == beforeIndex {
+                    break
+                }
+            }
+        }
+        return result
     }
 }
 

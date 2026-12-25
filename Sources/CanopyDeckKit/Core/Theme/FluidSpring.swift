@@ -25,16 +25,16 @@ public enum FluidTheme {
         public static let POPOVER_EMPTY_HINT_HEIGHT: CGFloat = 76.0
         /// 暂存架为空时的内容区高度
         public static let POPOVER_SHELF_EMPTY_BODY_HEIGHT: CGFloat = 136.0
-        /// 前端服务默认展示的最近活跃项目上限
+        /// 开发服务默认展示的最近活跃项目上限
         public static let SERVICES_RECENT_PROJECT_LIMIT: Int = 3
-        /// 前端服务日志预览最大高度
+        /// 开发服务日志预览最大高度
         public static let SERVICES_LOG_PREVIEW_MAX_HEIGHT: CGFloat = 96.0
-        /// 前端服务错误横幅最大高度
+        /// 开发服务错误横幅最大高度
         public static let SERVICES_ERROR_MAX_HEIGHT: CGFloat = 120.0
-        /// 前端服务状态圆点尺寸
+        /// 开发服务状态圆点尺寸
         public static let SERVICES_DOT_SIZE: CGFloat = 6.0
         public static let SERVICES_SMALL_DOT_SIZE: CGFloat = 5.0
-        /// 前端服务微徽章度量
+        /// 开发服务微徽章度量
         public static let SERVICES_BADGE_FONT_SIZE: CGFloat = 9.0
         public static let SERVICES_BADGE_HORIZONTAL_PADDING: CGFloat = 4.0
         public static let SERVICES_BADGE_VERTICAL_PADDING: CGFloat = 1.0
@@ -56,6 +56,8 @@ public enum FluidTheme {
         public static let PROJECTS_LOG_PREVIEW_MAX_HEIGHT: CGFloat = 140.0
         public static let PROJECTS_STATE_FILTER_WIDTH: CGFloat = 190.0
         public static let PROJECTS_PM_PICKER_WIDTH: CGFloat = 104.0
+        public static let CUSTOM_SERVICE_SHEET_WIDTH: CGFloat = 460.0
+        public static let CUSTOM_SERVICE_SHEET_MAX_HEIGHT: CGFloat = 340.0
         /// 网页内嵌面板默认高度
         public static let LAUNCHER_EXPANDED_HEIGHT: CGFloat = 320.0
         /// 轻提示最大宽度

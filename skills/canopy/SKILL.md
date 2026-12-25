@@ -23,9 +23,9 @@ description: 查询或调用本机 CanopyDeck 菜单栏状态控制面。需要�
 | `canopy logs [--limit <n>] [--json]` | `read_logs` | 读取最近日志 |
 | `canopy ports [--loopback] [--json]` | `list_ports` | 列出当前用户监听的 TCP 端口（含进程启动时间） |
 | `canopy port-stop <pid> <port> [--force] [--start-sec <n> --start-usec <n>] [--json]` | `stop_port` | 停止监听进程（`SIGTERM` 与 `SIGKILL`/`--force` 分级授权，默认均关闭） |
-| `canopy services list [--json]` | `list_services` | 列出运行中的受管前端服务及端口 |
-| `canopy services projects [--query <q>] [--json]` | `list_projects` | 列出用户配置目录中已扫描的前端项目与脚本 |
-| `canopy services ensure <project> <script> [--json]` | `ensure_service` | 幂等启动或复用前端开发服务（已运行时直接返回复用实例，来源强制标记为 `ai`） |
+| `canopy services list [--json]` | `list_services` | 列出运行中的受管开发服务及端口 |
+| `canopy services projects [--query <q>] [--json]` | `list_projects` | 列出已扫描项目与已登记自定义服务 |
+| `canopy services ensure <project> <script> [--json]` | `ensure_service` | 幂等启动或复用开发服务（自定义服务传 `custom:<id>` 或唯一名称及脚本 `run`，来源强制标记为 `ai`） |
 | `canopy services restart <serviceID> [--json]` | `restart_service` | 原子重启运行中的受管服务（沿用原启动来源，已退出时报错需改用 `ensure`） |
 | `canopy services stop <serviceID> [--force] [--json]` | `stop_service` | 停止受管服务进程组（优雅 `SIGTERM` 默认开放，`--force` 立即 `SIGKILL` 需显式开启） |
 | `canopy services logs <serviceID> [--lines <n>] [--json]` | `read_service_logs` | 读取受管服务最近日志尾（`--lines` 限 `1...500`） |
@@ -37,7 +37,7 @@ CLI 退出码：`0` 成功，`1` 执行/协议/权限失败，`2` 参数错误�
 - 只通过 `canopy` 或 `CanopyMCP` 调用，不要直接读写 `~/Library/Application Support/CanopyDeck/canopy.sock` 内部帧。
 - 遇到 `command_not_allowed` 或 `command_not_found` 时直接如实汇报，不绕过设置窗「助手」页开关。
 - 执行 `port-stop` / `stop_port` 前必须先查 `ports` / `list_ports`、向用户确认目标 PID/端口/进程名/工作目录，并尽量一并传入返回的 `startTimeSec`/`startTimeUsec` 防 PID 复用；若端口已带 `managedServiceID` / `managedServiceLabel`（TSV 末段键值列 `service_id=<id>`、`service_label=<name> (<script>)`），优先改用 `services stop` / `services restart` 而非直接停 PID；`--force` / `force: true`（`SIGKILL`）需额外显式开启「强制终止进程」。
-- 启动或检查前端开发服务前优先调用 `canopy services ensure <project> <script>`（或 `ensure_service`），避免重复启动多个实例抢端口或盲目 `kill -9`；`services projects --query` 与 `services ensure <project>` 同时支持目录名与 `package.json` 的 `packageName`（命中多个项目或大小写碰撞时会报错并要求传完整路径；TSV 模式下当 `packageName` 与目录名不同时会在第 5 列附带 `pkg:<packageName>`）。若返回 `reused: true`，直接复用其 `openURL`（`logTail` 仅在设置窗开启「读取服务日志」时返回）。
+- 启动或检查开发服务前优先调用 `canopy services ensure <project> <script>`（或 `ensure_service`），避免重复启动多个实例抢端口或盲目 `kill -9`；`services projects --query` 与 `services ensure <project>` 支持目录名、自定义服务名、`package.json` 的 `packageName` 及 `custom:<id>` 精确标识（命中多个项目或大小写碰撞时会报错；TSV 模式下自定义服务第 5 列附带 `id:custom:<id>`，作用域包名不同时附带 `pkg:<packageName>`；无端口但存活的服务在 TSV 端口列显示 `starting` 或 `running`）。自定义命令仅能拉起用户事先登记的条目，不能通过 CLI / MCP 传入任意 shell 命令。若返回 `reused: true`，直接复用其 `openURL`（`logTail` 仅在设置窗开启「读取服务日志」时返回）。
 - 不要通过 `canopy call` / `call_command` 调用 `services.ensure` / `services.restart` / `services.stop` / `services.kill` / `services.logs`（会被拒绝，请改用上述专用子命令与工具）。
 - `services stop` 默认仅发优雅 `SIGTERM`（超时升级 `SIGKILL`），`--force` 需额外显式开启「强制终止服务」。
 - 执行会打开外部应用、分享文件、清空剪贴板或其他有副作用的命令前同样先向用户确认。

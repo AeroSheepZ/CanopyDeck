@@ -124,7 +124,7 @@ public struct DeckContentView: View {
     /// 切换条以下的一块铺满剩余宽高。有面板时面板吃掉剩余高度，否则状态或命令卡片自己铺满。
     private func pageBody(ownerID: String) -> some View {
         let hasPanel = kernel.panels.contains { $0.ownerID == ownerID }
-        // 前端服务页本身已呈现运行列表，避免顶部重复渲染 L1 状态卡占用高度。
+        // 开发服务页本身已呈现运行列表，避免顶部重复渲染 L1 状态卡占用高度。
         let suppressesStatusCard = kernel.panels.contains { $0.ownerID == ownerID && $0.services }
         let showsFinder = kernel.commands.contains { $0.ownerID == ownerID && $0.needsFinderTargets && $0.listed }
         let showsCommands = !showsFinder && hasLooseCommands(ownerID)
@@ -177,7 +177,7 @@ public struct DeckContentView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        // 仅在无子面板时由背景上报，避免父级 .preference 覆盖子面板（剪贴板/端口/暂存架/前端服务）的真实高度。
+        // 仅在无子面板时由背景上报，避免父级 .preference 覆盖子面板（剪贴板/端口/暂存架/开发服务）的真实高度。
         .background {
             if !hasPanel && reportedNonPanelHeight > 0 {
                 Color.clear.preference(key: PopoverContentHeightKey.self, value: reportedNonPanelHeight)
