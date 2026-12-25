@@ -1,10 +1,12 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的已有注解标签（例如 v0.4.1）'
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -12,10 +14,20 @@ permissions:
 jobs:
   release:
     runs-on: macos-26
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
     steps:
+      - name: 校验发布标签格式
+        run: |
+          if [[ ! "${RELEASE_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "错误：tag 必须符合 vX.Y.Z 格式，当前为 '${RELEASE_TAG}'" >&2
+            exit 1
+          fi
+
       - name: 检出仓库
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ inputs.tag }}
           fetch-depth: 0
 
       - name: 检查工具链
@@ -64,13 +76,11 @@ jobs:
 
       - name: 打包正式版（ZIP / DMG / SHA256SUMS）
         env:
-          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
         run: bash .github/scripts/package.sh
 
       - name: 生成 Sparkle appcast.xml
-        if: ${{ github.ref_type == 'tag' }}
         env:
           SPARKLE_ED25519_KEY: ${{ secrets.SPARKLE_ED25519_KEY }}
         run: |
@@ -81,36 +91,35 @@ jobs:
           FEED_DIR="${RUNNER_TEMP}/sparkle-feed"
           mkdir -p "${FEED_DIR}"
           cp build/CanopyDeck-macos.zip "${FEED_DIR}/CanopyDeck-macos.zip"
-          git tag -l --format='%(contents)' "${GITHUB_REF_NAME}" > "${FEED_DIR}/CanopyDeck-macos.md"
+          git tag -l --format='%(contents)' "${RELEASE_TAG}" > "${FEED_DIR}/CanopyDeck-macos.md"
           printf '%s' "${SPARKLE_ED25519_KEY}" | .build/artifacts/sparkle/Sparkle/bin/generate_appcast \
             --ed-key-file - \
             --embed-release-notes \
-            --download-url-prefix "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/" \
-            --link "https://github.com/${GITHUB_REPOSITORY}/releases/tag/${GITHUB_REF_NAME}" \
+            --download-url-prefix "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/" \
+            --link "https://github.com/${GITHUB_REPOSITORY}/releases/tag/${RELEASE_TAG}" \
             -o "${FEED_DIR}/appcast.xml" \
             "${FEED_DIR}"
           cp "${FEED_DIR}/appcast.xml" build/appcast.xml
 
       - name: 发布 GitHub Release
-        if: ${{ github.ref_type == 'tag' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
-          git tag -l --format='%(contents)' "${GITHUB_REF_NAME}" > "${NOTES_FILE}"
-          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" \
+          git tag -l --format='%(contents)' "${RELEASE_TAG}" > "${NOTES_FILE}"
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" \
               build/CanopyDeck.dmg \
               build/CanopyDeck-macos.zip \
               build/appcast.xml \
               build/SHA256SUMS.txt \
               --clobber
           else
-            gh release create "${GITHUB_REF_NAME}" \
+            gh release create "${RELEASE_TAG}" \
               build/CanopyDeck.dmg \
               build/CanopyDeck-macos.zip \
               build/appcast.xml \
               build/SHA256SUMS.txt \
-              --title "${GITHUB_REF_NAME}" \
+              --title "${RELEASE_TAG}" \
               --notes-file "${NOTES_FILE}"
           fi

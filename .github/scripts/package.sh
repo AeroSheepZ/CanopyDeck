@@ -8,7 +8,7 @@ cd "${PROJECT_DIR}"
 APP_NAME="CanopyDeck"
 BUNDLE_ID="com.canopydeck.app"
 REPO_SLUG="AeroSheepZ/CanopyDeck"
-SPARKLE_PUBLIC_KEY="vJPcfIQuZ0bBnajTLE7uRgJWi4IkyGFTIVktMZXpFOM="
+SPARKLE_PUBLIC_KEY="3qvUG0ix9E6Y8r66/QworuzK005cn8eem5hEDsU0soY="
 SPARKLE_FEED_URL="https://github.com/${REPO_SLUG}/releases/latest/download/appcast.xml"
 MIN_MACOS="14.0"
 

@@ -82,7 +82,8 @@ bash .github/scripts/package.sh
 
 - `swift build` 保持 0 Error、0 Warning；`swift test` 全部通过。
 - `.github/scripts/package.sh` 编译 Release、嵌入并由内向外签名 `Sparkle.framework`、输出 `build/CanopyDeck-macos.zip`、标准拖拽 `build/CanopyDeck.dmg`（含 `/Applications` 替身）与 `build/SHA256SUMS.txt`，随后删除组装用的 `.app`。
-- 正式发版只需推送 `vX.Y.Z` 注解标签，`.github/workflows/release.yml` 会自动跑测试、打包、用 `secrets.SPARKLE_ED25519_KEY` 生成 `appcast.xml` 并发布到单一公开仓库 `AeroSheepZ/CanopyDeck` 的 GitHub Releases。
+- 正式发版默认走本机：创建 `vX.Y.Z` 注解标签后执行 `bash .github/scripts/release.sh vX.Y.Z`（跑测试、调用 `package.sh`、从本机钥匙串 Sparkle 账户 `CanopyDeck` 或 `SPARKLE_ED25519_KEY` 生成 `appcast.xml`、推送 `main` 与标签并发布到 `AeroSheepZ/CanopyDeck` GitHub Releases）。
+- `.github/workflows/release.yml` 仅保留 `workflow_dispatch`（需传入已有注解标签 `tag`）作为线上手动兜底，并使用与本机同步的 `secrets.SPARKLE_ED25519_KEY`；不再随标签推送自动触发。
 - `CFBundleVersion` 由 `git rev-list --count HEAD` 生成，单调递增。若配置 `DEVELOPER_ID_CERT_P12`、`APPLE_API_KEY_P8` 等 Secrets，工作流自动启用 Developer ID 签名与 Apple 公证。
 - 启动核对：进程在，菜单栏图标在，左键打开下拉 Popover 且失焦即收，右键可打开设置与退出。
 
