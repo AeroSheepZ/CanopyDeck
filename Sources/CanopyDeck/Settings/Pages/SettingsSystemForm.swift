@@ -63,13 +63,15 @@ struct SettingsSystemForm: View {
                             updateCenter.check()
                         }
                     }
-                    SettingsRow(String(localized: "自动检查更新", bundle: .module)) {
-                        Toggle("", isOn: Binding(
-                            get: { updateCenter.automaticallyChecks },
-                            set: { updateCenter.setAutomaticChecks($0) }
-                        ))
-                        .toggleStyle(.switch)
-                        .labelsHidden()
+                    if updateCenter.allowsAutomaticChecks {
+                        SettingsRow(String(localized: "自动检查更新", bundle: .module)) {
+                            Toggle("", isOn: Binding(
+                                get: { updateCenter.automaticallyChecks },
+                                set: { updateCenter.setAutomaticChecks($0) }
+                            ))
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                        }
                     }
                 }
                 SettingsRow(String(localized: "权限引导", bundle: .module)) {

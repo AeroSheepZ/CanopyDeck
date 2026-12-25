@@ -7,8 +7,10 @@ import Observation
 public final class ShellUpdateCenter {
     public static let shared = ShellUpdateCenter()
 
-    /// 只有正式发布包为真；开发包不暴露检查更新入口。
+    /// 具备 Sparkle 配置时为真（正式包与开发包均暴露手动检查更新入口）。
     public var isAvailable = false
+    /// 仅正式发布包允许开启后台定期自动检查更新。
+    public var allowsAutomaticChecks = false
     /// 是否自动定期检查更新（由 Sparkle 偏好托管）。
     public var automaticallyChecks = true
 

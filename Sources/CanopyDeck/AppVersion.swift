@@ -26,17 +26,34 @@ enum AppVersion {
         "CanopyDeck v\(short)"
     }
 
+    /// 是否具备合法的 Sparkle Feed URL（HTTP/HTTPS）与 32 字节 EdDSA 公钥配置。
+    static var hasSparkleConfiguration: Bool {
+        guard let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+              !short.isEmpty else {
+            return false
+        }
+        guard let feed = Bundle.main.object(forInfoDictionaryKey: FEED_URL_KEY) as? String,
+              let feedURL = URL(string: feed),
+              let scheme = feedURL.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = feedURL.host, !host.isEmpty else {
+            return false
+        }
+        guard let key = Bundle.main.object(forInfoDictionaryKey: PUBLIC_KEY_KEY) as? String,
+              let keyData = Data(base64Encoded: key),
+              keyData.count == 32 else {
+            return false
+        }
+        return true
+    }
+
     /// 仅当打包为干净标签正式包且具备 Sparkle Feed 与 EdDSA 公钥时才启用自动更新。
     static var isRelease: Bool {
-        guard Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") is String else {
+        guard hasSparkleConfiguration else {
             return false
         }
         if let revision = Bundle.main.object(forInfoDictionaryKey: SOURCE_REVISION_KEY) as? String,
            !revision.isEmpty {
-            return false
-        }
-        guard let feed = Bundle.main.object(forInfoDictionaryKey: FEED_URL_KEY) as? String, !feed.isEmpty,
-              let key = Bundle.main.object(forInfoDictionaryKey: PUBLIC_KEY_KEY) as? String, !key.isEmpty else {
             return false
         }
         return true
