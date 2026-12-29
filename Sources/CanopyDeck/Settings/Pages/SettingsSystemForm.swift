@@ -29,8 +29,8 @@ struct SettingsSystemForm: View {
                     ) {
                         HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                             Text(permissionManager.isGranted(type) ? String(localized: "已授权", bundle: .module) : String(localized: "未授权", bundle: .module))
-                                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                                .foregroundStyle(FluidTheme.Ink.caption)
+                                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: permissionManager.isGranted(type) ? .medium : .regular))
+                                .foregroundStyle(permissionManager.isGranted(type) ? FluidTheme.Ink.success : FluidTheme.Ink.secondary)
                             if !permissionManager.isGranted(type) {
                                 SettingsActionButton(String(localized: "申请授权", bundle: .module)) {
                                     permissionManager.request(type)
@@ -84,7 +84,10 @@ struct SettingsSystemForm: View {
                     }
                 }
                 SettingsRow(String(localized: "恢复默认设置", bundle: .module), showsDivider: false) {
-                    SettingsActionButton(isResetArmed ? String(localized: "确认恢复", bundle: .module) : String(localized: "恢复", bundle: .module), isProminent: isResetArmed) {
+                    SettingsActionButton(
+                        isResetArmed ? String(localized: "确认恢复", bundle: .module) : String(localized: "恢复", bundle: .module),
+                        isDestructive: isResetArmed
+                    ) {
                         performResetToggle()
                     }
                 }

@@ -650,21 +650,26 @@ final class ServicesViewModel {
 struct ServiceMicroBadge: View {
     let text: String
     let accent: Bool
+    var positive: Bool = false
+    var maxWidth: CGFloat = FluidTheme.Dimension.SERVICES_BADGE_MAX_WIDTH
 
     var body: some View {
+        let foreground: Color = positive
+            ? FluidTheme.Ink.success
+            : (accent ? FluidTheme.Ink.error : FluidTheme.Ink.secondary)
+        let fill: Color = positive
+            ? FluidTheme.Surface.sageTint
+            : (accent ? FluidTheme.Surface.terracottaTint : FluidTheme.Surface.switchWell)
         Text(text)
             .font(.system(size: FluidTheme.Dimension.SERVICES_BADGE_FONT_SIZE, weight: .medium, design: .monospaced))
-            .foregroundStyle(accent ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.caption)
+            .foregroundStyle(foreground)
             .lineLimit(1)
             .truncationMode(.tail)
-            .frame(maxWidth: FluidTheme.Dimension.SERVICES_BADGE_MAX_WIDTH, alignment: .leading)
+            .frame(maxWidth: maxWidth)
             .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, FluidTheme.Dimension.SERVICES_BADGE_HORIZONTAL_PADDING)
-            .padding(.vertical, FluidTheme.Dimension.SERVICES_BADGE_VERTICAL_PADDING)
-            .background(
-                RoundedRectangle(cornerRadius: FluidTheme.Dimension.SERVICES_BADGE_CORNER_RADIUS, style: .continuous)
-                    .fill(accent ? FluidTheme.ColorPalette.ACCENT.opacity(FluidTheme.Dimension.SERVICES_AI_BADGE_OPACITY) : FluidTheme.Surface.switchWell)
-            )
+            .padding(.horizontal, FluidTheme.Dimension.SERVICES_BADGE_HORIZONTAL_PADDING + 2)
+            .padding(.vertical, FluidTheme.Dimension.SERVICES_BADGE_VERTICAL_PADDING + 0.5)
+            .background(Capsule().fill(fill))
     }
 }
 
@@ -679,7 +684,7 @@ struct ServiceFeedbackBanner: View {
                 ScrollView(.vertical, showsIndicators: true) {
                     Text(message)
                         .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, design: .monospaced))
-                        .foregroundStyle(FluidTheme.ColorPalette.ACCENT)
+                        .foregroundStyle(FluidTheme.Ink.primary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
                 }
@@ -687,7 +692,7 @@ struct ServiceFeedbackBanner: View {
             } else {
                 Text(message)
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                    .foregroundStyle(FluidTheme.Ink.caption)
+                    .foregroundStyle(FluidTheme.Ink.secondary)
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -698,12 +703,13 @@ struct ServiceFeedbackBanner: View {
             }
             .buttonStyle(PressButtonStyle())
             .help(String(localized: "关闭提示", bundle: .module))
+            .accessibilityLabel(String(localized: "关闭提示", bundle: .module))
         }
         .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
         .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
         .background(
-            RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                .fill(isFailure ? FluidTheme.ColorPalette.ACCENT.opacity(FluidTheme.Dimension.SERVICES_AI_BADGE_OPACITY) : FluidTheme.Surface.card)
+            RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                .fill(isFailure ? FluidTheme.Surface.terracottaTint : FluidTheme.Surface.card)
         )
     }
 }
@@ -758,8 +764,12 @@ struct ServiceLogPreviewBox: View {
                     }
                     .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
                     .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
-                    .background(FluidTheme.Surface.card)
-                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+                    .background(FluidTheme.Canvas.page)
+                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                            .strokeBorder(FluidTheme.Surface.inputBorder, lineWidth: 1)
+                    )
                     .frame(maxWidth: FluidTheme.Panel.INPUT_FIELD_WIDTH + 40)
                 }
                 Spacer(minLength: 0)
@@ -768,7 +778,7 @@ struct ServiceLogPreviewBox: View {
                 } label: {
                     HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
                         Circle()
-                            .fill(following ? FluidTheme.ColorPalette.RUNNING : FluidTheme.Ink.disabled)
+                            .fill(following ? FluidTheme.ColorPalette.RUNNING_STRONG : FluidTheme.Ink.disabled)
                             .frame(width: FluidTheme.Dimension.SERVICES_SMALL_DOT_SIZE, height: FluidTheme.Dimension.SERVICES_SMALL_DOT_SIZE)
                         Text("跟随", bundle: .module)
                             .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
@@ -777,18 +787,23 @@ struct ServiceLogPreviewBox: View {
                 }
                 .buttonStyle(PressButtonStyle())
                 .help(following ? String(localized: "暂停自动刷新", bundle: .module) : String(localized: "开启自动刷新", bundle: .module))
+                .accessibilityLabel(String(localized: "跟随", bundle: .module))
+                .accessibilityValue(following ? String(localized: "开启自动刷新", bundle: .module) : String(localized: "暂停自动刷新", bundle: .module))
+                .accessibilityAddTraits(following ? .isSelected : [])
                 HoverIconButton(
                     systemName: "doc.on.doc",
                     help: String(localized: "拷贝日志", bundle: .module),
                     disabled: lines.isEmpty,
-                    iconFontSize: FluidTheme.Panel.ROW_HINT_FONT_SIZE
+                    iconFontSize: FluidTheme.Panel.ROW_HINT_FONT_SIZE,
+                    tooltipPlacement: .above
                 ) {
                     viewModel.copyLogs(lines)
                 }
                 HoverIconButton(
                     systemName: "arrow.up.right.square",
                     help: String(localized: "打开日志文件", bundle: .module),
-                    iconFontSize: FluidTheme.Panel.ROW_HINT_FONT_SIZE
+                    iconFontSize: FluidTheme.Panel.ROW_HINT_FONT_SIZE,
+                    tooltipPlacement: .above
                 ) {
                     viewModel.openLogFile(service.logPath)
                 }
@@ -797,7 +812,8 @@ struct ServiceLogPreviewBox: View {
                     help: String(localized: "刷新日志", bundle: .module),
                     spinning: loading,
                     disabled: loading,
-                    iconFontSize: FluidTheme.Panel.ROW_HINT_FONT_SIZE
+                    iconFontSize: FluidTheme.Panel.ROW_HINT_FONT_SIZE,
+                    tooltipPlacement: .above
                 ) {
                     viewModel.loadLogs(for: service, incremental: false)
                 }
@@ -806,9 +822,11 @@ struct ServiceLogPreviewBox: View {
             ServiceLogLinesScrollView(lines: lines, loading: loading, maxHeight: maxHeight)
         }
         .padding(FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
-        .background(
+        .background(FluidTheme.Canvas.page)
+        .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+        .overlay(
             RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                .fill(FluidTheme.Surface.switchWell)
+                .strokeBorder(FluidTheme.Surface.hairline, lineWidth: 1)
         )
         .onAppear {
             grepDraft = viewModel.logGrepByServiceID[service.id] ?? ""
@@ -836,7 +854,7 @@ private struct ServiceLogLinesScrollView: View {
                         let isError = ServicePresentationHelper.isErrorLogLine(line)
                         Text(verbatim: ServicePresentationHelper.boundedDisplayLine(line))
                             .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, design: .monospaced))
-                            .foregroundStyle(isError ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.secondary)
+                            .foregroundStyle(isError ? FluidTheme.Ink.error : FluidTheme.Ink.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
                     }
@@ -865,14 +883,16 @@ struct ServiceExitLogBox: View {
                     systemName: "doc.on.doc",
                     help: String(localized: "拷贝日志", bundle: .module),
                     disabled: lines.isEmpty,
-                    iconFontSize: FluidTheme.Panel.ROW_HINT_FONT_SIZE
+                    iconFontSize: FluidTheme.Panel.ROW_HINT_FONT_SIZE,
+                    tooltipPlacement: .above
                 ) {
                     viewModel.copyLogs(lines)
                 }
                 HoverIconButton(
                     systemName: "arrow.up.right.square",
                     help: String(localized: "打开日志文件", bundle: .module),
-                    iconFontSize: FluidTheme.Panel.ROW_HINT_FONT_SIZE
+                    iconFontSize: FluidTheme.Panel.ROW_HINT_FONT_SIZE,
+                    tooltipPlacement: .above
                 ) {
                     viewModel.openLogFile(exit.logPath)
                 }
@@ -881,9 +901,11 @@ struct ServiceExitLogBox: View {
             ServiceLogLinesScrollView(lines: lines, loading: loading, maxHeight: maxHeight)
         }
         .padding(FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
-        .background(
+        .background(FluidTheme.Canvas.page)
+        .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+        .overlay(
             RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                .fill(FluidTheme.Surface.switchWell)
+                .strokeBorder(FluidTheme.Surface.hairline, lineWidth: 1)
         )
     }
 }
@@ -937,7 +959,7 @@ struct ServiceProjectContextMenu: View {
     }
 }
 
-/// 受管开发服务启动器 L2 面板：默认呈现「异常退出」「正在运行」与「常用与最近」，搜索自动露出匹配脚本。
+/// 受管开发服务启动器 L2 面板：默认呈现「异常退出」「正在运行」「已完成」与「常用与最近」，搜索自动露出匹配脚本。
 struct ServicesPage: View {
     var kernel: Kernel
     var settingsStore = SettingsStore.shared
@@ -1007,7 +1029,7 @@ struct ServicesPage: View {
     }
 
     private var isEmptyDirectory: Bool {
-        // 移除全部扫描目录与自定义服务后，只要仍有运行中或异常退出服务，必须继续展示列表以保留操作入口。
+        // 移除全部扫描目录与自定义服务后，只要仍有运行中或退出记录（异常/已完成），必须继续展示列表以保留操作入口。
         ServicesViewModel.hasNoConfiguredEntries(
             scanDirectories: scanDirectories,
             customServices: settingsStore.settings.customServices,
@@ -1057,42 +1079,27 @@ struct ServicesPage: View {
                 .font(.system(size: FluidTheme.Chrome.FINDER_TARGET_ICON_SIZE, weight: .regular))
                 .foregroundStyle(FluidTheme.Ink.secondary)
             Text("尚未添加项目目录或自定义服务", bundle: .module)
-                .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
+                .font(FluidTheme.Typography.heading(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE + 2, weight: .medium))
                 .foregroundStyle(FluidTheme.Ink.primary)
             Text("可扫描 package.json 目录，或在全部项目中登记自定义前台命令", bundle: .module)
                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
                 .foregroundStyle(FluidTheme.Ink.caption)
                 .multilineTextAlignment(.center)
             HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
-                Button {
+                ServicesEmptyActionButton(
+                    title: String(localized: "添加项目目录…", bundle: .module),
+                    isProminent: true
+                ) {
                     if let path = ServiceDirectoryPicker.chooseDirectory(using: kernel) {
                         ServiceDirectoryPicker.addDirectory(path, to: settingsStore)
                     }
-                } label: {
-                    Text("添加项目目录…", bundle: .module)
-                        .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
-                        .foregroundStyle(FluidTheme.ColorPalette.ON_ACCENT)
-                        .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
-                        .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
-                        .background(
-                            RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                                .fill(FluidTheme.ColorPalette.ACCENT)
-                        )
                 }
-                .buttonStyle(PressButtonStyle())
                 if let openAll = kernel.onOpenProjectsWindow {
-                    Button(action: openAll) {
-                        Text("管理自定义服务…", bundle: .module)
-                            .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
-                            .foregroundStyle(FluidTheme.Ink.primary)
-                            .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
-                            .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
-                            .background(
-                                RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                                    .fill(FluidTheme.Surface.action)
-                            )
-                    }
-                    .buttonStyle(PressButtonStyle())
+                    ServicesEmptyActionButton(
+                        title: String(localized: "管理自定义服务…", bundle: .module),
+                        isProminent: false,
+                        action: openAll
+                    )
                 }
             }
         }
@@ -1168,8 +1175,12 @@ struct ServicesPage: View {
             }
             .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
             .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
-            .background(FluidTheme.Surface.card)
+            .background(FluidTheme.Canvas.page)
             .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                    .strokeBorder(FluidTheme.Surface.inputBorder, lineWidth: 1)
+            )
 
             if let openAll = kernel.onOpenProjectsWindow {
                 toolbarIconButton(
@@ -1239,13 +1250,29 @@ struct ServicesPage: View {
         return project.scripts.filter { $0.lowercased().contains(needle) }
     }
 
+    private func rowTooltipPlacement(index: Int, total: Int) -> HoverIconButton.TooltipPlacement {
+        if index == total - 1 {
+            return total == 1 ? .leading : .above
+        }
+        return .below
+    }
+
     @ViewBuilder
     private var defaultSections: some View {
-        if !snapshot.recentExits.isEmpty {
+        let failures = snapshot.recentExits.filter { $0.exitReason.isFailure }
+        let completions = snapshot.recentExits.filter { !$0.exitReason.isFailure }
+        let pinned = pinnedProjects
+        let recent = recentProjects
+        let totalRows = failures.count + snapshot.services.count + completions.count + pinned.count + recent.count
+        let servicesOffset = failures.count
+        let completionsOffset = servicesOffset + snapshot.services.count
+        let pinnedOffset = completionsOffset + completions.count
+        let recentOffset = pinnedOffset + pinned.count
+        if !failures.isEmpty {
             sectionHeader(String(localized: "异常退出", bundle: .module))
             VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-                ForEach(snapshot.recentExits) { exit in
-                    exitedServiceRow(exit)
+                ForEach(Array(failures.enumerated()), id: \.element.id) { index, exit in
+                    exitedServiceRow(exit, tooltipPlacement: rowTooltipPlacement(index: index, total: totalRows))
                 }
             }
             .zIndex(hoveredRowKey?.hasPrefix("exit:") == true ? 10 : 0)
@@ -1254,15 +1281,23 @@ struct ServicesPage: View {
         if !snapshot.services.isEmpty {
             sectionHeader(String(localized: "正在运行", bundle: .module))
             VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-                ForEach(snapshot.services) { service in
-                    runningServiceRow(service)
+                ForEach(Array(snapshot.services.enumerated()), id: \.element.id) { index, service in
+                    runningServiceRow(service, tooltipPlacement: rowTooltipPlacement(index: servicesOffset + index, total: totalRows))
                 }
             }
             .zIndex(hoveredRowKey?.hasPrefix("run:") == true ? 10 : 0)
         }
 
-        let pinned = pinnedProjects
-        let recent = recentProjects
+        if !completions.isEmpty {
+            sectionHeader(String(localized: "已完成", bundle: .module))
+            VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                ForEach(Array(completions.enumerated()), id: \.element.id) { index, exit in
+                    exitedServiceRow(exit, tooltipPlacement: rowTooltipPlacement(index: completionsOffset + index, total: totalRows))
+                }
+            }
+            .zIndex(hoveredRowKey?.hasPrefix("done:") == true ? 10 : 0)
+        }
+
         if !pinned.isEmpty || !recent.isEmpty {
             sectionHeader(
                 pinned.isEmpty
@@ -1270,13 +1305,14 @@ struct ServicesPage: View {
                     : String(localized: "常用与最近", bundle: .module)
             )
             VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-                ForEach(pinned) { project in
-                    recentProjectRow(project, isPinned: true)
+                ForEach(Array(pinned.enumerated()), id: \.element.id) { index, project in
+                    recentProjectRow(project, isPinned: true, tooltipPlacement: rowTooltipPlacement(index: pinnedOffset + index, total: totalRows))
                 }
-                ForEach(recent) { project in
-                    recentProjectRow(project, isPinned: false)
+                ForEach(Array(recent.enumerated()), id: \.element.id) { index, project in
+                    recentProjectRow(project, isPinned: false, tooltipPlacement: rowTooltipPlacement(index: recentOffset + index, total: totalRows))
                 }
             }
+            .zIndex(hoveredRowKey?.hasPrefix("recent:") == true ? 10 : 0)
         } else if snapshot.services.isEmpty && snapshot.recentExits.isEmpty {
             Text(
                 snapshot.projects.isEmpty
@@ -1302,11 +1338,17 @@ struct ServicesPage: View {
                 .padding(.vertical, FluidTheme.Panel.CARD_PADDING)
         } else {
             let servicesByGroup = Dictionary(grouping: snapshot.services, by: \.projectGroupKey)
+            let totalRows = filteredProjects.count
             VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_SPACING) {
-                ForEach(filteredProjects) { project in
-                    searchProjectRow(project, runningServices: servicesByGroup[project.id] ?? [])
+                ForEach(Array(filteredProjects.enumerated()), id: \.element.id) { index, project in
+                    searchProjectRow(
+                        project,
+                        runningServices: servicesByGroup[project.id] ?? [],
+                        tooltipPlacement: rowTooltipPlacement(index: index, total: totalRows)
+                    )
                 }
             }
+            .zIndex(hoveredRowKey?.hasPrefix("search:") == true ? 10 : 0)
         }
     }
 
@@ -1316,15 +1358,16 @@ struct ServicesPage: View {
             .foregroundStyle(FluidTheme.Ink.caption)
     }
 
-    private func exitedServiceRow(_ exit: ExitedServiceRecord) -> some View {
+    private func exitedServiceRow(_ exit: ExitedServiceRecord, tooltipPlacement: HoverIconButton.TooltipPlacement) -> some View {
+        let isFailure = exit.exitReason.isFailure
         let logExpanded = viewModel.expandedExitID == exit.serviceID
         let restarting = viewModel.busyKeys.contains("restart-exit:\(exit.serviceID)")
         let dismissing = viewModel.busyKeys.contains("dismiss-exit:\(exit.serviceID)")
-        let rowKey = "exit:\(exit.serviceID)"
+        let rowKey = "\(isFailure ? "exit" : "done"):\(exit.serviceID)"
         return VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
             HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                 Circle()
-                    .fill(FluidTheme.ColorPalette.ACCENT)
+                    .fill(isFailure ? FluidTheme.ColorPalette.ACCENT_STRONG : FluidTheme.ColorPalette.RUNNING_STRONG)
                     .frame(width: FluidTheme.Dimension.SERVICES_DOT_SIZE, height: FluidTheme.Dimension.SERVICES_DOT_SIZE)
                 VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_LINE_SPACING) {
                     HStack(spacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING) {
@@ -1332,8 +1375,16 @@ struct ServicesPage: View {
                             .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
                             .foregroundStyle(FluidTheme.Ink.primary)
                             .lineLimit(1)
-                        ServiceMicroBadge(text: exit.script, accent: false)
-                        ServiceMicroBadge(text: ServicePresentationHelper.exitReasonBadge(exit), accent: true)
+                        ServiceMicroBadge(
+                            text: exit.script,
+                            accent: false,
+                            maxWidth: FluidTheme.Dimension.SERVICES_ROW_SCRIPT_BADGE_MAX_WIDTH
+                        )
+                        ServiceMicroBadge(
+                            text: ServicePresentationHelper.exitReasonBadge(exit),
+                            accent: isFailure,
+                            positive: !isFailure
+                        )
                     }
                     Text(PathDisplay.compact(exit.projectPath))
                         .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
@@ -1346,15 +1397,17 @@ struct ServicesPage: View {
                 HoverIconButton(
                     systemName: logExpanded ? "doc.text.fill" : "doc.text",
                     help: String(localized: "查看日志", bundle: .module),
-                    active: logExpanded
+                    active: logExpanded,
+                    tooltipPlacement: tooltipPlacement
                 ) {
                     viewModel.toggleExitLogs(for: exit)
                 }
                 HoverIconButton(
-                    systemName: "arrow.triangle.2.circlepath",
-                    help: String(localized: "重启服务", bundle: .module),
+                    systemName: isFailure ? "arrow.triangle.2.circlepath" : "play.fill",
+                    help: isFailure ? String(localized: "重启服务", bundle: .module) : String(localized: "重新运行", bundle: .module),
                     spinning: restarting,
-                    disabled: restarting || dismissing
+                    disabled: restarting || dismissing,
+                    tooltipPlacement: tooltipPlacement
                 ) {
                     viewModel.restartExited(exit)
                 }
@@ -1362,7 +1415,8 @@ struct ServicesPage: View {
                     systemName: "xmark",
                     help: String(localized: "忽略", bundle: .module),
                     disabled: restarting || dismissing,
-                    iconFontSize: FluidTheme.Dimension.SERVICES_COMPACT_ICON_FONT_SIZE
+                    iconFontSize: FluidTheme.Dimension.SERVICES_COMPACT_ICON_FONT_SIZE,
+                    tooltipPlacement: tooltipPlacement
                 ) {
                     viewModel.dismissExit(exit)
                 }
@@ -1380,7 +1434,7 @@ struct ServicesPage: View {
         .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
         .background(
             RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                .fill(FluidTheme.ColorPalette.ACCENT.opacity(FluidTheme.Dimension.SERVICES_AI_BADGE_OPACITY * 0.55))
+                .fill(isFailure ? FluidTheme.Surface.terracottaTint : FluidTheme.Surface.sageTint)
         )
         .onHover { hovering in
             if hovering {
@@ -1403,7 +1457,7 @@ struct ServicesPage: View {
         }
     }
 
-    private func runningServiceRow(_ service: ManagedService) -> some View {
+    private func runningServiceRow(_ service: ManagedService, tooltipPlacement: HoverIconButton.TooltipPlacement) -> some View {
         let isStopping = viewModel.busyKeys.contains("stop:\(service.id)")
         let isRestarting = viewModel.busyKeys.contains("restart:\(service.id)")
         let busy = viewModel.isServiceBusy(service)
@@ -1417,7 +1471,7 @@ struct ServicesPage: View {
         return VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
             HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                 Circle()
-                    .fill(FluidTheme.ColorPalette.RUNNING)
+                    .fill(FluidTheme.ColorPalette.RUNNING_STRONG)
                     .frame(width: FluidTheme.Dimension.SERVICES_DOT_SIZE, height: FluidTheme.Dimension.SERVICES_DOT_SIZE)
                 VStack(alignment: .leading, spacing: FluidTheme.Chrome.FACE_CARD_LINE_SPACING) {
                     HStack(spacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING) {
@@ -1425,7 +1479,11 @@ struct ServicesPage: View {
                             .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
                             .foregroundStyle(FluidTheme.Ink.primary)
                             .lineLimit(1)
-                        ServiceMicroBadge(text: service.script, accent: false)
+                        ServiceMicroBadge(
+                            text: service.script,
+                            accent: false,
+                            maxWidth: FluidTheme.Dimension.SERVICES_ROW_SCRIPT_BADGE_MAX_WIDTH
+                        )
                         if service.startedBy == .ai {
                             ServiceMicroBadge(text: "AI", accent: true)
                                 .help(String(localized: "由本机助手启动", bundle: .module))
@@ -1446,7 +1504,8 @@ struct ServicesPage: View {
                         help: commandsExpanded ? String(localized: "收起命令", bundle: .module) : String(localized: "展开命令", bundle: .module),
                         active: commandsExpanded,
                         iconFontSize: FluidTheme.Dimension.SERVICES_PLAY_ICON_FONT_SIZE,
-                        frameSize: FluidTheme.Dimension.SERVICES_INLINE_ICON_SIZE - 2
+                        frameSize: FluidTheme.Dimension.SERVICES_INLINE_ICON_SIZE - 2,
+                        tooltipPlacement: tooltipPlacement
                     ) {
                         viewModel.toggleProjectDrawer(for: drawerKey)
                     }
@@ -1454,7 +1513,8 @@ struct ServicesPage: View {
                 HoverIconButton(
                     systemName: logExpanded ? "doc.text.fill" : "doc.text",
                     help: String(localized: "查看日志", bundle: .module),
-                    active: logExpanded
+                    active: logExpanded,
+                    tooltipPlacement: tooltipPlacement
                 ) {
                     viewModel.toggleLogs(for: service)
                 }
@@ -1462,7 +1522,8 @@ struct ServicesPage: View {
                     systemName: "arrow.triangle.2.circlepath",
                     help: String(localized: "重启服务", bundle: .module),
                     spinning: isRestarting,
-                    disabled: busy
+                    disabled: busy,
+                    tooltipPlacement: tooltipPlacement
                 ) {
                     viewModel.restartService(service)
                 }
@@ -1470,7 +1531,8 @@ struct ServicesPage: View {
                     systemName: "stop.circle",
                     help: String(localized: "停止服务", bundle: .module),
                     spinning: isStopping,
-                    disabled: busy
+                    disabled: busy,
+                    tooltipPlacement: tooltipPlacement
                 ) {
                     viewModel.stopService(service)
                 }
@@ -1549,6 +1611,8 @@ struct ServicesPage: View {
                     viewModel.copyURL(firstPort.openURL)
                 }
             }
+        } else if ProjectScriptClassifier.isOneShotTask(service.script, packageManager: service.packageManager) {
+            ServiceMicroBadge(text: String(localized: "执行中", bundle: .module), accent: false, positive: true)
         } else if service.isStarting {
             Text("启动中", bundle: .module)
                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
@@ -1560,7 +1624,7 @@ struct ServicesPage: View {
         }
     }
 
-    private func recentProjectRow(_ project: ProjectSummary, isPinned: Bool) -> some View {
+    private func recentProjectRow(_ project: ProjectSummary, isPinned: Bool, tooltipPlacement: HoverIconButton.TooltipPlacement) -> some View {
         let drawerKey = "recent:\(project.id)"
         let commandsExpanded = viewModel.expandedProjectKey == drawerKey
         return VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
@@ -1573,7 +1637,7 @@ struct ServicesPage: View {
                                 .foregroundStyle(FluidTheme.Ink.caption)
                         }
                         Text(project.name)
-                            .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .regular))
+                            .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
                             .foregroundStyle(FluidTheme.Ink.primary)
                             .lineLimit(1)
                         ServiceMicroBadge(text: project.packageManager.rawValue, accent: false)
@@ -1586,15 +1650,18 @@ struct ServicesPage: View {
                         .help(project.path)
                 }
                 Spacer(minLength: 0)
-                ProjectSplitRunButton(
+                ProjectCompactRunControls(
                     project: project,
                     runningServices: [],
                     viewModel: viewModel,
                     settingsStore: settingsStore,
                     isExpanded: commandsExpanded,
-                    onToggleExpand: { viewModel.toggleProjectDrawer(for: drawerKey) }
+                    onToggleExpand: { viewModel.toggleProjectDrawer(for: drawerKey) },
+                    onSelect: { if commandsExpanded { viewModel.expandedProjectKey = nil } },
+                    tooltipPlacement: tooltipPlacement
                 )
             }
+            .zIndex(2)
             if commandsExpanded {
                 ProjectScriptsDropdownPanel(
                     project: project,
@@ -1607,7 +1674,18 @@ struct ServicesPage: View {
         }
         .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
         .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
-        .contentShape(Rectangle())
+        .background(
+            RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                .fill(FluidTheme.Surface.card)
+        )
+        .onHover { hovering in
+            if hovering {
+                hoveredRowKey = drawerKey
+            } else if hoveredRowKey == drawerKey {
+                hoveredRowKey = nil
+            }
+        }
+        .zIndex(hoveredRowKey == drawerKey ? 10 : 0)
         .contextMenu {
             ServiceProjectContextMenu(
                 viewModel: viewModel,
@@ -1619,7 +1697,7 @@ struct ServicesPage: View {
         }
     }
 
-    private func searchProjectRow(_ project: ProjectSummary, runningServices: [ManagedService]) -> some View {
+    private func searchProjectRow(_ project: ProjectSummary, runningServices: [ManagedService], tooltipPlacement: HoverIconButton.TooltipPlacement) -> some View {
         let runningByScript = Dictionary(
             runningServices.map { ($0.script, $0) },
             uniquingKeysWith: { first, _ in first }
@@ -1642,8 +1720,8 @@ struct ServicesPage: View {
                     HStack(spacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING) {
                         if !runningServices.isEmpty {
                             Circle()
-                                .fill(FluidTheme.ColorPalette.RUNNING)
-                                .frame(width: FluidTheme.Dimension.SERVICES_SMALL_DOT_SIZE, height: FluidTheme.Dimension.SERVICES_SMALL_DOT_SIZE)
+                                .fill(FluidTheme.ColorPalette.RUNNING_STRONG)
+                                .frame(width: FluidTheme.Dimension.SERVICES_DOT_SIZE, height: FluidTheme.Dimension.SERVICES_DOT_SIZE)
                         }
                         Text(project.name)
                             .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .medium))
@@ -1659,15 +1737,18 @@ struct ServicesPage: View {
                         .help(project.path)
                 }
                 Spacer(minLength: 0)
-                ProjectSplitRunButton(
+                ProjectCompactRunControls(
                     project: project,
                     runningServices: runningServices,
                     viewModel: viewModel,
                     settingsStore: settingsStore,
                     isExpanded: commandsExpanded,
-                    onToggleExpand: { viewModel.toggleProjectDrawer(for: drawerKey) }
+                    onToggleExpand: { viewModel.toggleProjectDrawer(for: drawerKey) },
+                    onSelect: { if commandsExpanded { viewModel.expandedProjectKey = nil } },
+                    tooltipPlacement: tooltipPlacement
                 )
             }
+            .zIndex(2)
             if commandsExpanded {
                 ProjectScriptsDropdownPanel(
                     project: project,
@@ -1683,54 +1764,12 @@ struct ServicesPage: View {
                     verticalSpacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING
                 ) {
                     ForEach(inlineScripts, id: \.self) { script in
-                        let running = runningByScript[script]
-                        let isStarting = viewModel.isStarting(projectID: project.id, script: script)
-                        let isBusy = running.map { viewModel.isServiceBusy($0) } ?? false
-                        let isStopping = running.map { viewModel.busyKeys.contains("stop:\($0.id)") } ?? false
-                        let armed = running.map { viewModel.armedStopKey == ServicesViewModel.instanceKey(for: $0) } ?? false
-                        Button {
-                            if let running {
-                                viewModel.handleConfirmedStop(running)
-                            } else {
-                                viewModel.startService(project: project, script: script)
-                            }
-                        } label: {
-                            HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
-                                if running != nil {
-                                    if armed {
-                                        Image(systemName: "exclamationmark.circle.fill")
-                                            .font(.system(size: FluidTheme.Dimension.SERVICES_COMPACT_ICON_FONT_SIZE))
-                                            .foregroundStyle(FluidTheme.ColorPalette.ACCENT)
-                                    } else {
-                                        Circle()
-                                            .fill(FluidTheme.ColorPalette.RUNNING)
-                                            .frame(width: FluidTheme.Dimension.SERVICES_SMALL_DOT_SIZE, height: FluidTheme.Dimension.SERVICES_SMALL_DOT_SIZE)
-                                        ActiveSymbol(systemName: "stop.fill", active: isStopping)
-                                            .font(.system(size: FluidTheme.Dimension.SERVICES_PLAY_ICON_FONT_SIZE))
-                                    }
-                                } else {
-                                    ActiveSymbol(systemName: "play.fill", active: isStarting)
-                                        .font(.system(size: FluidTheme.Dimension.SERVICES_PLAY_ICON_FONT_SIZE))
-                                }
-                                Text(script)
-                                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: running != nil ? .semibold : .regular))
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
-                                    .frame(maxWidth: FluidTheme.Dimension.SERVICES_SCRIPT_MAX_WIDTH, alignment: .leading)
-                            }
-                            .foregroundStyle(armed ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary)
-                            .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
-                            .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
-                            .background(
-                                RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                                    .fill(running != nil ? FluidTheme.Surface.selected : FluidTheme.Surface.action)
-                            )
-                        }
-                        .buttonStyle(PressButtonStyle())
-                        .disabled(isStarting || isBusy)
-                        .help(running != nil
-                            ? (armed ? String(localized: "再点一次确认停止", bundle: .module) : String(localized: "点击两次停止服务", bundle: .module))
-                            : script)
+                        SearchInlineScriptChip(
+                            project: project,
+                            script: script,
+                            running: runningByScript[script],
+                            viewModel: viewModel
+                        )
                     }
                 }
             }
@@ -1741,6 +1780,14 @@ struct ServicesPage: View {
             RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
                 .fill(FluidTheme.Surface.card)
         )
+        .onHover { hovering in
+            if hovering {
+                hoveredRowKey = drawerKey
+            } else if hoveredRowKey == drawerKey {
+                hoveredRowKey = nil
+            }
+        }
+        .zIndex(hoveredRowKey == drawerKey ? 10 : 0)
         .contextMenu {
             let pinned = settingsStore.settings.pinnedProjectIDs.contains(project.id)
             ServiceProjectContextMenu(
@@ -1751,5 +1798,103 @@ struct ServicesPage: View {
                 onTogglePin: { viewModel.togglePin(for: project.id) }
             )
         }
+    }
+}
+
+private struct ServicesEmptyActionButton: View {
+    let title: String
+    let isProminent: Bool
+    let action: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
+                .foregroundStyle(isProminent ? FluidTheme.ColorPalette.ON_BARK : FluidTheme.Ink.primary)
+                .padding(.horizontal, FluidTheme.Panel.CARD_PADDING + 2)
+                .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
+                .background(
+                    Capsule().fill(
+                        isProminent
+                            ? (isHovering ? FluidTheme.ColorPalette.BARK.opacity(0.90) : FluidTheme.ColorPalette.BARK)
+                            : (isHovering ? FluidTheme.Surface.actionHover : FluidTheme.Surface.action)
+                    )
+                )
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressButtonStyle())
+        .onHover { isHovering = $0 }
+    }
+}
+
+private struct SearchInlineScriptChip: View {
+    let project: ProjectSummary
+    let script: String
+    let running: ManagedService?
+    var viewModel: ServicesViewModel
+    @State private var isHovering = false
+
+    var body: some View {
+        let isStarting = viewModel.isStarting(projectID: project.id, script: script)
+        let isBusy = running.map { viewModel.isServiceBusy($0) } ?? false
+        let isDisabled = isStarting || isBusy
+        let isStopping = running.map { viewModel.busyKeys.contains("stop:\($0.id)") } ?? false
+        let armed = running.map { viewModel.armedStopKey == ServicesViewModel.instanceKey(for: $0) } ?? false
+        let fill: Color = {
+            if armed { return FluidTheme.Surface.terracottaTint }
+            if running != nil {
+                return (isHovering && !isDisabled) ? FluidTheme.ColorPalette.RUNNING.opacity(0.24) : FluidTheme.Surface.sageTint
+            }
+            return (isHovering && !isDisabled) ? FluidTheme.Surface.actionHover : FluidTheme.Surface.action
+        }()
+        let foreground: Color = {
+            if isDisabled { return FluidTheme.Ink.disabled }
+            if armed { return FluidTheme.Ink.error }
+            return FluidTheme.Ink.primary
+        }()
+
+        return Button {
+            if let running {
+                viewModel.handleConfirmedStop(running)
+            } else {
+                viewModel.startService(project: project, script: script)
+            }
+        } label: {
+            HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+                if running != nil {
+                    if armed {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .font(.system(size: FluidTheme.Dimension.SERVICES_COMPACT_ICON_FONT_SIZE))
+                            .foregroundStyle(FluidTheme.Ink.error)
+                    } else {
+                        Circle()
+                            .fill(FluidTheme.ColorPalette.RUNNING_STRONG)
+                            .frame(width: FluidTheme.Dimension.SERVICES_SMALL_DOT_SIZE, height: FluidTheme.Dimension.SERVICES_SMALL_DOT_SIZE)
+                        ActiveSymbol(systemName: "stop.fill", active: isStopping)
+                            .font(.system(size: FluidTheme.Dimension.SERVICES_PLAY_ICON_FONT_SIZE))
+                    }
+                } else {
+                    ActiveSymbol(systemName: "play.fill", active: isStarting)
+                        .font(.system(size: FluidTheme.Dimension.SERVICES_PLAY_ICON_FONT_SIZE))
+                }
+                Text(script)
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: running != nil ? .semibold : .regular))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: FluidTheme.Dimension.SERVICES_SCRIPT_MAX_WIDTH, alignment: .leading)
+            }
+            .foregroundStyle(foreground)
+            .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
+            .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
+            .background(Capsule().fill(fill))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressButtonStyle())
+        .disabled(isDisabled)
+        .onHover { isHovering = $0 }
+        .help(running != nil
+            ? (armed ? String(localized: "再点一次确认停止", bundle: .module) : String(localized: "点击两次停止服务", bundle: .module))
+            : script)
     }
 }

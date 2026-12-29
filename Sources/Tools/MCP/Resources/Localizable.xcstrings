@@ -433,22 +433,6 @@
         }
       }
     },
-    "列出最近异常退出的受管开发服务": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "List recent unexpected exits of managed dev services"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "列出最近异常退出的受管开发服务"
-          }
-        }
-      }
-    },
     "列出设置里对本机助手开放的命令": {
       "localizations": {
         "zh-Hans": {
@@ -513,22 +497,6 @@
         }
       }
     },
-    "幂等启动或复用开发服务（已运行时直接返回复用实例）": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "幂等启动或复用开发服务（已运行时直接返回复用实例）"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Idempotently start or reuse a dev service"
-          }
-        }
-      }
-    },
     "当前仅授权强制终止服务（SIGKILL），须传 force=true": {
       "localizations": {
         "zh-Hans": {
@@ -557,22 +525,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Only force kill (SIGKILL) is authorized; pass force=true"
-          }
-        }
-      }
-    },
-    "忽略指定服务的异常退出记录": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dismiss an unexpected exit record for a service"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "忽略指定服务的异常退出记录"
           }
         }
       }
@@ -717,6 +669,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "Read recent logs"
+          }
+        }
+      }
+    },
+    "列出最近异常退出或已完成的一次性开发任务": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List recently exited or completed one-shot dev tasks"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列出最近异常退出或已完成的一次性开发任务"
+          }
+        }
+      }
+    },
+    "幂等启动或复用开发服务（快速完成的一次性任务返回 completedExit 且 service.isRunning=false）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idempotently start or reuse a dev service (fast-completed one-shot tasks return completedExit with service.isRunning=false)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "幂等启动或复用开发服务（快速完成的一次性任务返回 completedExit 且 service.isRunning=false）"
+          }
+        }
+      }
+    },
+    "忽略指定服务的退出记录（异常或已完成）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dismiss an exit record (failed or completed) for the given service"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "忽略指定服务的退出记录（异常或已完成）"
           }
         }
       }

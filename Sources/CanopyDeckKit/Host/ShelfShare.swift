@@ -111,8 +111,12 @@ final class ShelfShare {
         panel.canChooseDirectories = true
         panel.title = String(localized: "选择要分享的文件", bundle: .module)
         panel.message = String(localized: "选中的文件会用\(selectedTitle)发送", bundle: .module)
+        // 暂存架位于自定义气泡面板内，模态选文件与随后唤起分享的全过程持续持有该源，避免层级跳变与失焦窗口期。
+        ShelfEvents.onModalSourceChanged?(.shareFilePicker, true)
+        defer { ShelfEvents.onModalSourceChanged?(.shareFilePicker, false) }
         NSApp.activate()
-        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
+        let response = panel.runModal()
+        guard response == .OK, !panel.urls.isEmpty else { return }
         _ = send(objects: panel.urls, from: view)
     }
 
@@ -125,7 +129,8 @@ final class ShelfShare {
     }
 
     private func showPicker(_ objects: [Any], from view: NSView?) -> Bool {
-        guard let view, !objects.isEmpty else {
+        // 目标窗口已隐藏时不能锚定 NSSharingServicePicker，否则系统可能不回调 didChoose 导致状态卡死。
+        guard let view, view.window?.isVisible == true, !objects.isEmpty else {
             noteFailure()
             return false
         }
@@ -195,11 +200,19 @@ private final class ShelfShareDelegate: NSObject, NSSharingServiceDelegate, NSSh
     }
 }
 
+/// 暂存架与宿主共享的模态/子面板来源标识，用集合替代整型计数避免跨源串扰。
+public enum ShelfModalSource: String, Hashable, Sendable {
+    case directoryPicker
+    case shareFilePicker
+    case quickLook
+}
+
 /// 暂存架拖放与分享事件桥接，供菜单栏外壳管理浮动暂存架生命周期。
 @MainActor
 public enum ShelfEvents {
     public static var onDropLanded: (@MainActor () -> Void)?
     public static var onSharePresentationChanged: (@MainActor (Bool) -> Void)?
+    public static var onModalSourceChanged: (@MainActor (ShelfModalSource, Bool) -> Void)?
 }
 
 enum ShelfPlugin {
@@ -218,6 +231,11 @@ public enum ShelfHost {
     /// 供菜单栏外壳读取暂存架条目数以动态贴合面板高度。
     public static var itemCount: Int {
         ShelfStore.shared.items.count
+    }
+
+    /// 供宿主按系统真实窗口可见性回收过期的快速查看模态源，防止 orderOut 未发 willClose 导致卡死。
+    public static var isQuickLookVisible: Bool {
+        ShelfPreview.shared.isVisible
     }
 
     public static func install(_ kernel: Kernel) {

@@ -2,10 +2,12 @@ import AppKit
 import CanopyToolWire
 import SwiftUI
 
-/// 异常退出原因与日志行高亮辅助，供 L2 与 L3 共享唯一文案口径。
+/// 退出记录（异常退出与已完成）原因与日志行高亮辅助，供 L2 与 L3 共享唯一文案口径。
 enum ServicePresentationHelper {
     static func exitReasonBadge(_ exit: ExitedServiceRecord) -> String {
         switch exit.exitReason {
+        case .completed:
+            return String(localized: "已完成 · \(exit.durationSeconds)s", bundle: .module)
         case .exitedNonZero:
             return "exit \(exit.exitCode ?? -1)"
         case .signaled:
@@ -80,6 +82,7 @@ struct HoverIconButton: View {
     enum TooltipPlacement {
         case below
         case above
+        case leading
     }
 
     let systemName: String
@@ -100,6 +103,7 @@ struct HoverIconButton: View {
 
     private var overlayAlignment: Alignment {
         switch (tooltipPlacement, tooltipAlignment) {
+        case (.leading, _): return .trailing
         case (.below, .leading): return .topLeading
         case (.below, .trailing): return .topTrailing
         case (.below, _): return .top
@@ -109,9 +113,16 @@ struct HoverIconButton: View {
         }
     }
 
+    private var tooltipOffsetX: CGFloat {
+        tooltipPlacement == .leading ? -(frameSize + FluidTheme.Dimension.TOOLTIP_OFFSET_Y) : 0
+    }
+
     private var tooltipOffsetY: CGFloat {
-        let delta = frameSize + FluidTheme.Dimension.TOOLTIP_OFFSET_Y
-        return tooltipPlacement == .below ? delta : -delta
+        switch tooltipPlacement {
+        case .leading: return 0
+        case .below: return frameSize + FluidTheme.Dimension.TOOLTIP_OFFSET_Y
+        case .above: return -(frameSize + FluidTheme.Dimension.TOOLTIP_OFFSET_Y)
+        }
     }
 
     private var backgroundFill: Color {
@@ -170,7 +181,9 @@ struct HoverIconButton: View {
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
                     .foregroundStyle(FluidTheme.Ink.primary)
                     .lineLimit(1)
-                    .fixedSize()
+                    .truncationMode(.tail)
+                    .frame(maxWidth: FluidTheme.Dimension.TOOLTIP_MAX_WIDTH)
+                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, FluidTheme.Dimension.TOOLTIP_HORIZONTAL_PADDING)
                     .padding(.vertical, FluidTheme.Dimension.TOOLTIP_VERTICAL_PADDING)
                     .background(
@@ -179,9 +192,9 @@ struct HoverIconButton: View {
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                            .strokeBorder(FluidTheme.Surface.hairline, lineWidth: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
+                            .strokeBorder(FluidTheme.Surface.inputBorder, lineWidth: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
                     )
-                    .offset(y: tooltipOffsetY)
+                    .offset(x: tooltipOffsetX, y: tooltipOffsetY)
                     .allowsHitTesting(false)
                     .zIndex(50)
             }
@@ -189,7 +202,7 @@ struct HoverIconButton: View {
     }
 }
 
-/// 项目行下方原位展开的启动命令下拉框：按开发/打包/检查/通用分组平铺，避免 `.transient` Popover 中嵌套原生 `Menu` 或二级子菜单。
+/// 项目行下方原位展开的启动命令下拉框：按开发/打包/检查/通用分组平铺，右键可设为默认命令。
 struct ProjectScriptsDropdownPanel: View {
     let project: ProjectSummary
     let runningServices: [ManagedService]
@@ -212,41 +225,66 @@ struct ProjectScriptsDropdownPanel: View {
         let groups = ProjectScriptClassifier.grouped(for: project)
         let showHeaders = groups.count > 1
 
-        VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_SPACING) {
-            ForEach(groups, id: \.category) { group in
-                VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-                    if showHeaders {
-                        Text(group.category.title)
-                            .font(.system(size: FluidTheme.Dimension.SERVICES_BADGE_FONT_SIZE, weight: .semibold))
-                            .foregroundStyle(FluidTheme.Ink.caption)
-                    }
-                    FlowChipLayout(
-                        horizontalSpacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING,
-                        verticalSpacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING
-                    ) {
-                        ForEach(group.scripts, id: \.self) { script in
-                            scriptChip(script: script, running: runningByScript[script])
+        if !groups.isEmpty {
+            VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_SPACING) {
+                ForEach(groups, id: \.category) { group in
+                    VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                        if showHeaders {
+                            Text(group.category.title)
+                                .font(.system(size: FluidTheme.Dimension.SERVICES_BADGE_FONT_SIZE, weight: .semibold))
+                                .foregroundStyle(FluidTheme.Ink.caption)
+                        }
+                        FlowChipLayout(
+                            horizontalSpacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING,
+                            verticalSpacing: FluidTheme.Dimension.SERVICES_SCRIPT_SPACING
+                        ) {
+                            ForEach(group.scripts, id: \.self) { script in
+                                ProjectDropdownScriptChip(
+                                    project: project,
+                                    script: script,
+                                    running: runningByScript[script],
+                                    isDefault: script == defaultScript,
+                                    viewModel: viewModel,
+                                    onSelect: onSelect
+                                )
+                            }
                         }
                     }
                 }
             }
+            .padding(FluidTheme.Dimension.SERVICES_DROPDOWN_PADDING + 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                    .fill(FluidTheme.Canvas.page)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                    .strokeBorder(FluidTheme.Surface.inputBorder, lineWidth: 1)
+            )
         }
-        .padding(FluidTheme.Dimension.SERVICES_DROPDOWN_PADDING)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                .fill(FluidTheme.Surface.switchWell)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                .strokeBorder(FluidTheme.Surface.hairline, lineWidth: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
-        )
     }
+}
 
-    private func scriptChip(script: String, running: ManagedService?) -> some View {
-        let isDefault = (script == defaultScript)
+private struct ProjectDropdownScriptChip: View {
+    let project: ProjectSummary
+    let script: String
+    let running: ManagedService?
+    let isDefault: Bool
+    var viewModel: ServicesViewModel
+    var onSelect: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
         let isStarting = viewModel.isStarting(projectID: project.id, script: script)
         let isBusy = running.map { viewModel.isServiceBusy($0) } ?? false
+        let isDisabled = isStarting || isBusy
+        let fill: Color = {
+            if running != nil || isDefault {
+                return (isHovering && !isDisabled) ? FluidTheme.ColorPalette.RUNNING.opacity(0.24) : FluidTheme.Surface.sageTint
+            }
+            return (isHovering && !isDisabled) ? FluidTheme.Surface.actionHover : FluidTheme.Surface.card
+        }()
         return Button {
             if let running {
                 viewModel.restartService(running)
@@ -258,7 +296,7 @@ struct ProjectScriptsDropdownPanel: View {
             HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
                 if running != nil {
                     Circle()
-                        .fill(FluidTheme.ColorPalette.RUNNING)
+                        .fill(FluidTheme.ColorPalette.RUNNING_STRONG)
                         .frame(width: FluidTheme.Dimension.SERVICES_SMALL_DOT_SIZE, height: FluidTheme.Dimension.SERVICES_SMALL_DOT_SIZE)
                     ActiveSymbol(systemName: "arrow.triangle.2.circlepath", active: isBusy)
                         .font(.system(size: FluidTheme.Dimension.SERVICES_PLAY_ICON_FONT_SIZE, weight: .semibold))
@@ -271,33 +309,57 @@ struct ProjectScriptsDropdownPanel: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: FluidTheme.Dimension.SERVICES_SCRIPT_MAX_WIDTH, alignment: .leading)
+                if isDefault && running == nil {
+                    Circle()
+                        .fill(FluidTheme.ColorPalette.RUNNING_STRONG)
+                        .frame(width: FluidTheme.Dimension.SERVICES_DEFAULT_DOT_SIZE, height: FluidTheme.Dimension.SERVICES_DEFAULT_DOT_SIZE)
+                        .accessibilityHidden(true)
+                }
             }
-            .foregroundStyle(FluidTheme.Ink.primary)
+            .foregroundStyle(isDisabled ? FluidTheme.Ink.disabled : FluidTheme.Ink.primary)
             .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
             .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING + 1)
-            .background(
-                RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                    .fill((isDefault || running != nil) ? FluidTheme.Surface.selected : FluidTheme.Surface.card)
-            )
+            .background(Capsule().fill(fill))
+            .contentShape(Capsule())
         }
         .buttonStyle(PressButtonStyle())
-        .disabled(isStarting || isBusy)
+        .disabled(isDisabled)
+        .onHover { isHovering = $0 }
+        .accessibilityLabel(isDefault ? String(localized: "\(script)（默认）", bundle: .module) : script)
         .help(running != nil
-            ? String(localized: "重启 \(script)", bundle: .module)
-            : script)
+            ? String(localized: "重启 \(script)（右键可设为默认命令）", bundle: .module)
+            : String(localized: "\(script)（右键可设为默认命令）", bundle: .module))
+        .contextMenu {
+            Button(running != nil
+                ? String(localized: "重启", bundle: .module)
+                : String(localized: "启动", bundle: .module)) {
+                if let running {
+                    viewModel.restartService(running)
+                } else {
+                    viewModel.startService(project: project, script: script)
+                }
+                onSelect()
+            }
+            .disabled(isDisabled)
+            Button(String(localized: "设为默认命令", bundle: .module)) {
+                viewModel.setDefaultScript(script, for: project)
+            }
+        }
     }
 }
 
-/// Split Button：左半部分直接运行默认/上次脚本，右半部分 `▾` 原位展开启动命令下拉框。
-struct ProjectSplitRunButton: View {
+/// 与「正在运行」行对齐的紧凑右侧命令操作组：默认命令徽章 + 展开箭头 + 启动/重启图标按钮。
+struct ProjectCompactRunControls: View {
     let project: ProjectSummary
     let runningServices: [ManagedService]
     var viewModel: ServicesViewModel
     var settingsStore: SettingsStore
     let isExpanded: Bool
     let onToggleExpand: () -> Void
+    var onSelect: () -> Void = {}
+    var tooltipPlacement: HoverIconButton.TooltipPlacement = .below
 
-    @State private var isChevronHovering = false
+    @State private var isScriptHovering = false
 
     private var primaryScript: String? {
         ProjectScriptClassifier.defaultScript(
@@ -311,8 +373,9 @@ struct ProjectSplitRunButton: View {
         let isStarting = script.map { viewModel.isStarting(projectID: project.id, script: $0) } ?? false
         let runningPrimary = script.flatMap { name in runningServices.first { $0.script == name } }
         let busy = runningPrimary.map { viewModel.isServiceBusy($0) } ?? false
+        let primaryDisabled = isStarting || busy
 
-        HStack(spacing: 0) {
+        HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
             if let script {
                 Button {
                     if let runningPrimary {
@@ -320,54 +383,82 @@ struct ProjectSplitRunButton: View {
                     } else {
                         viewModel.startService(project: project, script: script)
                     }
+                    onSelect()
                 } label: {
-                    HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
-                        ActiveSymbol(
-                            systemName: runningPrimary != nil ? "arrow.triangle.2.circlepath" : "play.fill",
-                            active: isStarting || busy
+                    Text(script)
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium, design: .monospaced))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: FluidTheme.Dimension.SERVICES_DEFAULT_SCRIPT_MAX_WIDTH)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundStyle(primaryDisabled ? FluidTheme.Ink.disabled : FluidTheme.Ink.primary)
+                        .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
+                        .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
+                        .background(
+                            RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
+                                .fill(
+                                    runningPrimary != nil
+                                        ? ((isScriptHovering && !primaryDisabled) ? FluidTheme.ColorPalette.RUNNING.opacity(0.24) : FluidTheme.Surface.sageTint)
+                                        : ((isScriptHovering && !primaryDisabled) ? FluidTheme.Surface.actionHover : FluidTheme.Surface.action)
+                                )
                         )
-                        .font(.system(size: FluidTheme.Dimension.SERVICES_COMPACT_ICON_FONT_SIZE, weight: .semibold))
-                        Text(script)
-                            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .frame(maxWidth: FluidTheme.Dimension.SERVICES_SPLIT_LABEL_MAX_WIDTH, alignment: .leading)
-                    }
-                    .foregroundStyle(FluidTheme.Ink.primary)
-                    .padding(.leading, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
-                    .padding(.trailing, FluidTheme.Dimension.SERVICES_BADGE_HORIZONTAL_PADDING)
-                    .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING + FluidTheme.Chrome.FACE_CARD_LINE_SPACING)
-                    .contentShape(Rectangle())
                 }
                 .buttonStyle(PressButtonStyle())
-                .disabled(isStarting || busy)
-                .help(runningPrimary != nil
+                .disabled(primaryDisabled)
+                .onHover { isScriptHovering = $0 }
+                .accessibilityLabel(runningPrimary != nil
                     ? String(localized: "重启 \(script)", bundle: .module)
-                    : script)
-
-                Rectangle()
-                    .fill(FluidTheme.Surface.hairline)
-                    .frame(width: FluidTheme.Panel.ROW_DIVIDER_HEIGHT, height: 14)
+                    : String(localized: "\(script)（默认）", bundle: .module))
+                .help(runningPrimary != nil
+                    ? String(localized: "重启 \(script)（右键可设为默认命令）", bundle: .module)
+                    : String(localized: "\(script)（右键可设为默认命令）", bundle: .module))
+                .contextMenu {
+                    Button(runningPrimary != nil
+                        ? String(localized: "重启", bundle: .module)
+                        : String(localized: "启动", bundle: .module)) {
+                        if let runningPrimary {
+                            viewModel.restartService(runningPrimary)
+                        } else {
+                            viewModel.startService(project: project, script: script)
+                        }
+                        onSelect()
+                    }
+                    .disabled(primaryDisabled)
+                    Button(String(localized: "设为默认命令", bundle: .module)) {
+                        viewModel.setDefaultScript(script, for: project)
+                    }
+                }
             }
 
-            Button(action: onToggleExpand) {
-                Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                    .font(.system(size: FluidTheme.Dimension.SERVICES_PLAY_ICON_FONT_SIZE, weight: .semibold))
-                    .foregroundStyle((isExpanded || isChevronHovering) ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
-                    .frame(width: FluidTheme.Dimension.SERVICES_SPLIT_CHEVRON_WIDTH)
-                    .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING + FluidTheme.Chrome.FACE_CARD_LINE_SPACING)
-                    .background(isExpanded || isChevronHovering ? FluidTheme.Surface.selected : .clear)
-                    .contentShape(Rectangle())
+            if !project.scripts.isEmpty {
+                HoverIconButton(
+                    systemName: isExpanded ? "chevron.up" : "chevron.down",
+                    help: isExpanded ? String(localized: "收起命令", bundle: .module) : String(localized: "展开命令", bundle: .module),
+                    active: isExpanded,
+                    iconFontSize: FluidTheme.Dimension.SERVICES_PLAY_ICON_FONT_SIZE,
+                    frameSize: FluidTheme.Dimension.SERVICES_INLINE_ICON_SIZE - 2,
+                    tooltipPlacement: tooltipPlacement,
+                    action: onToggleExpand
+                )
             }
-            .buttonStyle(PressButtonStyle())
-            .onHover { isChevronHovering = $0 }
-            .help(isExpanded ? String(localized: "收起命令", bundle: .module) : String(localized: "展开命令", bundle: .module))
-            .accessibilityLabel(isExpanded ? String(localized: "收起命令", bundle: .module) : String(localized: "展开命令", bundle: .module))
+
+            if let script {
+                HoverIconButton(
+                    systemName: runningPrimary != nil ? "arrow.triangle.2.circlepath" : "play.fill",
+                    help: runningPrimary != nil ? String(localized: "重启 \(script)", bundle: .module) : script,
+                    spinning: isStarting || busy,
+                    disabled: primaryDisabled,
+                    iconFontSize: runningPrimary != nil ? FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE : FluidTheme.Dimension.SERVICES_PLAY_ICON_FONT_SIZE + 1,
+                    tooltipPlacement: tooltipPlacement
+                ) {
+                    if let runningPrimary {
+                        viewModel.restartService(runningPrimary)
+                    } else {
+                        viewModel.startService(project: project, script: script)
+                    }
+                    onSelect()
+                }
+            }
         }
-        .background(
-            RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                .fill(FluidTheme.Surface.action)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
     }
 }

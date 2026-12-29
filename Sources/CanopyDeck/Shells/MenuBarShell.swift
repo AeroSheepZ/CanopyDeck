@@ -3,24 +3,48 @@ import CanopyDeckKit
 import Observation
 import SwiftUI
 
-/// 菜单栏面板当前选中的工具与实测高度缓存，会话期间记住上次停留页与尺寸。
+/// 菜单栏面板当前选中的工具、箭头锚点与实测高度缓存，会话期间记住上次停留页与尺寸。
 @MainActor
 @Observable
 final class MenuBarPopoverModel {
     var selectedOwnerID: String?
     var measuredContentHeights: [String: CGFloat] = [:]
     var topBarHeight: CGFloat = 0
+    var arrowCenterX: CGFloat = FluidTheme.Dimension.POPOVER_WIDTH / 2
 }
 
-/// 菜单栏外壳。左键打开贴着图标的下拉面板，失焦即收；右键保留设置和退出。
+/// 自定义无边框气泡面板：替代系统玻璃 `NSPopover`，让箭头、边框与纸纹完全跟随自然有机风。
+private final class PopoverPanel: NSPanel {
+    var onCancel: (() -> Void)?
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    override func cancelOperation(_ sender: Any?) {
+        onCancel?()
+    }
+}
+
+/// 菜单栏外壳。左键打开贴着图标的下拉气泡面板，失焦即收；右键保留设置和退出。
 @MainActor
-final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelegate, NSPopoverDelegate, @unchecked Sendable {
+final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelegate, @unchecked Sendable {
     let id = ShellID.menuBar
     let displayName = String(localized: "菜单栏", bundle: .module)
     let isViewport = true
 
     private var statusItem: NSStatusItem?
-    private var popover: NSPopover?
+    private var popoverPanel: PopoverPanel?
+    private var popoverHostingController: NSHostingController<MenuBarPopoverView>?
+    private var popoverGlobalMouseMonitor: Any?
+    private var popoverAllowsTransientClose = true
+    private var popoverPresentingShare = false
+    private var activeModalSources: Set<ShelfModalSource> = []
+    private var quickLookShownAt: TimeInterval = 0
+    private var popoverPresentingModal: Bool {
+        !activeModalSources.isEmpty
+    }
+    private var lastPopoverResignCloseAt: TimeInterval = 0
+    private var pendingPopoverHeight: CGFloat?
+    private var heightUpdateScheduled = false
     private let popoverModel = MenuBarPopoverModel()
     private let shelfDrop = ShelfDropShell()
     private var popoverDefaultLevel: NSWindow.Level?
@@ -63,8 +87,8 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
             self?.statusButtonScreenFrame()
         }
         shelfDrop.popoverFrame = { [weak self] in
-            guard let popover = self?.popover, popover.isShown else { return nil }
-            return popover.contentViewController?.view.window?.frame
+            guard let panel = self?.popoverPanel, panel.isVisible else { return nil }
+            return panel.frame
         }
         shelfDrop.onPresentShelf = { [weak self] in
             self?.showPopover(ownerID: ShelfIdentifier.ownerID, focusWindow: false, forDrag: true)
@@ -75,16 +99,36 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         shelfDrop.onSharePresentationChanged = { [weak self] presenting in
             self?.updatePopoverShareLevel(presenting)
         }
+        shelfDrop.onDragCompleted = { [weak self] in
+            self?.exitDragModeToTransient(makeKey: false)
+        }
+        ShelfEvents.onModalSourceChanged = { [weak self] source, presenting in
+            self?.setModalSource(source, presenting: presenting)
+        }
         shelfDrop.start()
         syncHUD()
     }
 
     func deactivate() {
         shelfDrop.stop()
+        shelfDrop.onDragCompleted = nil
+        ShelfEvents.onModalSourceChanged = nil
         closePopover()
+        if let popoverPanel {
+            popoverPanel.delegate = nil
+            popoverPanel.onCancel = nil
+            popoverPanel.close()
+        }
+        popoverPanel = nil
+        popoverHostingController = nil
         closeHUD()
+        hudPanel?.close()
+        hudPanel = nil
         MessageCenter.shared.onPresentationChange = nil
         Kernel.shared.removeResultHandler(id: id)
+        Kernel.shared.onCommandShortcut = nil
+        Kernel.shared.onPluginOpen = nil
+        Kernel.shared.onOpenSettings = nil
         Kernel.shared.onOpenProjectsWindow = nil
         mainWindow?.close()
         mainWindow = nil
@@ -97,6 +141,10 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         if let appearanceObserver {
             NotificationCenter.default.removeObserver(appearanceObserver)
             self.appearanceObserver = nil
+        }
+        if let statusItem {
+            NSStatusBar.system.removeStatusItem(statusItem)
+            self.statusItem = nil
         }
     }
 
@@ -172,46 +220,126 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         togglePopover()
     }
 
-    private func ensurePopover() -> NSPopover {
-        if let popover { return popover }
-        let created = NSPopover()
-        created.behavior = .transient
-        created.animates = true
-        created.delegate = self
+    private func ensurePopoverPanel() -> PopoverPanel {
+        if let popoverPanel { return popoverPanel }
         let initialContent = PopoverLayout.contentHeight(for: popoverModel.selectedOwnerID, model: popoverModel)
         let initialHeight = PopoverLayout.totalHeight(contentHeight: initialContent, model: popoverModel)
-        let initialSize = NSSize(
-            width: FluidTheme.Dimension.POPOVER_WIDTH,
-            height: initialHeight
-        )
-        created.contentSize = initialSize
+        let initialSize = NSSize(width: FluidTheme.Dimension.POPOVER_WIDTH, height: initialHeight)
+
         let controller = NSHostingController(rootView: MenuBarPopoverView(
             model: popoverModel,
             onOpenSettings: { [weak self] in self?.presentSettings() },
             onQuit: { NSApp.terminate(nil) },
-            onHeightChange: { [weak self] height in self?.updatePopoverHeight(height) }
+            onHeightChange: { [weak self] height in self?.updatePopoverHeight(height) },
+            onExitDragMode: { [weak self] in self?.exitDragModeToTransient(makeKey: true) }
         ))
-        // 统一由 popover.contentSize 驱动尺寸，关闭 NSHostingController 自动回写 preferredContentSize，避免切页时窗口先缩而视图仍旧高导致内容下移与命中偏移。
         controller.sizingOptions = []
         controller.view.wantsLayer = true
         controller.view.layer?.backgroundColor = NSColor.clear.cgColor
-        created.contentViewController = controller
-        created.appearance = SettingsStore.shared.settings.appAppearance.windowAppearance
-        popover = created
-        return created
+        controller.view.frame = NSRect(origin: .zero, size: initialSize)
+        controller.view.autoresizingMask = [.width, .height]
+
+        let panel = PopoverPanel(
+            contentRect: NSRect(origin: .zero, size: initialSize),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.hidesOnDeactivate = false
+        panel.isMovable = false
+        panel.isReleasedWhenClosed = false
+        panel.level = .popUpMenu
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.delegate = self
+        panel.onCancel = { [weak self] in
+            guard let self else { return }
+            self.pruneExpiredQuickLookSource()
+            guard !self.popoverPresentingShare, !self.popoverPresentingModal else { return }
+            self.closePopover()
+        }
+        panel.contentViewController = controller
+        AppPresentation.applyAppearance(to: panel)
+        popoverDefaultLevel = panel.level
+        popoverHostingController = controller
+        popoverPanel = panel
+        return panel
+    }
+
+    private func positionPopoverPanel(_ panel: PopoverPanel, height: CGFloat, invalidateShadowAfterLayout: Bool = false) {
+        let width = FluidTheme.Dimension.POPOVER_WIDTH
+        let margin = FluidTheme.Dimension.POPOVER_SCREEN_MARGIN
+        let buttonFrame = statusButtonScreenFrame()
+        let anchorPoint = buttonFrame.map { NSPoint(x: $0.midX, y: $0.minY) } ?? NSEvent.mouseLocation
+        // 优先取状态栏图标所在窗口的屏幕（自动隐藏滑出屏顶时仍精准），再回退矩形/锚点命中。
+        let screen = statusItem?.button?.window?.screen
+            ?? buttonFrame.flatMap { rect in NSScreen.screens.first { $0.frame.intersects(rect) } }
+            ?? NSScreen.screens.first { $0.frame.insetBy(dx: -1, dy: -1).contains(anchorPoint) }
+            ?? NSScreen.main
+        let visible = screen?.visibleFrame
+        let minX = (visible?.minX ?? 0) + margin
+        let maxX = (visible?.maxX ?? (anchorPoint.x + width)) - width - margin
+        let originX = min(max(anchorPoint.x - width / 2, minX), max(minX, maxX))
+        let topGap = FluidTheme.Dimension.POPOVER_TOP_GAP
+        let topY = (buttonFrame?.minY ?? anchorPoint.y) - topGap
+        let rawOriginY = topY - height
+        let originY: CGFloat
+        if let visible {
+            let minY = visible.minY + margin
+            // 顶边按 POPOVER_TOP_GAP（2pt）钳制，避免在正常菜单栏下误用 8pt 边距把箭头下移 6pt。
+            let maxY = visible.maxY - height - topGap
+            originY = min(max(rawOriginY, minY), max(minY, maxY))
+        } else {
+            originY = rawOriginY
+        }
+        let arrowPadding = FluidTheme.Panel.CARD_CORNER_RADIUS + FluidTheme.Dimension.POPOVER_ARROW_WIDTH / 2 + 4
+        let rawArrowX = anchorPoint.x - originX
+        let clampedArrowX = min(max(rawArrowX, arrowPadding), width - arrowPadding)
+        let arrowMoved = abs(popoverModel.arrowCenterX - clampedArrowX) > 0.25
+        if arrowMoved {
+            popoverModel.arrowCenterX = clampedArrowX
+        }
+        let targetFrame = NSRect(x: originX, y: originY, width: width, height: height)
+        let frameChanged = panel.frame != targetFrame
+        if frameChanged {
+            panel.setFrame(targetFrame, display: true)
+        }
+        if frameChanged || arrowMoved || invalidateShadowAfterLayout {
+            DispatchQueue.main.async { [weak panel] in
+                guard let panel, panel.isVisible else { return }
+                panel.invalidateShadow()
+            }
+        }
     }
 
     private func updatePopoverHeight(_ height: CGFloat) {
-        guard let popover else { return }
-        let target = NSSize(width: FluidTheme.Dimension.POPOVER_WIDTH, height: height)
-        guard abs(popover.contentSize.height - target.height) > 0.5 else { return }
-        popover.contentSize = target
+        guard let panel = popoverPanel, panel.isVisible else { return }
+        guard abs(panel.frame.height - height) > 0.5 else { return }
+        pendingPopoverHeight = height
+        guard !heightUpdateScheduled else { return }
+        heightUpdateScheduled = true
+        // 延后到当前 SwiftUI 布局回合结束后再改窗口 frame，消除 1 帧高度错位闪烁。
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.heightUpdateScheduled = false
+            guard let nextHeight = self.pendingPopoverHeight else { return }
+            self.pendingPopoverHeight = nil
+            guard let panel = self.popoverPanel, panel.isVisible else { return }
+            guard abs(panel.frame.height - nextHeight) > 0.5 else { return }
+            self.positionPopoverPanel(panel, height: nextHeight)
+        }
     }
 
     private func togglePopover() {
-        if popover?.isShown == true {
+        if popoverPanel?.isVisible == true {
             closePopover()
         } else {
+            if ProcessInfo.processInfo.systemUptime - lastPopoverResignCloseAt < 0.2 {
+                lastPopoverResignCloseAt = 0
+                return
+            }
             showPopover(ownerID: nil)
         }
     }
@@ -221,85 +349,175 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         return buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
     }
 
+    private func installPopoverDismissMonitor() {
+        removePopoverDismissMonitor()
+        popoverGlobalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self,
+                      let panel = self.popoverPanel,
+                      panel.isVisible else { return }
+                self.pruneExpiredQuickLookSource()
+                guard self.popoverAllowsTransientClose,
+                      !self.popoverPresentingShare,
+                      !self.popoverPresentingModal else { return }
+                let point = NSEvent.mouseLocation
+                if panel.frame.contains(point) { return }
+                if self.statusButtonScreenFrame()?.contains(point) == true { return }
+                self.closePopover()
+            }
+        }
+    }
+
+    private func removePopoverDismissMonitor() {
+        if let monitor = popoverGlobalMouseMonitor {
+            NSEvent.removeMonitor(monitor)
+            popoverGlobalMouseMonitor = nil
+        }
+    }
+
     private func showPopover(ownerID: String?, focusWindow: Bool = true, forDrag: Bool = false) {
         ensureItem()
-        guard let button = statusItem?.button else { return }
         if let ownerID {
             popoverModel.selectedOwnerID = ownerID
             Kernel.shared.focus(ownerID: ownerID)
         }
-        let target = ensurePopover()
+        let panel = ensurePopoverPanel()
         let activeID = ownerID ?? popoverModel.selectedOwnerID ?? PopoverLayout.firstToolID(kernel: Kernel.shared, settings: SettingsStore.shared)
         let activeContent = PopoverLayout.contentHeight(for: activeID, model: popoverModel)
-        updatePopoverHeight(PopoverLayout.totalHeight(contentHeight: activeContent, model: popoverModel))
-        target.appearance = SettingsStore.shared.settings.appAppearance.windowAppearance
+        let targetHeight = PopoverLayout.totalHeight(contentHeight: activeContent, model: popoverModel)
+        AppPresentation.applyAppearance(to: panel)
         if forDrag {
-            target.behavior = .applicationDefined
+            popoverAllowsTransientClose = false
         } else {
             shelfDrop.resetSession()
-            target.behavior = .transient
+            popoverAllowsTransientClose = true
         }
-        if !target.isShown {
-            target.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        lastPopoverResignCloseAt = 0
+        pruneExpiredQuickLookSource()
+        syncPopoverLevel()
+        positionPopoverPanel(panel, height: targetHeight, invalidateShadowAfterLayout: true)
+        if focusWindow {
+            panel.makeKeyAndOrderFront(nil)
+        } else {
+            panel.orderFrontRegardless()
         }
-        if let window = target.contentViewController?.view.window {
-            if popoverDefaultLevel == nil {
-                popoverDefaultLevel = window.level
-            }
-            AppPresentation.applyAppearance(to: window)
-            if focusWindow {
-                window.makeKey()
-            }
-        }
+        installPopoverDismissMonitor()
         MessageCenter.shared.popoverVisible = true
+    }
+
+    private func exitDragModeToTransient(makeKey: Bool) {
+        guard let panel = popoverPanel, panel.isVisible else { return }
+        guard !popoverAllowsTransientClose else { return }
+        shelfDrop.resetSession()
+        popoverAllowsTransientClose = true
+        installPopoverDismissMonitor()
+        if makeKey, !popoverPresentingShare, !popoverPresentingModal {
+            panel.makeKey()
+        }
+    }
+
+    private func syncPopoverLevel() {
+        guard let panel = popoverPanel else { return }
+        if popoverDefaultLevel == nil {
+            popoverDefaultLevel = panel.level
+        }
+        if popoverPresentingModal {
+            // 降级到 normal 确保系统 NSOpenPanel（modalPanel 层级 8）与快速查看面板不会被 popUpMenu（101）遮挡。
+            panel.level = .normal
+        } else if popoverPresentingShare {
+            panel.level = .floating
+        } else {
+            panel.level = popoverDefaultLevel ?? .popUpMenu
+        }
     }
 
     private func updatePopoverShareLevel(_ presenting: Bool) {
-        guard let window = popover?.contentViewController?.view.window else { return }
-        if popoverDefaultLevel == nil {
-            popoverDefaultLevel = window.level
+        popoverPresentingShare = presenting
+        syncPopoverLevel()
+    }
+
+    private func pruneExpiredQuickLookSource() {
+        guard activeModalSources.contains(.quickLook) else { return }
+        guard ProcessInfo.processInfo.systemUptime - quickLookShownAt > 0.25 else { return }
+        if !ShelfHost.isQuickLookVisible {
+            activeModalSources.remove(.quickLook)
+            shelfDrop.setModalPresenting(popoverPresentingModal)
+            syncPopoverLevel()
         }
-        window.level = presenting ? .floating : (popoverDefaultLevel ?? .popUpMenu)
+    }
+
+    private func setModalSource(_ source: ShelfModalSource, presenting: Bool) {
+        if presenting {
+            if source == .quickLook {
+                quickLookShownAt = ProcessInfo.processInfo.systemUptime
+            }
+            activeModalSources.insert(source)
+        } else {
+            activeModalSources.remove(source)
+        }
+        pruneExpiredQuickLookSource()
+        let active = popoverPresentingModal
+        shelfDrop.setModalPresenting(active)
+        syncPopoverLevel()
+        if !active, let panel = popoverPanel, panel.isVisible, popoverAllowsTransientClose, !popoverPresentingShare {
+            panel.makeKey()
+        }
     }
 
     private func presentDirectoryPickerWithoutClosingPopover() -> String? {
-        // 已有异步面板时直接前置返回，不改写 Popover 行为也不抢回焦点。
+        // 已有异步面板时直接前置返回，不改写面板关闭策略也不抢回焦点。
         if ServiceDirectoryPicker.focusExistingPanelIfOpen() {
             return nil
         }
-        let wasShown = popover?.isShown == true
-        let previousBehavior = popover?.behavior ?? .transient
+        let wasShown = popoverPanel?.isVisible == true
         if wasShown {
-            // 临时切换为 applicationDefined，防止 NSOpenPanel 抢走焦点触发 .transient 自动收起。
-            popover?.behavior = .applicationDefined
+            setModalSource(.directoryPicker, presenting: true)
         }
-        let chosen = ServiceDirectoryPicker.chooseDirectoryDirect()
-        // 模态运行循环期间 Popover 可能已被外部关闭，仅在仍处于展开态时恢复 behavior 与焦点。
-        if wasShown, popover?.isShown == true {
-            popover?.behavior = previousBehavior
-            popover?.contentViewController?.view.window?.makeKey()
+        defer {
+            if wasShown {
+                setModalSource(.directoryPicker, presenting: false)
+            }
         }
-        return chosen
+        return ServiceDirectoryPicker.chooseDirectoryDirect()
     }
 
     private func closePopover() {
+        removePopoverDismissMonitor()
+        pendingPopoverHeight = nil
         shelfDrop.resetSession()
-        popover?.behavior = .transient
-        popover?.performClose(nil)
-        MessageCenter.shared.popoverVisible = false
-    }
-
-    func popoverWillShow(_ notification: Notification) {
-        MessageCenter.shared.popoverVisible = true
-    }
-
-    func popoverDidClose(_ notification: Notification) {
-        shelfDrop.resetSession()
-        popover?.behavior = .transient
-        if let window = popover?.contentViewController?.view.window, let popoverDefaultLevel {
-            window.level = popoverDefaultLevel
+        popoverAllowsTransientClose = true
+        popoverPresentingShare = false
+        activeModalSources.remove(.directoryPicker)
+        activeModalSources.remove(.shareFilePicker)
+        if !ShelfHost.isQuickLookVisible {
+            activeModalSources.remove(.quickLook)
+        }
+        shelfDrop.setModalPresenting(popoverPresentingModal)
+        if let panel = popoverPanel {
+            if let popoverDefaultLevel {
+                panel.level = popoverDefaultLevel
+            }
+            panel.orderOut(nil)
         }
         MessageCenter.shared.popoverVisible = false
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow,
+              window === popoverPanel else { return }
+        pruneExpiredQuickLookSource()
+        guard popoverAllowsTransientClose,
+              !popoverPresentingShare,
+              !popoverPresentingModal else { return }
+        // 仅在真实鼠标按下且光标位于状态栏图标内时让位给 statusClicked，避免悬停图标时 Cmd+Tab 滞留面板。
+        let eventType = NSApp.currentEvent?.type
+        let clickingStatusIcon = (eventType == .leftMouseDown || eventType == .rightMouseDown)
+            && statusButtonScreenFrame()?.contains(NSEvent.mouseLocation) == true
+        if clickingStatusIcon {
+            return
+        }
+        lastPopoverResignCloseAt = ProcessInfo.processInfo.systemUptime
+        closePopover()
     }
 
     private func presentDirectResult(title: String, message: String, isFailure: Bool) {
@@ -379,6 +597,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
+        panel.isReleasedWhenClosed = false
         panel.level = .popUpMenu
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isFloatingPanel = true
@@ -386,6 +605,16 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         panel.isMovable = false
         panel.contentView = content
         return panel
+    }
+
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        guard (notification.object as? NSWindow) === mainWindow else { return }
+        mainWindowModel.isFullScreen = true
+    }
+
+    func windowWillExitFullScreen(_ notification: Notification) {
+        guard (notification.object as? NSWindow) === mainWindow else { return }
+        mainWindowModel.isFullScreen = false
     }
 
     private func observeAppearancePreference() {
@@ -403,10 +632,16 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
     }
 
     private func applyAppearancePreference() {
-        let appearance = SettingsStore.shared.settings.appAppearance.windowAppearance
-        popover?.appearance = appearance
-        AppPresentation.applyAppearance(to: popover?.contentViewController?.view.window)
+        if let popoverPanel {
+            AppPresentation.applyAppearance(to: popoverPanel)
+            popoverPanel.contentView?.needsDisplay = true
+            popoverPanel.invalidateShadow()
+        }
         AppPresentation.applyAppearance(to: mainWindow)
+        if let mainWindow {
+            mainWindow.backgroundColor = FluidTheme.ColorPalette.backgroundNSColor
+            mainWindow.contentView?.needsDisplay = true
+        }
         AppPresentation.applyAppearance(to: hudPanel)
     }
 
@@ -503,11 +738,12 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.toolbarStyle = .unified
-        window.isOpaque = false
-        window.backgroundColor = .clear
+        window.isOpaque = true
+        window.backgroundColor = FluidTheme.ColorPalette.backgroundNSColor
         AppPresentation.applyAppearance(to: window)
         window.isReleasedWhenClosed = false
         window.delegate = self
+        mainWindowModel.isFullScreen = window.styleMask.contains(.fullScreen)
         window.contentMinSize = NSSize(
             width: FluidTheme.Dimension.MAIN_WINDOW_MIN_WIDTH,
             height: FluidTheme.Dimension.MAIN_WINDOW_MIN_HEIGHT
@@ -519,9 +755,10 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
     }
 
     private func installMainContent(draft: SettingsLanguageDraft, into window: NSWindow) {
+        AppPresentation.applyAppearance(to: window)
+        window.backgroundColor = FluidTheme.ColorPalette.backgroundNSColor
         let host = makeMainHostingView(languageDraft: draft)
         window.contentView = makeMainRoot(hosting: host)
-        AppPresentation.applyAppearance(to: window)
     }
 
     private func makeMainHostingView(languageDraft: SettingsLanguageDraft) -> NSHostingView<SettingsWindowView> {
@@ -537,17 +774,39 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         return host
     }
 
-    /// 左侧导航轨透出系统 `.sidebar` 材质，右侧内容区由 SwiftUI 实心 `Canvas.page` 形成清晰亮度台阶。
+    /// 主窗改用实心纸感容器（左栏亚麻、右区暖米），在 `updateLayer` 中按实时外观解析动态背景色。
     private func makeMainRoot(hosting: NSView) -> NSView {
-        let effect = NSVisualEffectView(frame: hosting.frame)
-        effect.material = .sidebar
-        effect.blendingMode = .behindWindow
-        effect.state = .followsWindowActiveState
-        effect.autoresizingMask = [.width, .height]
-        hosting.frame = effect.bounds
+        let container = OrganicWindowRootView(frame: hosting.frame)
+        container.autoresizingMask = [.width, .height]
+        hosting.frame = container.bounds
         hosting.autoresizingMask = [.width, .height]
-        effect.addSubview(hosting)
-        return effect
+        container.addSubview(hosting)
+        return container
+    }
+}
+
+private final class OrganicWindowRootView: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("不支持从归档解码")
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = FluidTheme.ColorPalette.backgroundNSColor.cgColor
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 }
 
@@ -594,7 +853,69 @@ private enum PopoverLayout {
         let bar = model.topBarHeight > 0
             ? model.topBarHeight
             : (FluidTheme.Chrome.POPOVER_ICON_BUTTON_SIZE + FluidTheme.Panel.SECTION_SPACING * 2)
-        return bar + FluidTheme.Panel.ROW_DIVIDER_HEIGHT + clampedContentHeight(contentHeight)
+        return FluidTheme.Dimension.POPOVER_ARROW_HEIGHT + bar + FluidTheme.Panel.ROW_DIVIDER_HEIGHT + clampedContentHeight(contentHeight)
+    }
+}
+
+/// 自然有机风菜单栏气泡轮廓（含顶部指向图标的三角形箭头，内缩 0.5pt 确保 1pt 暖线完整渲染）。
+private struct PopoverBubbleShape: Shape {
+    let cornerRadius: CGFloat
+    let arrowWidth: CGFloat
+    let arrowHeight: CGFloat
+    let arrowCenterX: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let box = rect.insetBy(dx: 0.5, dy: 0.5)
+        let bodyTop = box.minY + arrowHeight
+        let bodyHeight = max(0, box.height - arrowHeight)
+        let radius = min(cornerRadius, min(box.width / 2, bodyHeight / 2))
+        let halfArrow = arrowWidth / 2
+        let clampedArrowX = min(
+            max(arrowCenterX, box.minX + radius + halfArrow + 2),
+            box.maxX - radius - halfArrow - 2
+        )
+        let arrowLeft = clampedArrowX - halfArrow
+        let arrowRight = clampedArrowX + halfArrow
+
+        var path = Path()
+        path.move(to: CGPoint(x: box.minX + radius, y: bodyTop))
+        path.addLine(to: CGPoint(x: arrowLeft, y: bodyTop))
+        path.addLine(to: CGPoint(x: clampedArrowX, y: box.minY))
+        path.addLine(to: CGPoint(x: arrowRight, y: bodyTop))
+        path.addLine(to: CGPoint(x: box.maxX - radius, y: bodyTop))
+        path.addArc(
+            center: CGPoint(x: box.maxX - radius, y: bodyTop + radius),
+            radius: radius,
+            startAngle: .degrees(-90),
+            endAngle: .degrees(0),
+            clockwise: false
+        )
+        path.addLine(to: CGPoint(x: box.maxX, y: box.maxY - radius))
+        path.addArc(
+            center: CGPoint(x: box.maxX - radius, y: box.maxY - radius),
+            radius: radius,
+            startAngle: .degrees(0),
+            endAngle: .degrees(90),
+            clockwise: false
+        )
+        path.addLine(to: CGPoint(x: box.minX + radius, y: box.maxY))
+        path.addArc(
+            center: CGPoint(x: box.minX + radius, y: box.maxY - radius),
+            radius: radius,
+            startAngle: .degrees(90),
+            endAngle: .degrees(180),
+            clockwise: false
+        )
+        path.addLine(to: CGPoint(x: box.minX, y: bodyTop + radius))
+        path.addArc(
+            center: CGPoint(x: box.minX + radius, y: bodyTop + radius),
+            radius: radius,
+            startAngle: .degrees(180),
+            endAngle: .degrees(270),
+            clockwise: false
+        )
+        path.closeSubpath()
+        return path
     }
 }
 
@@ -605,6 +926,7 @@ private struct MenuBarPopoverView: View {
     var onOpenSettings: () -> Void
     var onQuit: () -> Void
     var onHeightChange: (CGFloat) -> Void
+    var onExitDragMode: () -> Void
 
     var kernel = Kernel.shared
     var settings = SettingsStore.shared
@@ -625,6 +947,12 @@ private struct MenuBarPopoverView: View {
         let ownerID = activeOwnerID
         let contentHeight = PopoverLayout.contentHeight(for: ownerID, model: model)
         let totalHeight = PopoverLayout.totalHeight(contentHeight: contentHeight, model: model)
+        let bubble = PopoverBubbleShape(
+            cornerRadius: FluidTheme.Panel.CARD_CORNER_RADIUS,
+            arrowWidth: FluidTheme.Dimension.POPOVER_ARROW_WIDTH,
+            arrowHeight: FluidTheme.Dimension.POPOVER_ARROW_HEIGHT,
+            arrowCenterX: model.arrowCenterX
+        )
         VStack(spacing: 0) {
             topBar
                 .onMeasureHeight { measured in
@@ -636,15 +964,19 @@ private struct MenuBarPopoverView: View {
             contentArea
                 .frame(height: contentHeight, alignment: .top)
         }
+        .padding(.top, FluidTheme.Dimension.POPOVER_ARROW_HEIGHT)
         .frame(width: FluidTheme.Dimension.POPOVER_WIDTH, height: totalHeight, alignment: .top)
-        .onPreferenceChange(PopoverContentHeightKey.self) { raw in
-            guard raw > 0, let ownerID = activeOwnerID else { return }
-            let clamped = PopoverLayout.clampedContentHeight(raw)
-            let previous = model.measuredContentHeights[ownerID] ?? 0
-            if abs(previous - clamped) > 0.5 {
-                model.measuredContentHeights[ownerID] = clamped
+        .background {
+            ZStack {
+                bubble.fill(FluidTheme.Canvas.page)
+                PaperGrainOverlay()
+                    .clipShape(bubble)
             }
-            onHeightChange(PopoverLayout.totalHeight(contentHeight: clamped, model: model))
+        }
+        .clipShape(bubble)
+        .overlay {
+            bubble.stroke(FluidTheme.Surface.inputBorder, style: StrokeStyle(lineWidth: 1, lineJoin: .round))
+                .allowsHitTesting(false)
         }
         .onAppear {
             if model.selectedOwnerID == nil {
@@ -679,13 +1011,14 @@ private struct MenuBarPopoverView: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            if settings.settings.showMenuBarMetric,
+            if toolTabs.count <= 1,
+               settings.settings.showMenuBarMetric,
                let status = kernel.leadingStatus(),
                !status.indicator.isEmpty {
                 HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
                     Image(systemName: status.systemImage)
                         .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
-                        .foregroundStyle(status.level.usesAccent ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.secondary)
+                        .foregroundStyle(status.level.usesAccent ? FluidTheme.ColorPalette.ACCENT_STRONG : FluidTheme.Ink.secondary)
                     Text(status.indicator.replacingOccurrences(of: "\n", with: " "))
                         .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium, design: .monospaced))
                         .foregroundStyle(FluidTheme.Ink.secondary)
@@ -714,30 +1047,11 @@ private struct MenuBarPopoverView: View {
             HStack(spacing: FluidTheme.Panel.KEYCAP_SPACING) {
                 ForEach(toolTabs) { tab in
                     let selected = activeOwnerID == tab.id
-                    Button {
+                    PopoverToolTabButton(tab: tab, selected: selected) {
+                        onExitDragMode()
                         model.selectedOwnerID = tab.id
                         kernel.focus(ownerID: tab.id)
-                    } label: {
-                        HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
-                            Image(systemName: tab.systemImage)
-                                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
-                            Text(tab.title)
-                                .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: selected ? .semibold : .regular))
-                                .lineLimit(1)
-                        }
-                        .foregroundStyle(selected ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
-                        .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
-                        .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
-                        .background {
-                            if selected {
-                                RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                                    .fill(FluidTheme.Surface.selected)
-                            }
-                        }
-                        .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
                     }
-                    .buttonStyle(PressButtonStyle())
-                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
         }
@@ -754,6 +1068,18 @@ private struct MenuBarPopoverView: View {
         if let ownerID = activeOwnerID {
             ToolPageView(kernel: kernel, ownerID: ownerID, showsTitle: false)
                 .id(ownerID)
+                // 在单页子树内绑定偏好回调并捕获 ownerID，避免切页过渡期旧页高度写进新页缓存。
+                .onPreferenceChange(PopoverContentHeightKey.self) { raw in
+                    guard raw > 0 else { return }
+                    let clamped = PopoverLayout.clampedContentHeight(raw)
+                    let previous = model.measuredContentHeights[ownerID] ?? 0
+                    if abs(previous - clamped) > 0.5 {
+                        model.measuredContentHeights[ownerID] = clamped
+                    }
+                    if ownerID == activeOwnerID {
+                        onHeightChange(PopoverLayout.totalHeight(contentHeight: clamped, model: model))
+                    }
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
             Text(String(localized: "没有已启用的工具", bundle: .module))
@@ -787,16 +1113,49 @@ private struct PopoverHeaderIconButton: View {
                 )
                 .background {
                     if hovering {
-                        RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                            .fill(FluidTheme.Surface.card)
+                        Capsule()
+                            .fill(FluidTheme.Surface.actionHover)
                     }
                 }
-                .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+                .contentShape(Capsule())
         }
         .buttonStyle(PressButtonStyle())
         .onHover { hovering = $0 }
         .help(help)
         .accessibilityLabel(help)
+    }
+}
+
+private struct PopoverToolTabButton: View {
+    let tab: PopoverToolTab
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+                Image(systemName: tab.systemImage)
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
+                Text(tab.title)
+                    .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: selected ? .semibold : .regular))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(selected || hovering ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
+            .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
+            .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
+            .background {
+                if selected {
+                    Capsule().fill(FluidTheme.Surface.sageTint)
+                } else if hovering {
+                    Capsule().fill(FluidTheme.Surface.action)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressButtonStyle())
+        .onHover { hovering = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

@@ -7,6 +7,7 @@ public final class ExternalToolPlugin: CanopyPlugin {
     public let id: String
     public let displayName: String
     public let serviceDependencies: [String]
+    public let defaultOpenShortcut: String?
     private let executableName: String
     /// 这个工具会登记状态。进程还没送来第一条时，常驻短指标不改用后面已经先到的状态。
     private let publishesStatus: Bool
@@ -29,7 +30,8 @@ public final class ExternalToolPlugin: CanopyPlugin {
         executableName: String,
         serviceDependencies: [String] = [],
         publishesStatus: Bool = false,
-        receivesScanDirectories: Bool = false
+        receivesScanDirectories: Bool = false,
+        defaultOpenShortcut: String? = nil
     ) {
         self.id = id
         self.displayName = displayName
@@ -37,6 +39,7 @@ public final class ExternalToolPlugin: CanopyPlugin {
         self.serviceDependencies = serviceDependencies
         self.publishesStatus = publishesStatus
         self.receivesScanDirectories = receivesScanDirectories
+        self.defaultOpenShortcut = defaultOpenShortcut
     }
 
     public func activate(_ kernel: Kernel) {

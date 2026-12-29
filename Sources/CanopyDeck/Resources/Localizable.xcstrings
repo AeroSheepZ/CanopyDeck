@@ -1302,22 +1302,6 @@
         }
       }
     },
-    "已停用。打开开关后，下面的设置才会生效。": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已停用。打开开关后，下面的设置才会生效。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Disabled. Turn the switch on for the settings below to apply."
-          }
-        }
-      }
-    },
     "已内置": {
       "localizations": {
         "zh-Hans": {
@@ -2132,23 +2116,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Plugin order"
-          }
-        }
-      }
-    },
-    "排在前面的工具，在菜单栏面板的切换条里也排在前面。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tools ordered first also appear first in the menu bar popover switcher."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "排在前面的工具，在菜单栏面板的切换条里也排在前面。"
           }
         }
       }
@@ -4239,6 +4206,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "Off by default; enable to allow local assistants"
+          }
+        }
+      }
+    },
+    "拖动工具左侧手柄可调整顺序，排在前面的工具在菜单栏面板的切换条里也排在前面。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag a tool handle to reorder. Earlier tools also appear first in the menu bar popover tabs."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖动工具左侧手柄可调整顺序，排在前面的工具在菜单栏面板的切换条里也排在前面。"
+          }
+        }
+      }
+    },
+    "拖动排序": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag to reorder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖动排序"
+          }
+        }
+      }
+    },
+    "已停用。打开开关后，上面的偏好才会生效。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disabled. Turn this tool on for the preferences above to take effect."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已停用。打开开关后，上面的偏好才会生效。"
           }
         }
       }

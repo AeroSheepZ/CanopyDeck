@@ -36,7 +36,7 @@ public struct CanopyLogoView: View {
                     ))
                 Image(systemName: "sparkles")
                     .font(.system(size: size * 0.48, weight: .bold))
-                    .foregroundColor(.black.opacity(0.85))
+                    .foregroundStyle(Color.black.opacity(0.85))
             }
             .frame(width: size, height: size)
         }

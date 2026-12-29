@@ -1,22 +1,29 @@
 import SwiftUI
 import CanopyDeckKit
 
-/// 工具卡片行。没有偏好或快捷键时只留启用开关。
+private enum PluginSettingsCardKeys {
+    static let openShortcutErrorKey = "plugin-open"
+    static let servicesPluginID = "com.canopydeck.plugin.services"
+}
+
+/// 工具卡片行。每个工具均可展开配置打开快捷键，按需显示偏好与命令快捷键。
 @MainActor
-struct PluginSettingsCard: View {
+struct PluginSettingsCard<DragHandleGesture: Gesture>: View {
     var plugin: any CanopyPlugin
     var isExpanded: Bool
+    var isDragging: Bool = false
+    var canMoveUp: Bool = true
+    var canMoveDown: Bool = true
+    var dragHandleGesture: DragHandleGesture?
     var toggleExpanded: () -> Void
     var kernel = Kernel.shared
     var settingsStore = SettingsStore.shared
     @State private var shortcutErrors: [String: String] = [:]
-
-    private static let openShortcutErrorKey = "plugin-open"
-    private static let servicesPluginID = "com.canopydeck.plugin.services"
+    @State private var isHandleHovering = false
 
     private var pluginID: String { plugin.id }
 
-    private var isServicesPlugin: Bool { pluginID == Self.servicesPluginID }
+    private var isServicesPlugin: Bool { pluginID == PluginSettingsCardKeys.servicesPluginID }
 
     private var page: PluginPreferencePage? {
         kernel.preferencePages.first { $0.pluginID == pluginID }
@@ -39,15 +46,15 @@ struct PluginSettingsCard: View {
     }
 
     private var hasDetails: Bool {
-        isServicesPlugin || page != nil || !commands.isEmpty
+        isServicesPlugin || page != nil || showsOpenShortcut || !commands.isEmpty
     }
 
     private var showsOpenShortcut: Bool {
-        page != nil || !commands.isEmpty
+        true
     }
 
     private var openShortcut: String {
-        settingsStore.settings.pluginOpenShortcuts[pluginID] ?? ""
+        kernel.effectiveOpenShortcut(for: pluginID) ?? ""
     }
 
     var body: some View {
@@ -64,6 +71,7 @@ struct PluginSettingsCard: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+            dragHandle
             if hasDetails {
                 Button(action: toggleExpanded) {
                     headerLabel
@@ -75,9 +83,6 @@ struct PluginSettingsCard: View {
                 headerLabel
                 Spacer(minLength: FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
             }
-            if showsOrderControls {
-                orderControls
-            }
             Toggle("", isOn: enabledBinding)
                 .toggleStyle(.switch)
                 .labelsHidden()
@@ -86,23 +91,40 @@ struct PluginSettingsCard: View {
                     serviceBlocked: blockedServiceName != nil
                 ))
         }
-    }
-
-    private var showsOrderControls: Bool {
-        kernel.canMovePlugin(pluginID, earlier: true) || kernel.canMovePlugin(pluginID, earlier: false)
-    }
-
-    private var orderControls: some View {
-        HStack(spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-            orderButton(systemName: "chevron.up", label: String(localized: "上移", bundle: .module), earlier: true)
-            orderButton(systemName: "chevron.down", label: String(localized: "下移", bundle: .module), earlier: false)
+        .accessibilityActions {
+            if canMoveUp {
+                Button(String(localized: "上移", bundle: .module)) {
+                    kernel.movePlugin(pluginID, earlier: true)
+                }
+            }
+            if canMoveDown {
+                Button(String(localized: "下移", bundle: .module)) {
+                    kernel.movePlugin(pluginID, earlier: false)
+                }
+            }
         }
     }
 
-    private func orderButton(systemName: String, label: String, earlier: Bool) -> some View {
-        let enabled = kernel.canMovePlugin(pluginID, earlier: earlier)
-        return PluginOrderButton(systemName: systemName, label: label, enabled: enabled) {
-            kernel.movePlugin(pluginID, earlier: earlier)
+    @ViewBuilder
+    private var dragHandle: some View {
+        let icon = Image(systemName: "line.3.horizontal")
+            .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .medium))
+            .foregroundStyle(isDragging ? FluidTheme.ColorPalette.RUNNING_STRONG : (isHandleHovering ? FluidTheme.Ink.primary : FluidTheme.Ink.caption))
+            .frame(width: FluidTheme.Chrome.FINDER_TARGET_ROW_ICON_SIZE, height: FluidTheme.Dimension.SERVICES_INLINE_ICON_SIZE)
+            .background {
+                if isHandleHovering && !isDragging {
+                    RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS - 4, style: .continuous)
+                        .fill(FluidTheme.Surface.action)
+                }
+            }
+            .contentShape(Rectangle())
+            .onHover { isHandleHovering = $0 }
+            .help(String(localized: "拖动排序", bundle: .module))
+            .accessibilityHidden(true)
+        if let dragHandleGesture {
+            icon.gesture(dragHandleGesture)
+        } else {
+            icon
         }
     }
 
@@ -129,11 +151,11 @@ struct PluginSettingsCard: View {
         if let page {
             SettingsInsetLabel(String(localized: "偏好", bundle: .module))
             ForEach(page.fields) { field in
-                fieldRow(field, showsDivider: (isPluginEnabled && showsOpenShortcut) || field.id != page.fields.last?.id)
+                fieldRow(field, showsDivider: showsOpenShortcut || field.id != page.fields.last?.id)
                     .disabled(!isPluginEnabled)
             }
             if !isPluginEnabled {
-                SettingsFootnote(text: String(localized: "已停用。打开开关后，下面的设置才会生效。", bundle: .module))
+                SettingsFootnote(text: String(localized: "已停用。打开开关后，上面的偏好才会生效。", bundle: .module))
             }
         }
         if showsOpenShortcut {
@@ -146,10 +168,10 @@ struct PluginSettingsCard: View {
             ) {
                 shortcutControls(
                     shortcut: openShortcut,
-                    errorKey: Self.openShortcutErrorKey,
+                    errorKey: PluginSettingsCardKeys.openShortcutErrorKey,
                     onCommit: commitOpenShortcut,
                     onClear: { setOpenShortcut("") },
-                    onReset: { setOpenShortcut(nil) }
+                    onReset: resetOpenShortcut
                 )
             }
         }
@@ -165,7 +187,7 @@ struct PluginSettingsCard: View {
                         errorKey: command.id,
                         onCommit: { commitShortcut($0, command: command) },
                         onClear: { setOverride("", command: command) },
-                        onReset: { setOverride(nil, command: command) }
+                        onReset: { resetShortcut(command: command) }
                     )
                 }
             }
@@ -196,7 +218,7 @@ struct PluginSettingsCard: View {
             if let error = shortcutErrors[errorKey] {
                 Text(error)
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(FluidTheme.Ink.error)
             }
         }
     }
@@ -215,11 +237,31 @@ struct PluginSettingsCard: View {
 
     private func commitOpenShortcut(_ raw: String) {
         if let conflict = kernel.shortcutConflict(raw: raw, ignoringPluginOpenID: pluginID) {
-            shortcutErrors[Self.openShortcutErrorKey] = String(localized: "已被\(conflict)占用", bundle: .module)
+            shortcutErrors[PluginSettingsCardKeys.openShortcutErrorKey] = String(localized: "已被\(conflict)占用", bundle: .module)
             return
         }
-        shortcutErrors[Self.openShortcutErrorKey] = nil
+        shortcutErrors[PluginSettingsCardKeys.openShortcutErrorKey] = nil
         setOpenShortcut(raw)
+    }
+
+    private func resetOpenShortcut() {
+        if let defaultShortcut = plugin.defaultOpenShortcut, !defaultShortcut.isEmpty,
+           let conflict = kernel.shortcutConflict(raw: defaultShortcut, ignoringPluginOpenID: pluginID) {
+            shortcutErrors[PluginSettingsCardKeys.openShortcutErrorKey] = String(localized: "已被\(conflict)占用", bundle: .module)
+            return
+        }
+        shortcutErrors[PluginSettingsCardKeys.openShortcutErrorKey] = nil
+        setOpenShortcut(nil)
+    }
+
+    private func resetShortcut(command: CommandContribution) {
+        if let defaultShortcut = command.shortcut, !defaultShortcut.isEmpty,
+           let conflict = kernel.shortcutConflict(raw: defaultShortcut, ignoringCommandID: command.id) {
+            shortcutErrors[command.id] = String(localized: "已被\(conflict)占用", bundle: .module)
+            return
+        }
+        shortcutErrors[command.id] = nil
+        setOverride(nil, command: command)
     }
 
     private func setOpenShortcut(_ raw: String?) {
@@ -313,7 +355,15 @@ struct PluginSettingsCard: View {
                     .textFieldStyle(.plain)
                     .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
                     .foregroundStyle(FluidTheme.Ink.primary)
+                    .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
+                    .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
                     .frame(width: FluidTheme.Panel.INPUT_FIELD_WIDTH)
+                    .background(FluidTheme.Canvas.page)
+                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                            .strokeBorder(FluidTheme.Surface.inputBorder, lineWidth: 1)
+                    )
                     .disabled(!isPluginEnabled)
             }
         case .secure(let id, let label, let placeholder):
@@ -322,7 +372,15 @@ struct PluginSettingsCard: View {
                     .textFieldStyle(.plain)
                     .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
                     .foregroundStyle(FluidTheme.Ink.primary)
+                    .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
+                    .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
                     .frame(width: FluidTheme.Panel.INPUT_FIELD_WIDTH)
+                    .background(FluidTheme.Canvas.page)
+                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                            .strokeBorder(FluidTheme.Surface.inputBorder, lineWidth: 1)
+                    )
                     .disabled(!isPluginEnabled)
             }
         case .picker(let id, let label, let options, let defaultValue):
@@ -404,35 +462,5 @@ struct PluginSettingsCard: View {
             return String(Int(value))
         }
         return String(value)
-    }
-}
-
-private struct PluginOrderButton: View {
-    let systemName: String
-    let label: String
-    let enabled: Bool
-    let action: () -> Void
-    @State private var isHovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .semibold))
-                .foregroundStyle(enabled ? (isHovering ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary) : FluidTheme.Ink.disabled)
-                .frame(
-                    width: FluidTheme.Dimension.SERVICES_INLINE_ICON_SIZE,
-                    height: FluidTheme.Dimension.SERVICES_INLINE_ICON_SIZE
-                )
-                .background(
-                    RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                        .fill(enabled && isHovering ? FluidTheme.Surface.selected : Color.clear)
-                )
-                .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
-        }
-        .buttonStyle(PressButtonStyle())
-        .disabled(!enabled)
-        .onHover { isHovering = $0 }
-        .help(label)
-        .accessibilityLabel(label)
     }
 }

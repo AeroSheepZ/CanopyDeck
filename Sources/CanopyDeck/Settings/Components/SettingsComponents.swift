@@ -54,14 +54,14 @@ struct AssistantNoteBanner: View {
     var body: some View {
         Text(text)
             .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-            .foregroundStyle(isFailure ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.secondary)
+            .foregroundStyle(isFailure ? FluidTheme.Ink.error : FluidTheme.Ink.secondary)
             .textSelection(.enabled)
             .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
             .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                    .fill(FluidTheme.Surface.switchWell)
+                RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                    .fill(isFailure ? FluidTheme.Surface.terracottaTint : FluidTheme.Surface.switchWell)
             )
     }
 }

@@ -1,7 +1,7 @@
 import SwiftUI
 import CanopyDeckKit
 
-/// 设置窗口的页面底。度量取自 `FluidTheme.Panel`，限定可读宽度避免宽窗拉伸。
+/// 设置窗口的页面底：自然有机风暖米纸面与克制顶距。
 struct SettingsPage<Content: View>: View {
     let title: String?
     let content: Content
@@ -13,10 +13,10 @@ struct SettingsPage<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_GAP) {
+            VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_GAP + 2) {
                 if let title, !title.isEmpty {
                     Text(title)
-                        .font(.system(size: FluidTheme.Panel.PAGE_TITLE_FONT_SIZE, weight: .semibold))
+                        .font(FluidTheme.Typography.heading(size: FluidTheme.Panel.PAGE_TITLE_FONT_SIZE, weight: .medium))
                         .foregroundStyle(FluidTheme.Ink.primary)
                         .padding(.bottom, 2)
                 }
@@ -24,15 +24,16 @@ struct SettingsPage<Content: View>: View {
             }
             .frame(maxWidth: FluidTheme.Dimension.SETTINGS_CONTENT_MAX_WIDTH, alignment: .leading)
             .padding(.horizontal, FluidTheme.Panel.PAGE_PADDING_HORIZONTAL)
-            .padding(.vertical, FluidTheme.Panel.PAGE_PADDING_VERTICAL)
+            .padding(.top, FluidTheme.Panel.PAGE_PADDING_TOP)
+            .padding(.bottom, FluidTheme.Panel.PAGE_PADDING_BOTTOM)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .scrollContentBackground(.hidden)
-        .background(FluidTheme.Canvas.page)
+        .background(Color.clear)
     }
 }
 
-/// 一组设置。标题在上，行间发丝线，外层 inset 圆角卡底与极细描边。
+/// 自然有机风 Paper Card：亚麻底、16pt 圆角、无描边、极柔棕影。
 struct SettingsCard<Content: View>: View {
     let title: String
     let content: Content
@@ -43,25 +44,18 @@ struct SettingsCard<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_SPACING) {
+        VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_SPACING + 2) {
             Text(title)
-                .font(.system(size: FluidTheme.Panel.GROUP_TITLE_FONT_SIZE, weight: .semibold))
-                .foregroundStyle(FluidTheme.Ink.secondary)
+                .font(FluidTheme.Typography.heading(size: FluidTheme.Panel.GROUP_TITLE_FONT_SIZE + 2, weight: .medium))
+                .foregroundStyle(FluidTheme.Ink.primary)
             VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
                 content
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(FluidTheme.Panel.CARD_PADDING + 2)
+        .padding(FluidTheme.Panel.CARD_PADDING + 4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            RoundedRectangle(cornerRadius: FluidTheme.Panel.CARD_CORNER_RADIUS, style: .continuous)
-                .fill(FluidTheme.Surface.card)
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: FluidTheme.Panel.CARD_CORNER_RADIUS, style: .continuous)
-                .strokeBorder(FluidTheme.Surface.hairline, lineWidth: 0.5)
-        }
+        .organicPaperCard(cornerRadius: FluidTheme.Panel.CARD_CORNER_RADIUS)
     }
 }
 
@@ -123,11 +117,12 @@ struct SettingsFootnote: View {
     }
 }
 
-/// 与菜单栏 Popover 对齐的 `6pt` 圆角矩形微底色操作按钮，统一悬停与禁用态。
+/// 自然有机风 Handmade Button：全圆角胶囊，主按钮深棕底暖米字，破坏性按钮深陶底暖米字，按下切换高对比鼠尾草/深陶。
 struct SettingsActionButton: View {
     let title: String
     let isProminent: Bool
     let isEnabled: Bool
+    let isDestructive: Bool
     let systemImage: String?
     let spins: Bool
     let action: () -> Void
@@ -137,6 +132,7 @@ struct SettingsActionButton: View {
         _ title: String,
         isProminent: Bool = false,
         isEnabled: Bool = true,
+        isDestructive: Bool = false,
         systemImage: String? = nil,
         spins: Bool = false,
         action: @escaping () -> Void
@@ -144,6 +140,7 @@ struct SettingsActionButton: View {
         self.title = title
         self.isProminent = isProminent
         self.isEnabled = isEnabled
+        self.isDestructive = isDestructive
         self.systemImage = systemImage
         self.spins = spins
         self.action = action
@@ -151,35 +148,60 @@ struct SettingsActionButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: FluidTheme.Panel.KEYCAP_SPACING + 1) {
+            HStack(spacing: FluidTheme.Panel.KEYCAP_SPACING + 2) {
                 if let systemImage {
                     ActiveSymbol(systemName: systemImage, active: spins)
                 }
                 Text(title)
                     .lineLimit(1)
             }
-            .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
-            .foregroundStyle(
-                !isEnabled
-                    ? FluidTheme.Ink.disabled
-                    : (isProminent ? FluidTheme.ColorPalette.ON_ACCENT : FluidTheme.Ink.primary)
-            )
-            .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
-            .padding(.vertical, FluidTheme.Panel.ACTION_CHIP_VERTICAL_PADDING + 1)
-            .background(
-                RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                    .fill(
-                        isProminent && isEnabled
-                            ? FluidTheme.ColorPalette.ACCENT
-                            : (isHovering && isEnabled ? FluidTheme.Surface.selected : FluidTheme.Surface.action)
-                    )
-            )
-            .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
         }
         .fixedSize(horizontal: true, vertical: false)
-        .buttonStyle(PressButtonStyle())
+        .buttonStyle(OrganicPillButtonStyle(
+            isProminent: isProminent,
+            isDestructive: isDestructive,
+            isEnabled: isEnabled,
+            isHovering: isHovering && isEnabled
+        ))
         .disabled(!isEnabled)
         .onHover { isHovering = $0 }
+    }
+}
+
+private struct OrganicPillButtonStyle: ButtonStyle {
+    let isProminent: Bool
+    let isDestructive: Bool
+    let isEnabled: Bool
+    let isHovering: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let fill: Color = {
+            if !isEnabled { return FluidTheme.Surface.switchWell }
+            if isDestructive {
+                if configuration.isPressed { return FluidTheme.ColorPalette.DESTRUCTIVE_PRESSED }
+                return isHovering ? FluidTheme.ColorPalette.DESTRUCTIVE.opacity(0.90) : FluidTheme.ColorPalette.DESTRUCTIVE
+            }
+            if configuration.isPressed {
+                return isProminent ? FluidTheme.ColorPalette.RUNNING_STRONG : FluidTheme.Surface.selected
+            }
+            if isProminent {
+                return isHovering ? FluidTheme.ColorPalette.BARK.opacity(0.90) : FluidTheme.ColorPalette.BARK
+            }
+            return isHovering ? FluidTheme.Surface.actionHover : FluidTheme.Surface.action
+        }()
+        let ink: Color = {
+            if !isEnabled { return FluidTheme.Ink.disabled }
+            if isProminent || isDestructive { return FluidTheme.ColorPalette.ON_BARK }
+            return FluidTheme.Ink.primary
+        }()
+
+        return configuration.label
+            .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
+            .foregroundStyle(ink)
+            .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING + 2)
+            .padding(.vertical, FluidTheme.Panel.ACTION_CHIP_VERTICAL_PADDING + 1)
+            .background(Capsule().fill(fill))
+            .contentShape(Capsule())
     }
 }
 
@@ -195,8 +217,12 @@ struct SettingsKeycaps: View {
                     .foregroundStyle(FluidTheme.Ink.primary)
                     .padding(.horizontal, FluidTheme.Panel.KEYCAP_HORIZONTAL_PADDING)
                     .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
-                    .background(FluidTheme.Surface.selected)
-                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+                    .background(FluidTheme.Canvas.page)
+                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS - 2, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS - 2, style: .continuous)
+                            .strokeBorder(FluidTheme.Surface.inputBorder, lineWidth: 1)
+                    )
             }
         }
     }

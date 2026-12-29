@@ -6,7 +6,7 @@ import WebKit
 public struct PanelContentView: View {
     var kernel: Kernel
     let panelID: String
-    /// 为真时网页撑满容器。岛内嵌时用固定高度，避免把主槽无限撑开。
+    /// 为真时网页撑满容器。非全高内嵌时用固定高度，避免把父容器无限撑开。
     var fillsContainer: Bool
 
     public init(kernel: Kernel = .shared, panelID: String, fillsContainer: Bool = false) {
@@ -33,7 +33,7 @@ public struct PanelContentView: View {
                 .frame(maxWidth: .infinity, maxHeight: fillsContainer ? .infinity : nil)
                 .frame(height: fillsContainer ? nil : FluidTheme.Dimension.LAUNCHER_EXPANDED_HEIGHT / 2)
                 .contentShape(Rectangle())
-                // 占住这次点击，避免落到岛体的收起手势。光标和持键由岛面板在送出点击时交给网页。
+                // 占住这次点击，避免穿透至父容器的收起手势。光标与持键由外壳在送出点击时交给网页。
                 .onTapGesture { }
         } else {
             PanelItemList(kernel: kernel, panel: panel)
@@ -129,8 +129,12 @@ private struct PanelItemList: View {
             focusGeneration: searchFocusGeneration
         )
         .frame(maxWidth: .infinity, minHeight: FluidTheme.Panel.ROW_LABEL_FONT_SIZE + FluidTheme.Panel.INPUT_VERTICAL_PADDING * 2)
-        .background(FluidTheme.Surface.card)
+        .background(FluidTheme.Canvas.page)
         .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                .strokeBorder(FluidTheme.Surface.inputBorder, lineWidth: 1)
+        )
         .contentShape(Rectangle())
         .onTapGesture {
             searchFocusGeneration += 1
@@ -143,19 +147,7 @@ private struct PanelItemList: View {
     }
 
     private func toolbarButton(_ command: CommandContribution) -> some View {
-        ItemRunButton(kernel: kernel, commandID: command.id, itemID: nil) { spinning in
-            HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
-                ActiveSymbol(systemName: command.systemImage, active: spinning)
-                Text(command.title)
-                    .lineLimit(1)
-            }
-            .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
-            .foregroundStyle(FluidTheme.Ink.secondary)
-            .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
-            .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
-        }
-        .fixedSize(horizontal: true, vertical: false)
-        .help(command.title)
+        PanelToolbarButton(kernel: kernel, command: command)
     }
 
     private func categoryChips(_ names: [String]) -> some View {
@@ -173,21 +165,7 @@ private struct PanelItemList: View {
     }
 
     private func categoryWord(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: selected ? .semibold : .regular))
-                .foregroundStyle(selected ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
-                .lineLimit(1)
-                .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
-                .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
-                .background {
-                    if selected {
-                        Capsule().fill(FluidTheme.Surface.selected)
-                    }
-                }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(PressButtonStyle())
+        PanelCategoryChip(title: title, selected: selected, action: action)
     }
 
     private func itemRow(_ item: ResultItem) -> some View {
@@ -246,8 +224,6 @@ private struct PanelItemRow: View {
     @State private var deleteArmed = false
     @State private var deleteArmToken = 0
 
-    private static let DELETE_CONFIRM_TIMEOUT_NS: UInt64 = 3_000_000_000
-
     private var needsDeleteConfirmation: Bool {
         panel.confirmsDelete
     }
@@ -295,8 +271,7 @@ private struct PanelItemRow: View {
                                 active: spinningID == commandID
                             )
                             .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .medium))
-                            .foregroundStyle(deleteArmed ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.secondary)
-                            .opacity(hovering || deleteArmed || spinningID == commandID ? 1 : 0.45)
+                            .foregroundStyle(deleteArmed ? FluidTheme.Ink.error : (hovering ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary))
                             .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING - 2)
                             .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
                             .contentShape(Rectangle())
@@ -304,6 +279,7 @@ private struct PanelItemRow: View {
                         .buttonStyle(PressButtonStyle())
                         .disabled(spinningID != nil)
                         .help(deleteArmed ? String(localized: "再点一次确认停止", bundle: .module) : (panel.deleteHelp ?? String(localized: "删除", bundle: .module)))
+                        .accessibilityLabel(deleteArmed ? String(localized: "再点一次确认停止", bundle: .module) : (panel.deleteHelp ?? String(localized: "删除", bundle: .module)))
                     } else {
                         actionButton(
                             commandID: commandID,
@@ -317,7 +293,7 @@ private struct PanelItemRow: View {
             if let note, !note.isEmpty {
                 Text(note)
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                    .foregroundStyle(noteIsFailure ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.caption)
+                    .foregroundStyle(noteIsFailure ? FluidTheme.Ink.error : FluidTheme.Ink.caption)
                     .lineLimit(1)
             }
         }
@@ -325,7 +301,7 @@ private struct PanelItemRow: View {
         .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
         .background {
             RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                .fill(item.pinned ? FluidTheme.Surface.action : (hovering ? FluidTheme.Surface.card : Color.clear))
+                .fill(item.pinned ? (hovering ? FluidTheme.Surface.actionHover : FluidTheme.Surface.action) : (hovering ? FluidTheme.Surface.card : Color.clear))
         }
         .onHover { hovering = $0 }
     }
@@ -336,8 +312,7 @@ private struct PanelItemRow: View {
         } label: {
             ActiveSymbol(systemName: systemImage, active: spinningID == commandID)
                 .font(.system(size: FluidTheme.Panel.PLUGIN_ICON_FONT_SIZE, weight: .medium))
-                .foregroundStyle(accent ? FluidTheme.Panel.ACCENT_COLOR : FluidTheme.Ink.secondary)
-                .opacity(hovering || accent || spinningID == commandID ? 1 : 0.45)
+                .foregroundStyle(accent ? FluidTheme.Ink.success : (hovering ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary))
                 .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING - 2)
                 .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
                 .contentShape(Rectangle())
@@ -345,6 +320,7 @@ private struct PanelItemRow: View {
         .buttonStyle(PressButtonStyle())
         .disabled(spinningID != nil)
         .help(help)
+        .accessibilityLabel(help)
     }
 
     private func handleConfirmedDelete(_ commandID: String) {
@@ -362,7 +338,7 @@ private struct PanelItemRow: View {
         noteToken += 1
         let currentNoteToken = noteToken
         Task {
-            try? await Task.sleep(nanoseconds: Self.DELETE_CONFIRM_TIMEOUT_NS)
+            try? await Task.sleep(nanoseconds: FluidTheme.Dimension.SERVICES_DELETE_CONFIRM_TIMEOUT_NS)
             if deleteArmToken == token {
                 deleteArmed = false
             }
@@ -422,7 +398,7 @@ private struct ItemRunButton<Label: View>: View {
                 if let note, !note.isEmpty {
                     Text(note)
                         .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                        .foregroundStyle(noteIsFailure ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.caption)
+                        .foregroundStyle(noteIsFailure ? FluidTheme.Ink.error : FluidTheme.Ink.caption)
                         .lineLimit(1)
                 }
             }
@@ -446,7 +422,7 @@ public struct ResultItemRow: View {
                     .resizable()
                     .scaledToFit()
                     .frame(width: FluidTheme.Panel.LIST_THUMB_SIZE, height: FluidTheme.Panel.LIST_THUMB_SIZE)
-                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS - 4, style: .continuous))
             }
             VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING - 1) {
                 Text(item.title)
@@ -464,7 +440,7 @@ public struct ResultItemRow: View {
     }
 }
 
-/// 搜索框。留白也算在输入框上，避免只点到字。持键由岛面板在送出点击前登记。
+/// 搜索框。留白也算在输入框上，避免只点到字。持键由外壳在送出点击前登记。
 private struct PanelSearchField: NSViewRepresentable {
     @Binding var text: String
     var focusGeneration: Int
@@ -518,17 +494,10 @@ private final class SearchFieldContainer: NSView {
         field.drawsBackground = false
         field.focusRingType = .none
         field.font = font
-        field.textColor = .labelColor
         field.maximumNumberOfLines = 1
         field.cell?.wraps = false
         field.cell?.isScrollable = true
-        field.placeholderAttributedString = NSAttributedString(
-            string: String(localized: "搜索", bundle: .module),
-            attributes: [
-                .foregroundColor: NSColor.secondaryLabelColor,
-                .font: font
-            ]
-        )
+        applyAppearanceColors()
         addSubview(field)
         let horizontal = FluidTheme.Panel.INPUT_HORIZONTAL_PADDING
         let vertical = FluidTheme.Panel.INPUT_VERTICAL_PADDING
@@ -543,6 +512,25 @@ private final class SearchFieldContainer: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("不支持从归档解码")
+    }
+
+    private func applyAppearanceColors() {
+        let font = field.font ?? NSFont.systemFont(ofSize: FluidTheme.Panel.ROW_LABEL_FONT_SIZE)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            field.textColor = FluidTheme.Ink.primaryNSColor
+            field.placeholderAttributedString = NSAttributedString(
+                string: String(localized: "搜索", bundle: .module),
+                attributes: [
+                    .foregroundColor: FluidTheme.Ink.captionNSColor,
+                    .font: font
+                ]
+            )
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyAppearanceColors()
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -572,6 +560,13 @@ private final class PanelWKWebView: WKWebView {
         window?.makeFirstResponder(self)
         super.mouseDown(with: event)
     }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            underPageBackgroundColor = FluidTheme.ColorPalette.backgroundNSColor
+        }
+    }
 }
 
 private struct PanelWebView: NSViewRepresentable {
@@ -579,12 +574,68 @@ private struct PanelWebView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> PanelWKWebView {
         let view = PanelWKWebView()
-        view.underPageBackgroundColor = .black
+        view.effectiveAppearance.performAsCurrentDrawingAppearance {
+            view.underPageBackgroundColor = FluidTheme.ColorPalette.backgroundNSColor
+        }
         return view
     }
 
     func updateNSView(_ view: PanelWKWebView, context: Context) {
         guard view.url != url else { return }
         view.load(URLRequest(url: url))
+    }
+}
+
+private struct PanelToolbarButton: View {
+    var kernel: Kernel
+    let command: CommandContribution
+    @State private var isHovering = false
+
+    var body: some View {
+        ItemRunButton(kernel: kernel, commandID: command.id, itemID: nil) { spinning in
+            HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+                ActiveSymbol(systemName: command.systemImage, active: spinning)
+                Text(command.title)
+                    .lineLimit(1)
+            }
+            .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
+            .foregroundStyle(FluidTheme.Ink.primary)
+            .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING + 2)
+            .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
+            .background(Capsule().fill(isHovering ? FluidTheme.Surface.actionHover : FluidTheme.Surface.action))
+            .contentShape(Capsule())
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .onHover { isHovering = $0 }
+        .help(command.title)
+    }
+}
+
+private struct PanelCategoryChip: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected || isHovering ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
+                .lineLimit(1)
+                .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
+                .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
+                .background {
+                    if selected {
+                        Capsule().fill(FluidTheme.Surface.sageTint)
+                    } else if isHovering {
+                        Capsule().fill(FluidTheme.Surface.action)
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressButtonStyle())
+        .onHover { isHovering = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

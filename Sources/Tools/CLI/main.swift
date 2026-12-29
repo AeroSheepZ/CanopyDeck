@@ -616,10 +616,21 @@ enum CanopyCLIMain {
             return projects.map(formatProjectLine).joined(separator: "\n")
 
         case .serviceEnsure(let ensured):
-            let tag = ensured.reused ? "reused" : "started"
-            var lines = ["\(tag)\t\(formatServiceLine(ensured.service))"]
-            if !ensured.logTail.isEmpty {
-                lines.append(contentsOf: ensured.logTail.map { sanitizeTerminalText($0, collapseNewlines: true) })
+            var lines: [String]
+            let tailToPrint: [String]
+            if let completed = ensured.completedExit {
+                lines = ["completed\t\(formatExitLine(completed))"]
+                // formatExitLine 已输出末行 tail，避免单行重复打印。
+                tailToPrint = (ensured.logTail.count == 1 && ensured.logTail.last == completed.errorTail.last)
+                    ? []
+                    : ensured.logTail
+            } else {
+                let tag = ensured.reused ? "reused" : "started"
+                lines = ["\(tag)\t\(formatServiceLine(ensured.service))"]
+                tailToPrint = ensured.logTail
+            }
+            if !tailToPrint.isEmpty {
+                lines.append(contentsOf: tailToPrint.map { sanitizeTerminalText($0, collapseNewlines: true) })
             }
             return lines.joined(separator: "\n")
 
@@ -639,7 +650,7 @@ enum CanopyCLIMain {
 
         case .serviceExits(let exits):
             if exits.isEmpty {
-                return ProcessLocalization.string("没有异常退出记录", bundle: .module)
+                return ProcessLocalization.string("没有退出记录", bundle: .module)
             }
             return exits.map(formatExitLine).joined(separator: "\n")
         }
@@ -648,6 +659,8 @@ enum CanopyCLIMain {
     private static func formatExitLine(_ exit: ExitedServiceRecord) -> String {
         let reason: String
         switch exit.exitReason {
+        case .completed:
+            reason = "ok:\(exit.durationSeconds)s"
         case .exitedNonZero:
             reason = "exit:\(exit.exitCode ?? -1)"
         case .signaled:
@@ -711,7 +724,7 @@ enum CanopyCLIMain {
 
     private static func usageText() -> String {
         ProcessLocalization.string(
-            "用法：canopy <ping|plugins|commands|call|status|logs|ports|port-stop|services> [--json]\n  ping                                                                      检查运行状态与协议版本\n  plugins                                                                   列出插件与启用状态\n  commands                                                                  列出对本机助手开放的命令\n  call <commandID> [--path p]                                               执行已开放命令\n  status [--no-alerts]                                                      读取状态摘要\n  logs [--limit n]                                                          读取最近日志\n  ports [--loopback]                                                        列出监听 TCP 端口\n  port-stop <pid> <port> [--force] [--start-sec n --start-usec n]           停止监听进程（需在助手页显式开启）\n  services list                                                             列出运行中的受管开发服务\n  services exits                                                            列出异常退出的受管开发服务\n  services exit-dismiss <serviceID>                                         忽略指定异常退出记录\n  services projects [--query q]                                             列出已扫描项目与自定义服务\n  services ensure <project> <script>                                        幂等启动或复用开发服务\n  services restart <serviceID>                                              原子重启运行中的受管服务\n  services stop <serviceID> [--force]                                       停止受管服务（--force 需在助手页开启）\n  services logs <serviceID> [--lines n] [--grep text] [--since-offset n]    读取受管服务日志尾或增量（支持 --since-token）",
+            "用法：canopy <ping|plugins|commands|call|status|logs|ports|port-stop|services> [--json]\n  ping                                                                      检查运行状态与协议版本\n  plugins                                                                   列出插件与启用状态\n  commands                                                                  列出对本机助手开放的命令\n  call <commandID> [--path p]                                               执行已开放命令\n  status [--no-alerts]                                                      读取状态摘要\n  logs [--limit n]                                                          读取最近日志\n  ports [--loopback]                                                        列出监听 TCP 端口\n  port-stop <pid> <port> [--force] [--start-sec n --start-usec n]           停止监听进程（需在助手页显式开启）\n  services list                                                             列出运行中的受管开发服务\n  services exits                                                            列出最近异常退出或已完成的一次性任务记录\n  services exit-dismiss <serviceID>                                         忽略指定退出记录\n  services projects [--query q]                                             列出已扫描项目与自定义服务\n  services ensure <project> <script>                                        幂等启动或复用开发服务\n  services restart <serviceID>                                              原子重启运行中的受管服务\n  services stop <serviceID> [--force]                                       停止受管服务（--force 需在助手页开启）\n  services logs <serviceID> [--lines n] [--grep text] [--since-offset n]    读取受管服务日志尾或增量（支持 --since-token）",
             bundle: .module
         )
     }

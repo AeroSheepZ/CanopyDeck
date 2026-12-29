@@ -369,22 +369,6 @@
         }
       }
     },
-    "已忽略异常退出记录": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Exit record dismissed"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已忽略异常退出记录"
-          }
-        }
-      }
-    },
     "已打开 %@": {
       "localizations": {
         "zh-Hans": {
@@ -493,22 +477,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Force Kill Service"
-          }
-        }
-      }
-    },
-    "忽略异常退出": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dismiss Exit"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "忽略异常退出"
           }
         }
       }
@@ -897,22 +865,6 @@
         }
       }
     },
-    "未找到对应异常退出记录": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No matching exit record found"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未找到对应异常退出记录"
-          }
-        }
-      }
-    },
     "未找到服务 %@ 的日志": {
       "localizations": {
         "zh-Hans": {
@@ -1245,6 +1197,142 @@
           "stringUnit": {
             "state": "translated",
             "value": "Project path and script name cannot be empty"
+          }
+        }
+      }
+    },
+    "执行中": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Running"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "执行中"
+          }
+        }
+      }
+    },
+    "已完成 %llds": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completed %llds"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已完成 %llds"
+          }
+        }
+      }
+    },
+    "已完成 %@（%@）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completed %@ (%@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已完成 %@（%@）"
+          }
+        }
+      }
+    },
+    "开发服务（已完成 %lld）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dev Services (%lld completed)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开发服务（已完成 %lld）"
+          }
+        }
+      }
+    },
+    "已忽略退出记录": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dismissed exit record"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已忽略退出记录"
+          }
+        }
+      }
+    },
+    "未找到对应退出记录": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exit record not found"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到对应退出记录"
+          }
+        }
+      }
+    },
+    "忽略退出记录": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dismiss exit record"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "忽略退出记录"
+          }
+        }
+      }
+    },
+    "无法持久化已完成任务状态 %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to persist completed task state for %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法持久化已完成任务状态 %@"
           }
         }
       }

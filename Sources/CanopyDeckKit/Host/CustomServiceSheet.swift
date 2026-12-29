@@ -167,13 +167,13 @@ struct CustomServiceEditorSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
+        VStack(alignment: .leading, spacing: FluidTheme.Panel.CARD_ROW_SPACING + 2) {
             Text(
                 editingSpec == nil
                     ? String(localized: "添加自定义服务", bundle: .module)
                     : String(localized: "编辑自定义服务", bundle: .module)
             )
-            .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, weight: .semibold))
+            .font(FluidTheme.Typography.heading(size: FluidTheme.Panel.PAGE_TITLE_FONT_SIZE - 4, weight: .medium))
             .foregroundStyle(FluidTheme.Ink.primary)
 
             ViewThatFits(in: .vertical) {
@@ -185,35 +185,16 @@ struct CustomServiceEditorSheet: View {
 
             HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                 Spacer(minLength: 0)
-                Button(action: onDismiss) {
-                    Text("取消", bundle: .module)
-                        .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
-                        .foregroundStyle(FluidTheme.Ink.secondary)
-                        .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
-                        .padding(.vertical, FluidTheme.Panel.ACTION_CHIP_VERTICAL_PADDING)
-                        .background(FluidTheme.Surface.action)
-                        .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
-                }
-                .buttonStyle(PressButtonStyle())
-                .keyboardShortcut(.cancelAction)
-
-                Button(action: commit) {
-                    Text("保存", bundle: .module)
-                        .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
-                        .foregroundStyle(FluidTheme.ColorPalette.ON_ACCENT)
-                        .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
-                        .padding(.vertical, FluidTheme.Panel.ACTION_CHIP_VERTICAL_PADDING)
-                        .background(FluidTheme.ColorPalette.ACCENT)
-                        .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
-                }
-                .buttonStyle(PressButtonStyle())
-                .keyboardShortcut(.defaultAction)
+                SheetPillButton(title: String(localized: "取消", bundle: .module), isProminent: false, action: onDismiss)
+                    .keyboardShortcut(.cancelAction)
+                SheetPillButton(title: String(localized: "保存", bundle: .module), isProminent: true, action: commit)
+                    .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(FluidTheme.Panel.CARD_PADDING)
+        .padding(FluidTheme.Panel.CARD_PADDING + 4)
         .frame(width: FluidTheme.Dimension.CUSTOM_SERVICE_SHEET_WIDTH)
         .frame(maxHeight: FluidTheme.Dimension.CUSTOM_SERVICE_SHEET_MAX_HEIGHT)
-        .background(FluidTheme.ColorPalette.BACKGROUND)
+        .organicPaperCanvas()
     }
 
     private var formFields: some View {
@@ -229,10 +210,15 @@ struct CustomServiceEditorSheet: View {
                 )
                 .textFieldStyle(.plain)
                 .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
+                .foregroundStyle(FluidTheme.Ink.primary)
                 .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
                 .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
-                .background(FluidTheme.Surface.card)
-                .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+                .background(FluidTheme.Canvas.page)
+                .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                        .strokeBorder(FluidTheme.Surface.inputBorder, lineWidth: 1)
+                )
             }
 
             VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
@@ -247,26 +233,22 @@ struct CustomServiceEditorSheet: View {
                     )
                     .textFieldStyle(.plain)
                     .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, design: .monospaced))
+                    .foregroundStyle(FluidTheme.Ink.primary)
                     .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
                     .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
-                    .background(FluidTheme.Surface.card)
-                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
-                    Button {
+                    .background(FluidTheme.Canvas.page)
+                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                            .strokeBorder(FluidTheme.Surface.inputBorder, lineWidth: 1)
+                    )
+                    SheetPillButton(title: String(localized: "选择…", bundle: .module), isProminent: false, compact: true) {
                         ServiceDirectoryPicker.chooseDirectoryAsync { path in
                             if let path {
                                 workingDirectory = SafeSymlink.canonicalPath(path)
                             }
                         }
-                    } label: {
-                        Text("选择…", bundle: .module)
-                            .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
-                            .foregroundStyle(FluidTheme.Ink.primary)
-                            .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
-                            .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
-                            .background(FluidTheme.Surface.action)
-                            .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
                     }
-                    .buttonStyle(PressButtonStyle())
                 }
             }
 
@@ -281,16 +263,21 @@ struct CustomServiceEditorSheet: View {
                 )
                 .textFieldStyle(.plain)
                 .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, design: .monospaced))
+                .foregroundStyle(FluidTheme.Ink.primary)
                 .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
                 .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
-                .background(FluidTheme.Surface.card)
-                .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+                .background(FluidTheme.Canvas.page)
+                .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                        .strokeBorder(FluidTheme.Surface.inputBorder, lineWidth: 1)
+                )
             }
 
             if let errorMessage {
                 Text(errorMessage)
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                    .foregroundStyle(FluidTheme.ColorPalette.ACCENT)
+                    .foregroundStyle(FluidTheme.Ink.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -311,5 +298,33 @@ struct CustomServiceEditorSheet: View {
         case .failure(let message):
             errorMessage = message
         }
+    }
+}
+
+private struct SheetPillButton: View {
+    let title: String
+    let isProminent: Bool
+    var compact: Bool = false
+    let action: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
+                .foregroundStyle(isProminent ? FluidTheme.ColorPalette.ON_BARK : FluidTheme.Ink.primary)
+                .padding(.horizontal, compact ? FluidTheme.Panel.INPUT_HORIZONTAL_PADDING + 2 : FluidTheme.Panel.CARD_PADDING + 2)
+                .padding(.vertical, compact ? FluidTheme.Panel.INPUT_VERTICAL_PADDING : FluidTheme.Panel.ACTION_CHIP_VERTICAL_PADDING + 1)
+                .background(
+                    Capsule().fill(
+                        isProminent
+                            ? (isHovering ? FluidTheme.ColorPalette.BARK.opacity(0.90) : FluidTheme.ColorPalette.BARK)
+                            : (isHovering ? FluidTheme.Surface.actionHover : FluidTheme.Surface.action)
+                    )
+                )
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressButtonStyle())
+        .onHover { isHovering = $0 }
     }
 }

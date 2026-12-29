@@ -382,7 +382,7 @@ public enum KernelControlServer {
             guard !trimmedID.isEmpty else {
                 return .failure(id: request.id, code: .invalidRequest, message: "serviceID must not be empty")
             }
-            // 与优雅停止同级：关闭 stop 权限的只读助手不可清除异常退出提醒。
+            // 与优雅停止同级：关闭 stop 权限的只读助手不可清除退出记录。
             switch checkAssistantCommand(AssistantCommandPolicy.servicesStop, requestID: request.id, kernel: kernel) {
             case .failure(let errorResponse):
                 return errorResponse
@@ -390,7 +390,7 @@ public enum KernelControlServer {
                 let result = await kernel.performCommand(AssistantCommandPolicy.servicesExitDismiss, paths: [trimmedID], silent: true)
                 let payload = ControlCommandResult(
                     commandID: AssistantCommandPolicy.servicesExitDismiss,
-                    title: String(localized: "忽略异常退出", bundle: .module),
+                    title: String(localized: "忽略退出记录", bundle: .module),
                     message: result.message,
                     isFailure: result.isFailure
                 )
@@ -445,6 +445,7 @@ public enum KernelControlServer {
         }
         if !logsAllowed {
             ensured.logTail = []
+            ensured.completedExit?.errorTail = []
         }
         kernel.log("服务启停: \(result.message)")
         return .success(id: requestID, payload: .serviceEnsure(ensured))

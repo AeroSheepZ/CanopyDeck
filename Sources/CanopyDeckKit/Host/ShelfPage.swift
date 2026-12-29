@@ -9,6 +9,8 @@ struct ShelfPage: View {
     private var share: ShelfShare { ShelfShare.shared }
     @State private var trayTargeted = false
     @State private var shareTargeted = false
+    @State private var shareHovering = false
+    @State private var hoveredItemID: String?
     @State private var selectedID: String?
     @State private var anchor = ShelfAnchor()
     @State private var gridHeight: CGFloat = 0
@@ -31,6 +33,11 @@ struct ShelfPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .preference(key: PopoverContentHeightKey.self, value: measuredTotal)
         .onAppear { share.reloadProviders() }
+        .onDisappear {
+            hoveredItemID = nil
+            shareHovering = false
+            shareTargeted = false
+        }
     }
 
     /// 普通区域，不用按钮。按钮会把放下吃掉，分享不会开始。
@@ -38,12 +45,20 @@ struct ShelfPage: View {
         wellFace(
             title: share.selectedTitle,
             symbol: "square.and.arrow.up",
-            targeted: shareTargeted
+            targeted: shareTargeted,
+            hovering: shareHovering
         )
+        .accessibilityHidden(true)
         .frame(width: ShelfMetric.WELL_WIDTH, alignment: .center)
         .overlay {
-            ShareWellInteraction(anchor: anchor, targeted: $shareTargeted)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ShareWellInteraction(
+                anchor: anchor,
+                label: share.selectedTitle,
+                hint: String(localized: "选中一项后从这里分享", bundle: .module),
+                targeted: $shareTargeted,
+                hovering: $shareHovering
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .help(String(localized: "选中一项后从这里分享", bundle: .module))
     }
@@ -92,6 +107,7 @@ struct ShelfPage: View {
 
     private func itemView(_ item: ShelfItem) -> some View {
         let selected = selectedID == item.id
+        let hovering = hoveredItemID == item.id
         return VStack(spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
             Image(nsImage: store.icon(for: item))
                 .resizable()
@@ -108,11 +124,22 @@ struct ShelfPage: View {
         .padding(FluidTheme.Panel.SECTION_SPACING)
         .background(
             RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                .fill(selected ? FluidTheme.Surface.switchWell : Color.clear)
+                .fill(selected ? FluidTheme.Surface.sageTint : (hovering ? FluidTheme.Surface.action : Color.clear))
         )
         .contentShape(Rectangle())
+        .onHover { inside in
+            if inside {
+                hoveredItemID = item.id
+            } else if hoveredItemID == item.id {
+                hoveredItemID = nil
+            }
+        }
         .onTapGesture(count: 2) { store.open(item) }
         .onTapGesture { selectedID = item.id }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(item.name)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { store.open(item) }
         .contextMenu { itemMenu(item) }
         .onDrag {
             itemProvider(for: item)
@@ -155,15 +182,15 @@ struct ShelfPage: View {
         }
     }
 
-    private func wellFace(title: String, symbol: String, targeted: Bool) -> some View {
-        wellChrome(targeted: targeted, dashed: true) {
+    private func wellFace(title: String, symbol: String, targeted: Bool, hovering: Bool = false) -> some View {
+        wellChrome(targeted: targeted, dashed: true, hovering: hovering) {
             VStack(spacing: FluidTheme.Panel.SECTION_SPACING) {
                 Image(systemName: symbol)
                     .font(.system(size: ShelfMetric.ICON_SIDE * 0.5, weight: .medium))
-                    .foregroundStyle(targeted ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.secondary)
+                    .foregroundStyle(targeted ? FluidTheme.Ink.error : (hovering ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary))
                 Text(title)
                     .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
-                    .foregroundStyle(targeted ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
+                    .foregroundStyle(targeted || hovering ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(FluidTheme.Scale.COMPACT_TEXT_MIN_SCALE)
             }
@@ -172,27 +199,31 @@ struct ShelfPage: View {
         }
     }
 
-    private func wellChrome<Content: View>(targeted: Bool, dashed: Bool, @ViewBuilder content: () -> Content) -> some View {
+    private func wellChrome<Content: View>(targeted: Bool, dashed: Bool, hovering: Bool = false, @ViewBuilder content: () -> Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: FluidTheme.Panel.CARD_CORNER_RADIUS, style: .continuous)
         return content()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(FluidTheme.Surface.faceCard)
+            .clipShape(shape)
+            .background {
+                shape
+                    .fill(hovering && !targeted ? FluidTheme.Surface.actionHover : FluidTheme.Surface.faceCard)
+                    .shadow(color: FluidTheme.Surface.paperShadow, radius: 10, x: 0, y: 4)
+            }
             .overlay {
                 if targeted {
-                    shape.stroke(
-                        FluidTheme.ColorPalette.ACCENT,
+                    shape.strokeBorder(
+                        FluidTheme.ColorPalette.ACCENT_STRONG,
                         style: StrokeStyle(lineWidth: 1.5, dash: ShelfMetric.DASH)
                     )
                 } else if dashed {
-                    shape.stroke(
-                        FluidTheme.Ink.disabled,
+                    shape.strokeBorder(
+                        FluidTheme.Surface.inputBorder,
                         style: StrokeStyle(lineWidth: 1, dash: ShelfMetric.DASH)
                     )
                 } else {
-                    shape.stroke(FluidTheme.Surface.hairline, lineWidth: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
+                    shape.strokeBorder(FluidTheme.Surface.hairline, lineWidth: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
                 }
             }
-            .clipShape(shape)
     }
 }
 
@@ -205,18 +236,32 @@ final class ShelfAnchor {
 /// 盖在分享区上，自己接收拖放和点按。SwiftUI 的投放和手势叠在一起时，放下到不了分享。
 private struct ShareWellInteraction: NSViewRepresentable {
     var anchor: ShelfAnchor
+    var label: String
+    var hint: String
     @Binding var targeted: Bool
+    @Binding var hovering: Bool
 
     func makeNSView(context: Context) -> ShareWellNSView {
         let view = ShareWellNSView()
         view.targeted = $targeted
+        view.hovering = $hovering
+        view.accessibilityLabelText = label
+        view.accessibilityHintText = hint
         anchor.view = view
         return view
     }
 
     func updateNSView(_ nsView: ShareWellNSView, context: Context) {
         nsView.targeted = $targeted
+        nsView.hovering = $hovering
+        nsView.accessibilityLabelText = label
+        nsView.accessibilityHintText = hint
         anchor.view = nsView
+    }
+
+    static func dismantleNSView(_ nsView: ShareWellNSView, coordinator: ()) {
+        nsView.hovering = nil
+        nsView.targeted = nil
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: ShareWellNSView, context: Context) -> CGSize? {
@@ -226,6 +271,10 @@ private struct ShareWellInteraction: NSViewRepresentable {
 
 private final class ShareWellNSView: NSView {
     var targeted: Binding<Bool>?
+    var hovering: Binding<Bool>?
+    var accessibilityLabelText: String = ""
+    var accessibilityHintText: String = ""
+    private var hoverTrackingArea: NSTrackingArea?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -235,6 +284,77 @@ private final class ShareWellNSView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("不支持从归档解码")
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            // 移出窗口时异步重置悬停/拖放态；若已 dismantleNSView 则绑定引用已置空，避免在视图更新期改写 @State。
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.resetTransientStates()
+                }
+            }
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea {
+            removeTrackingArea(hoverTrackingArea)
+        }
+        // Popover 展开时未必激活应用，使用 .activeAlways 确保悬停可用并在移窗时清理。
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        setHovering(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        setHovering(false)
+    }
+
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        setTargeted(false)
+    }
+
+    func resetTransientStates() {
+        setHovering(false)
+        setTargeted(false)
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+
+    override func accessibilityLabel() -> String? {
+        accessibilityLabelText
+    }
+
+    override func accessibilityHelp() -> String? {
+        accessibilityHintText
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        MainActor.assumeIsolated {
+            ShelfShare.shared.chooseFiles(from: self)
+        }
+        return true
+    }
+
+    private func setHovering(_ value: Bool) {
+        MainActor.assumeIsolated {
+            guard let hovering, hovering.wrappedValue != value else { return }
+            hovering.wrappedValue = value
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -274,14 +394,12 @@ private final class ShareWellNSView: NSView {
         setTargeted(false)
         let urls = Self.fileURLs(from: sender)
         guard !urls.isEmpty else { return false }
-        MainActor.assumeIsolated {
-            ShelfEvents.onDropLanded?()
-        }
         let view = self
-        // 拖放会话还没结束时弹出分享，系统会把面板丢掉。等这一轮事件结束再发。
+        // 拖放会话还没结束时弹出分享，系统会把面板丢掉；等分享启动后再结束拖拽会话，避免提前打开失焦窗口。
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
                 _ = ShelfShare.shared.send(objects: urls, from: view)
+                ShelfEvents.onDropLanded?()
             }
         }
         return true
@@ -296,7 +414,8 @@ private final class ShareWellNSView: NSView {
 
     private func setTargeted(_ value: Bool) {
         MainActor.assumeIsolated {
-            targeted?.wrappedValue = value
+            guard let targeted, targeted.wrappedValue != value else { return }
+            targeted.wrappedValue = value
         }
     }
 
@@ -312,17 +431,75 @@ private final class ShareWellNSView: NSView {
     }
 }
 
-private final class ShelfPreview: NSObject, QLPreviewPanelDataSource, @unchecked Sendable {
+final class ShelfPreview: NSObject, QLPreviewPanelDataSource, @unchecked Sendable {
     static let shared = ShelfPreview()
     private var urls: [URL] = []
+    private var closeObserver: NSObjectProtocol?
+    private var resignKeyObserver: NSObjectProtocol?
+
+    @MainActor
+    var isVisible: Bool {
+        QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared()?.isVisible == true
+    }
 
     @MainActor
     func show(_ urls: [URL]) {
         self.urls = urls
         guard let panel = QLPreviewPanel.shared() else { return }
+        // 幂等登记 quickLook 源，即便宿主此前关闭清空也不失衡。
+        ShelfEvents.onModalSourceChanged?(.quickLook, true)
+        removeObservers()
+        closeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: panel,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.finishPresentation()
+            }
+        }
+        // QuickLook 按 Esc/空格常走 orderOut 而非 close；isVisible 可能晚于失焦通知置假，延后一拍复核确保及时回收。
+        resignKeyObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification,
+            object: panel,
+            queue: .main
+        ) { [weak self, weak panel] _ in
+            MainActor.assumeIsolated {
+                if panel?.isVisible != true {
+                    self?.finishPresentation()
+                    return
+                }
+                DispatchQueue.main.async { [weak self, weak panel] in
+                    guard panel?.isVisible != true else { return }
+                    self?.finishPresentation()
+                }
+            }
+        }
         panel.dataSource = self
         panel.reloadData()
         panel.makeKeyAndOrderFront(nil)
+        DispatchQueue.main.async { [weak self, weak panel] in
+            guard panel?.isVisible != true else { return }
+            self?.finishPresentation()
+        }
+    }
+
+    @MainActor
+    private func removeObservers() {
+        if let closeObserver {
+            NotificationCenter.default.removeObserver(closeObserver)
+            self.closeObserver = nil
+        }
+        if let resignKeyObserver {
+            NotificationCenter.default.removeObserver(resignKeyObserver)
+            self.resignKeyObserver = nil
+        }
+    }
+
+    @MainActor
+    private func finishPresentation() {
+        removeObservers()
+        ShelfEvents.onModalSourceChanged?(.quickLook, false)
     }
 
     func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {

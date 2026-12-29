@@ -199,7 +199,7 @@ struct SettingsAssistantForm: View {
         HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
             Text(String(localized: "~/.local/bin 尚未加入登录 PATH", bundle: .module))
                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-                .foregroundStyle(FluidTheme.ColorPalette.ACCENT)
+                .foregroundStyle(FluidTheme.Ink.error)
             Spacer(minLength: FluidTheme.Panel.ROW_HORIZONTAL_SPACING)
             SettingsActionButton(String(localized: "拷贝 export", bundle: .module)) {
                 copyCLINote(
@@ -213,10 +213,10 @@ struct SettingsAssistantForm: View {
     private var mcpRow: some View {
         let translocated = cliStatus == .appTranslocated || mcpPath.contains("/AppTranslocation/")
         let badge: (label: String, color: Color) = translocated
-            ? (String(localized: "临时目录", bundle: .module), FluidTheme.ColorPalette.ACCENT)
+            ? (String(localized: "临时目录", bundle: .module), FluidTheme.Ink.error)
             : (isMCPReadyForCopy
-                ? (String(localized: "可用", bundle: .module), FluidTheme.ColorPalette.RUNNING)
-                : (String(localized: "缺失", bundle: .module), FluidTheme.ColorPalette.ACCENT))
+                ? (String(localized: "可用", bundle: .module), FluidTheme.Ink.success)
+                : (String(localized: "缺失", bundle: .module), FluidTheme.Ink.error))
         return VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
             HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                 Text("CanopyMCP")
@@ -242,10 +242,10 @@ struct SettingsAssistantForm: View {
 
     private var skillRow: some View {
         let badge: (label: String, color: Color) = isSkillTranslocated
-            ? (String(localized: "临时目录", bundle: .module), FluidTheme.ColorPalette.ACCENT)
+            ? (String(localized: "临时目录", bundle: .module), FluidTheme.Ink.error)
             : (skillFileURL != nil
-                ? (String(localized: "已内置", bundle: .module), FluidTheme.ColorPalette.RUNNING)
-                : (String(localized: "缺失", bundle: .module), FluidTheme.ColorPalette.ACCENT))
+                ? (String(localized: "已内置", bundle: .module), FluidTheme.Ink.success)
+                : (String(localized: "缺失", bundle: .module), FluidTheme.Ink.error))
         return VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
             HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                 Text("SKILL.md")
@@ -315,7 +315,7 @@ struct SettingsAssistantForm: View {
                 if snapshot.detected {
                     AssistantStatusPill(
                         label: String(localized: "已检测到", bundle: .module),
-                        color: FluidTheme.ColorPalette.RUNNING
+                        color: FluidTheme.Ink.success
                     )
                 }
                 Spacer(minLength: 0)
@@ -539,15 +539,15 @@ struct SettingsAssistantForm: View {
     private func cliBadge(_ status: AssistantCLILinker.LinkStatus) -> (label: String, color: Color) {
         switch status {
         case .linked:
-            return (String(localized: "已链接", bundle: .module), FluidTheme.ColorPalette.RUNNING)
+            return (String(localized: "已链接", bundle: .module), FluidTheme.Ink.success)
         case .dangling:
-            return (String(localized: "失效", bundle: .module), FluidTheme.ColorPalette.ACCENT)
+            return (String(localized: "失效", bundle: .module), FluidTheme.Ink.error)
         case .conflict:
-            return (String(localized: "冲突", bundle: .module), FluidTheme.ColorPalette.ACCENT)
+            return (String(localized: "冲突", bundle: .module), FluidTheme.Ink.error)
         case .missingExecutable:
-            return (String(localized: "缺失", bundle: .module), FluidTheme.ColorPalette.ACCENT)
+            return (String(localized: "缺失", bundle: .module), FluidTheme.Ink.error)
         case .appTranslocated:
-            return (String(localized: "临时目录", bundle: .module), FluidTheme.ColorPalette.ACCENT)
+            return (String(localized: "临时目录", bundle: .module), FluidTheme.Ink.error)
         case .notLinked:
             return (String(localized: "未链接", bundle: .module), FluidTheme.Ink.caption)
         }
@@ -556,13 +556,13 @@ struct SettingsAssistantForm: View {
     private func skillBadge(_ status: AssistantSkillStatus) -> (label: String, color: Color) {
         switch status {
         case .installed:
-            return (String(localized: "已安装", bundle: .module), FluidTheme.ColorPalette.RUNNING)
+            return (String(localized: "已安装", bundle: .module), FluidTheme.Ink.success)
         case .dangling:
-            return (String(localized: "失效", bundle: .module), FluidTheme.ColorPalette.ACCENT)
+            return (String(localized: "失效", bundle: .module), FluidTheme.Ink.error)
         case .conflict:
-            return (String(localized: "冲突", bundle: .module), FluidTheme.ColorPalette.ACCENT)
+            return (String(localized: "冲突", bundle: .module), FluidTheme.Ink.error)
         case .appTranslocated:
-            return (String(localized: "临时目录", bundle: .module), FluidTheme.ColorPalette.ACCENT)
+            return (String(localized: "临时目录", bundle: .module), FluidTheme.Ink.error)
         case .unavailable:
             return (String(localized: "不可用", bundle: .module), FluidTheme.Ink.caption)
         case .notInstalled:
@@ -573,17 +573,17 @@ struct SettingsAssistantForm: View {
     private func mcpBadge(_ status: AssistantMCPStatus) -> (label: String, color: Color) {
         switch status {
         case .configured:
-            return (String(localized: "已配置", bundle: .module), FluidTheme.ColorPalette.RUNNING)
+            return (String(localized: "已配置", bundle: .module), FluidTheme.Ink.success)
         case .conflict:
-            return (String(localized: "冲突", bundle: .module), FluidTheme.ColorPalette.ACCENT)
+            return (String(localized: "冲突", bundle: .module), FluidTheme.Ink.error)
         case .invalidConfig:
-            return (String(localized: "配置异常", bundle: .module), FluidTheme.ColorPalette.ACCENT)
+            return (String(localized: "配置异常", bundle: .module), FluidTheme.Ink.error)
         case .symlinkedConfig:
-            return (String(localized: "软链只读", bundle: .module), FluidTheme.ColorPalette.ACCENT)
+            return (String(localized: "软链只读", bundle: .module), FluidTheme.Ink.error)
         case .missingExecutable:
-            return (String(localized: "缺失", bundle: .module), FluidTheme.ColorPalette.ACCENT)
+            return (String(localized: "缺失", bundle: .module), FluidTheme.Ink.error)
         case .appTranslocated:
-            return (String(localized: "临时目录", bundle: .module), FluidTheme.ColorPalette.ACCENT)
+            return (String(localized: "临时目录", bundle: .module), FluidTheme.Ink.error)
         case .notConfigured:
             return (String(localized: "未配置", bundle: .module), FluidTheme.Ink.caption)
         case .copyCommand, .copyJSON:

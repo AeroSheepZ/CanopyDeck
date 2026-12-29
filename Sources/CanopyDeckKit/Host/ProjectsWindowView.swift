@@ -90,6 +90,10 @@ public struct ProjectsWindowView: View {
         let loweredNeedle = needle.lowercased()
         let servicesByKey = Dictionary(grouping: snapshot.services, by: \.projectGroupKey)
         let exitsByKey = Dictionary(grouping: snapshot.recentExits, by: \.projectGroupKey)
+        let failureExitsByKey = Dictionary(
+            grouping: snapshot.recentExits.filter { $0.exitReason.isFailure },
+            by: \.projectGroupKey
+        )
         let projectIDs = Set(snapshot.projects.map(\.id))
 
         let filteredProjects = snapshot.projects.filter { project in
@@ -97,16 +101,16 @@ public struct ProjectsWindowView: View {
                 return false
             }
             let isRunning = servicesByKey[project.id] != nil
-            let hasExit = exitsByKey[project.id] != nil
+            let hasFailure = failureExitsByKey[project.id] != nil
             switch runFilter {
             case .all:
                 break
             case .running:
                 if !isRunning { return false }
             case .exited:
-                if !hasExit { return false }
+                if !hasFailure { return false }
             case .stopped:
-                if isRunning || hasExit { return false }
+                if isRunning || hasFailure { return false }
             }
             if let pmFilter, project.packageManager != pmFilter {
                 return false
@@ -137,6 +141,7 @@ public struct ProjectsWindowView: View {
             filteredExits = []
         } else {
             filteredExits = snapshot.recentExits.filter { exit in
+                if runFilter == .exited && !exit.exitReason.isFailure { return false }
                 if let pmFilter, exit.packageManager != pmFilter { return false }
                 if !loweredNeedle.isEmpty {
                     let matches = exit.projectName.lowercased().contains(loweredNeedle)
@@ -161,10 +166,14 @@ public struct ProjectsWindowView: View {
             servicesByKey[$0.id] == nil && !pinnedSet.contains($0.id)
         }
 
+        let failureExits = filteredExits.filter { $0.exitReason.isFailure }
+        let completedExits = filteredExits.filter { !$0.exitReason.isFailure }
+
         var validTargets: [SelectionTarget] = []
-        validTargets.append(contentsOf: filteredExits.map { .exit($0.serviceID) })
+        validTargets.append(contentsOf: failureExits.map { .exit($0.serviceID) })
         validTargets.append(contentsOf: orphanServices.map { .orphan($0.id) })
         validTargets.append(contentsOf: runningProjects.map { .project($0.id) })
+        validTargets.append(contentsOf: completedExits.map { .exit($0.serviceID) })
         validTargets.append(contentsOf: pinnedIdleProjects.map { .project($0.id) })
         validTargets.append(contentsOf: otherIdleProjects.map { .project($0.id) })
         validTargets.append(contentsOf: invalidCustomEntries.map { .invalidCustom($0.index) })
@@ -188,7 +197,9 @@ public struct ProjectsWindowView: View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 headerBar
-                    .padding(FluidTheme.Panel.CARD_PADDING)
+                    .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
+                    .padding(.top, embedded ? FluidTheme.Panel.PAGE_PADDING_TOP : FluidTheme.Panel.CARD_PADDING)
+                    .padding(.bottom, FluidTheme.Panel.CARD_PADDING)
                 if showDirectoryBar {
                     divider
                     directoryBar
@@ -213,7 +224,7 @@ public struct ProjectsWindowView: View {
                 }
                 divider
             }
-            .background(FluidTheme.ColorPalette.BACKGROUND)
+            .background(Color.clear)
             .zIndex(1)
 
             workbenchBody(data: data)
@@ -226,10 +237,17 @@ public struct ProjectsWindowView: View {
                     .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
                     .padding(.vertical, FluidTheme.Panel.SECTION_SPACING)
             }
-            .background(FluidTheme.ColorPalette.BACKGROUND)
+            .background(Color.clear)
             .zIndex(1)
         }
-        .background(FluidTheme.Canvas.page)
+        .background {
+            if !embedded {
+                ZStack {
+                    FluidTheme.Canvas.page
+                    PaperGrainOverlay()
+                }
+            }
+        }
         .frame(
             minWidth: embedded ? 0 : FluidTheme.Dimension.PROJECTS_WINDOW_MIN_WIDTH,
             minHeight: embedded ? 0 : FluidTheme.Dimension.PROJECTS_WINDOW_MIN_HEIGHT
@@ -388,7 +406,7 @@ public struct ProjectsWindowView: View {
         HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
             Image(systemName: "exclamationmark.triangle")
                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
-                .foregroundStyle(FluidTheme.ColorPalette.ACCENT)
+                .foregroundStyle(FluidTheme.ColorPalette.ACCENT_STRONG)
             Text("开发服务工具未启用或未运行，请在设置「工具」页检查状态。", bundle: .module)
                 .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
                 .foregroundStyle(FluidTheme.Ink.secondary)
@@ -427,8 +445,12 @@ public struct ProjectsWindowView: View {
                 .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
                 .frame(maxWidth: .infinity)
                 .frame(height: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT)
-                .background(FluidTheme.Surface.card)
+                .background(FluidTheme.Canvas.page)
                 .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                        .strokeBorder(FluidTheme.Surface.inputBorder, lineWidth: 1)
+                )
 
                 WorkbenchToolbarButton(
                     systemName: "plus",
@@ -584,24 +606,26 @@ public struct ProjectsWindowView: View {
             HStack(spacing: 0) {
                 sidebar(data: data)
                     .frame(width: embedded ? FluidTheme.Dimension.PROJECTS_LIST_WIDTH : FluidTheme.Dimension.PROJECTS_SIDEBAR_WIDTH)
-                    .background(FluidTheme.Canvas.subtlePane)
+                    .workbenchBackdrop(.sidebar)
                 verticalDivider
                 detailPane(data: data)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .background(FluidTheme.Canvas.page)
+                    .background(Color.clear)
             }
         }
     }
 
     private func sidebar(data: ViewData) -> some View {
-        ScrollView(.vertical, showsIndicators: true) {
+        let failures = data.filteredExits.filter { $0.exitReason.isFailure }
+        let completions = data.filteredExits.filter { !$0.exitReason.isFailure }
+        return ScrollView(.vertical, showsIndicators: true) {
             LazyVStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-                if !data.filteredExits.isEmpty {
-                    sidebarHeader(String(localized: "异常退出 (\(data.filteredExits.count))", bundle: .module))
-                    ForEach(data.filteredExits) { exit in
+                if !failures.isEmpty {
+                    sidebarHeader(String(localized: "异常退出 (\(failures.count))", bundle: .module))
+                    ForEach(failures) { exit in
                         sidebarRow(
                             selected: selection == .exit(exit.serviceID),
-                            dotColor: FluidTheme.ColorPalette.ACCENT,
+                            dotColor: FluidTheme.ColorPalette.ACCENT_STRONG,
                             title: exit.projectName,
                             subtitle: exit.script,
                             trailingBadge: ServicePresentationHelper.exitReasonBadge(exit),
@@ -616,13 +640,16 @@ public struct ProjectsWindowView: View {
                     let count = data.orphanServices.count + data.runningProjects.count
                     sidebarHeader(String(localized: "正在运行 (\(count))", bundle: .module))
                     ForEach(data.orphanServices) { service in
+                        let isOneShot = ProjectScriptClassifier.isOneShotTask(service.script, packageManager: service.packageManager)
                         let badge = service.ports.first.map { ":\($0.port)" }
-                            ?? (service.isStarting
-                                ? String(localized: "启动中", bundle: .module)
-                                : String(localized: "运行中", bundle: .module))
+                            ?? (isOneShot
+                                ? String(localized: "执行中", bundle: .module)
+                                : (service.isStarting
+                                    ? String(localized: "启动中", bundle: .module)
+                                    : String(localized: "运行中", bundle: .module)))
                         sidebarRow(
                             selected: selection == .orphan(service.id),
-                            dotColor: FluidTheme.ColorPalette.RUNNING,
+                            dotColor: FluidTheme.ColorPalette.RUNNING_STRONG,
                             title: service.projectName,
                             subtitle: service.script,
                             trailingBadge: badge,
@@ -633,18 +660,40 @@ public struct ProjectsWindowView: View {
                     }
                     ForEach(data.runningProjects) { project in
                         let running = data.servicesByKey[project.id] ?? []
-                        let badge = running.first?.ports.first.map { ":\($0.port)" }
-                            ?? (running.count > 1 ? "x\(running.count)" : project.packageManager.rawValue)
+                        let first = running.first
+                        let badge = first?.ports.first.map { ":\($0.port)" }
+                            ?? (running.count > 1
+                                ? "x\(running.count)"
+                                : (first.map { ProjectScriptClassifier.isOneShotTask($0.script, packageManager: $0.packageManager) } == true
+                                    ? String(localized: "执行中", bundle: .module)
+                                    : project.packageManager.rawValue))
                         let subtitle = running.map(\.script).joined(separator: ", ")
                         sidebarRow(
                             selected: selection == .project(project.id),
-                            dotColor: FluidTheme.ColorPalette.RUNNING,
+                            dotColor: FluidTheme.ColorPalette.RUNNING_STRONG,
                             title: project.name,
                             subtitle: subtitle,
                             trailingBadge: badge,
                             accentBadge: false
                         ) {
                             select(.project(project.id), data: data)
+                        }
+                    }
+                }
+
+                if !completions.isEmpty {
+                    sidebarHeader(String(localized: "已完成 (\(completions.count))", bundle: .module))
+                    ForEach(completions) { exit in
+                        sidebarRow(
+                            selected: selection == .exit(exit.serviceID),
+                            dotColor: FluidTheme.ColorPalette.RUNNING_STRONG,
+                            title: exit.projectName,
+                            subtitle: exit.script,
+                            trailingBadge: ServicePresentationHelper.exitReasonBadge(exit),
+                            accentBadge: false,
+                            positiveBadge: true
+                        ) {
+                            select(.exit(exit.serviceID), data: data)
                         }
                     }
                 }
@@ -687,7 +736,7 @@ public struct ProjectsWindowView: View {
                     ForEach(data.invalidCustomEntries, id: \.index) { entry in
                         sidebarRow(
                             selected: selection == .invalidCustom(entry.index),
-                            dotColor: FluidTheme.ColorPalette.ACCENT,
+                            dotColor: FluidTheme.ColorPalette.ACCENT_STRONG,
                             title: entry.spec.name.isEmpty ? entry.spec.id : entry.spec.name,
                             subtitle: PathDisplay.compact(entry.spec.workingDirectory),
                             trailingBadge: nil,
@@ -718,6 +767,7 @@ public struct ProjectsWindowView: View {
         subtitle: String?,
         trailingBadge: String?,
         accentBadge: Bool,
+        positiveBadge: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         ProjectsSidebarRow(
@@ -728,6 +778,7 @@ public struct ProjectsWindowView: View {
             subtitle: subtitle,
             trailingBadge: trailingBadge,
             accentBadge: accentBadge,
+            positiveBadge: positiveBadge,
             action: action
         )
     }
@@ -793,12 +844,14 @@ public struct ProjectsWindowView: View {
         let activeLogService = activeLogServiceID.flatMap { id in
             runningServices.first { $0.id == id }
         }
+        let failureExits = (runFilter == .all || runFilter == .exited) ? exitedServices.filter { $0.exitReason.isFailure } : []
+        let completedExits = runFilter == .all ? exitedServices.filter { !$0.exitReason.isFailure } : []
 
         return VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
                 HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                     Text(project.name)
-                        .font(.system(size: FluidTheme.Chrome.FACE_CARD_TITLE_FONT_SIZE + 2, weight: .semibold))
+                        .font(FluidTheme.Typography.heading(size: FluidTheme.Panel.PAGE_TITLE_FONT_SIZE - 5, weight: .medium))
                         .foregroundStyle(FluidTheme.Ink.primary)
                         .lineLimit(1)
                     if let pkg = project.packageName, pkg != project.name {
@@ -827,9 +880,9 @@ public struct ProjectsWindowView: View {
 
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_GAP) {
-                    if !exitedServices.isEmpty {
-                        detailSectionHeader(String(localized: "异常退出 (\(exitedServices.count))", bundle: .module))
-                        ForEach(exitedServices) { exit in
+                    if !failureExits.isEmpty {
+                        detailSectionHeader(String(localized: "异常退出 (\(failureExits.count))", bundle: .module))
+                        ForEach(failureExits) { exit in
                             exitInlineBar(exit)
                         }
                     }
@@ -842,6 +895,13 @@ public struct ProjectsWindowView: View {
                             }
                         }
                         .zIndex(hoveredRunningBarID != nil ? 10 : 0)
+                    }
+
+                    if !completedExits.isEmpty {
+                        detailSectionHeader(String(localized: "已完成 (\(completedExits.count))", bundle: .module))
+                        ForEach(completedExits) { exit in
+                            exitInlineBar(exit)
+                        }
                     }
 
                     ForEach(idleGroups, id: \.category) { group in
@@ -979,16 +1039,25 @@ public struct ProjectsWindowView: View {
     }
 
     private func exitInlineBar(_ exit: ExitedServiceRecord) -> some View {
+        let isFailure = exit.exitReason.isFailure
         let restarting = viewModel.busyKeys.contains("restart-exit:\(exit.serviceID)")
         let dismissing = viewModel.busyKeys.contains("dismiss-exit:\(exit.serviceID)")
         return HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
             Circle()
-                .fill(FluidTheme.ColorPalette.ACCENT)
+                .fill(isFailure ? FluidTheme.ColorPalette.ACCENT_STRONG : FluidTheme.ColorPalette.RUNNING_STRONG)
                 .frame(width: FluidTheme.Dimension.SERVICES_DOT_SIZE, height: FluidTheme.Dimension.SERVICES_DOT_SIZE)
             ServiceMicroBadge(text: exit.script, accent: false)
-            ServiceMicroBadge(text: ServicePresentationHelper.exitReasonBadge(exit), accent: true)
+            ServiceMicroBadge(
+                text: ServicePresentationHelper.exitReasonBadge(exit),
+                accent: isFailure,
+                positive: !isFailure
+            )
             Spacer(minLength: 0)
-            actionButton(String(localized: "重启", bundle: .module), prominent: true, disabled: restarting || dismissing) {
+            actionButton(
+                isFailure ? String(localized: "重启", bundle: .module) : String(localized: "重新运行", bundle: .module),
+                prominent: true,
+                disabled: restarting || dismissing
+            ) {
                 viewModel.restartExited(exit)
             }
             actionButton(String(localized: "忽略", bundle: .module), disabled: restarting || dismissing) {
@@ -998,28 +1067,37 @@ public struct ProjectsWindowView: View {
         .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
         .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING + 2)
         .background(
-            RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                .fill(FluidTheme.ColorPalette.ACCENT.opacity(FluidTheme.Dimension.SERVICES_AI_BADGE_OPACITY * 0.55))
+            RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                .fill(isFailure ? FluidTheme.Surface.terracottaTint : FluidTheme.Surface.sageTint)
         )
     }
 
     private func exitDetail(_ exit: ExitedServiceRecord) -> some View {
+        let isFailure = exit.exitReason.isFailure
         let restarting = viewModel.busyKeys.contains("restart-exit:\(exit.serviceID)")
         let dismissing = viewModel.busyKeys.contains("dismiss-exit:\(exit.serviceID)")
         return VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
                 HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                     Circle()
-                        .fill(FluidTheme.ColorPalette.ACCENT)
+                        .fill(isFailure ? FluidTheme.ColorPalette.ACCENT_STRONG : FluidTheme.ColorPalette.RUNNING_STRONG)
                         .frame(width: FluidTheme.Dimension.SERVICES_DOT_SIZE, height: FluidTheme.Dimension.SERVICES_DOT_SIZE)
                     Text(exit.projectName)
-                        .font(.system(size: FluidTheme.Chrome.FACE_CARD_TITLE_FONT_SIZE + 2, weight: .semibold))
+                        .font(FluidTheme.Typography.heading(size: FluidTheme.Panel.PAGE_TITLE_FONT_SIZE - 5, weight: .medium))
                         .foregroundStyle(FluidTheme.Ink.primary)
                         .lineLimit(1)
                     ServiceMicroBadge(text: exit.script, accent: false)
-                    ServiceMicroBadge(text: ServicePresentationHelper.exitReasonBadge(exit), accent: true)
+                    ServiceMicroBadge(
+                        text: ServicePresentationHelper.exitReasonBadge(exit),
+                        accent: isFailure,
+                        positive: !isFailure
+                    )
                     Spacer(minLength: 0)
-                    actionButton(String(localized: "重启", bundle: .module), prominent: true, disabled: restarting || dismissing) {
+                    actionButton(
+                        isFailure ? String(localized: "重启", bundle: .module) : String(localized: "重新运行", bundle: .module),
+                        prominent: true,
+                        disabled: restarting || dismissing
+                    ) {
                         viewModel.restartExited(exit)
                     }
                     actionButton(String(localized: "忽略", bundle: .module), disabled: restarting || dismissing) {
@@ -1051,10 +1129,10 @@ public struct ProjectsWindowView: View {
             VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_SPACING) {
                 HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
                     Circle()
-                        .fill(FluidTheme.ColorPalette.RUNNING)
+                        .fill(FluidTheme.ColorPalette.RUNNING_STRONG)
                         .frame(width: FluidTheme.Dimension.SERVICES_DOT_SIZE, height: FluidTheme.Dimension.SERVICES_DOT_SIZE)
                     Text(service.projectName)
-                        .font(.system(size: FluidTheme.Chrome.FACE_CARD_TITLE_FONT_SIZE + 2, weight: .semibold))
+                        .font(FluidTheme.Typography.heading(size: FluidTheme.Panel.PAGE_TITLE_FONT_SIZE - 5, weight: .medium))
                         .foregroundStyle(FluidTheme.Ink.primary)
                         .lineLimit(1)
                     ServiceMicroBadge(text: service.packageManager.rawValue, accent: false)
@@ -1094,7 +1172,7 @@ public struct ProjectsWindowView: View {
         VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_GAP) {
             HStack {
                 Text(entry.spec.name.isEmpty ? entry.spec.id : entry.spec.name)
-                    .font(.system(size: FluidTheme.Chrome.FACE_CARD_TITLE_FONT_SIZE + 2, weight: .semibold))
+                    .font(FluidTheme.Typography.heading(size: FluidTheme.Panel.PAGE_TITLE_FONT_SIZE - 5, weight: .medium))
                     .foregroundStyle(FluidTheme.Ink.primary)
                 Spacer(minLength: 0)
                 actionButton(String(localized: "删除", bundle: .module)) {
@@ -1143,6 +1221,8 @@ public struct ProjectsWindowView: View {
                         viewModel.copyURL(port.openURL)
                     }
                 }
+            } else if ProjectScriptClassifier.isOneShotTask(service.script, packageManager: service.packageManager) {
+                ServiceMicroBadge(text: String(localized: "执行中", bundle: .module), accent: false, positive: true)
             } else if service.isStarting {
                 Text("启动中", bundle: .module)
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
@@ -1193,8 +1273,8 @@ public struct ProjectsWindowView: View {
         .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
         .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING + 2)
         .background(
-            RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                .fill(FluidTheme.Surface.switchWell)
+            RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                .fill(FluidTheme.Surface.card)
         )
         .onHover { hovering in
             if hovering {
@@ -1207,20 +1287,24 @@ public struct ProjectsWindowView: View {
     }
 
     private func footerBar(filteredCount: Int) -> some View {
-        HStack {
-            Text(
-                snapshot.recentExits.isEmpty
-                    ? String(
-                        localized: "\(filteredCount) / \(snapshot.projects.count) 个项目 · \(snapshot.services.count) 个运行中 · \(scanDirectories.count) 个扫描目录 · \(customServices.count) 个自定义",
-                        bundle: .module
-                    )
-                    : String(
-                        localized: "\(filteredCount) / \(snapshot.projects.count) 个项目 · \(snapshot.services.count) 个运行中 · \(snapshot.recentExits.count) 个异常 · \(scanDirectories.count) 个扫描目录 · \(customServices.count) 个自定义",
-                        bundle: .module
-                    )
-            )
-            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
-            .foregroundStyle(FluidTheme.Ink.caption)
+        let failureCount = snapshot.recentExits.filter { $0.exitReason.isFailure }.count
+        let doneCount = snapshot.recentExits.filter { !$0.exitReason.isFailure }.count
+        var parts: [String] = [
+            String(localized: "\(filteredCount) / \(snapshot.projects.count) 个项目", bundle: .module),
+            String(localized: "\(snapshot.services.count) 个运行中", bundle: .module)
+        ]
+        if failureCount > 0 {
+            parts.append(String(localized: "\(failureCount) 个异常", bundle: .module))
+        }
+        if doneCount > 0 {
+            parts.append(String(localized: "\(doneCount) 个已完成", bundle: .module))
+        }
+        parts.append(String(localized: "\(scanDirectories.count) 个扫描目录", bundle: .module))
+        parts.append(String(localized: "\(customServices.count) 个自定义", bundle: .module))
+        return HStack {
+            Text(parts.joined(separator: " · "))
+                .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+                .foregroundStyle(FluidTheme.Ink.caption)
             Spacer(minLength: 0)
         }
     }
@@ -1234,6 +1318,7 @@ private struct ProjectsSidebarRow: View {
     let subtitle: String?
     let trailingBadge: String?
     let accentBadge: Bool
+    var positiveBadge: Bool = false
     let action: () -> Void
 
     @State private var isHovering = false
@@ -1265,19 +1350,20 @@ private struct ProjectsSidebarRow: View {
                 }
                 Spacer(minLength: 0)
                 if let trailingBadge, !trailingBadge.isEmpty {
-                    ServiceMicroBadge(text: trailingBadge, accent: accentBadge)
+                    ServiceMicroBadge(text: trailingBadge, accent: accentBadge, positive: positiveBadge)
                 }
             }
             .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
             .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
             .background(
-                RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                    .fill(selected ? FluidTheme.Surface.selected : (isHovering ? FluidTheme.Surface.action : Color.clear))
+                Capsule()
+                    .fill(selected ? FluidTheme.Surface.sageTint : (isHovering ? FluidTheme.Surface.action : Color.clear))
             )
-            .contentShape(Rectangle())
+            .contentShape(Capsule())
         }
         .buttonStyle(PressButtonStyle())
         .onHover { isHovering = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -1302,18 +1388,27 @@ private struct ScriptLaunchChipView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: FluidTheme.Dimension.SERVICES_SCRIPT_MAX_WIDTH, alignment: .leading)
+                if isDefault {
+                    Circle()
+                        .fill(FluidTheme.ColorPalette.RUNNING_STRONG)
+                        .frame(width: FluidTheme.Dimension.SERVICES_DEFAULT_DOT_SIZE, height: FluidTheme.Dimension.SERVICES_DEFAULT_DOT_SIZE)
+                        .accessibilityHidden(true)
+                }
             }
             .foregroundStyle(FluidTheme.Ink.primary)
             .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
             .padding(.vertical, FluidTheme.Panel.ACTION_CHIP_VERTICAL_PADDING + 1)
             .background(
-                RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                    .fill((isDefault || isHovering) ? FluidTheme.Surface.selected : FluidTheme.Surface.action)
+                Capsule().fill(
+                    (isDefault || isHovering) ? FluidTheme.Surface.sageTint : FluidTheme.Surface.card
+                )
             )
+            .contentShape(Capsule())
         }
         .buttonStyle(PressButtonStyle())
         .disabled(isStarting)
         .onHover { isHovering = $0 }
+        .accessibilityLabel(isDefault ? String(localized: "\(script)（默认）", bundle: .module) : script)
         .help(String(localized: "\(script)（右键可设为默认命令）", bundle: .module))
         .contextMenu {
             Button(String(localized: "启动", bundle: .module)) {
@@ -1347,20 +1442,19 @@ private struct WorkbenchActionButton: View {
                 .foregroundStyle(
                     disabled
                         ? FluidTheme.Ink.disabled
-                        : (prominent ? FluidTheme.ColorPalette.ON_ACCENT : FluidTheme.Ink.primary)
+                        : (prominent ? FluidTheme.ColorPalette.ON_BARK : FluidTheme.Ink.primary)
                 )
                 .lineLimit(1)
-                .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
+                .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING + 2)
                 .padding(.vertical, FluidTheme.Panel.ACTION_CHIP_VERTICAL_PADDING + 1)
                 .background(
-                    RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                        .fill(
-                            prominent && !disabled
-                                ? FluidTheme.ColorPalette.ACCENT
-                                : (isHovering && !disabled ? FluidTheme.Surface.selected : FluidTheme.Surface.action)
-                        )
+                    Capsule().fill(
+                        prominent && !disabled
+                            ? (isHovering ? FluidTheme.ColorPalette.BARK.opacity(0.90) : FluidTheme.ColorPalette.BARK)
+                            : (isHovering && !disabled ? FluidTheme.Surface.actionHover : FluidTheme.Surface.action)
+                    )
                 )
-                .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+                .contentShape(Capsule())
         }
         .fixedSize(horizontal: true, vertical: false)
         .buttonStyle(PressButtonStyle())
@@ -1395,14 +1489,13 @@ private struct WorkbenchToolbarButton: View {
             .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
             .frame(height: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT)
             .background(
-                RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                    .fill(
-                        isActive
-                            ? FluidTheme.Surface.selected
-                            : (isHovering && isEnabled ? FluidTheme.Surface.action : FluidTheme.Surface.card)
-                    )
+                Capsule().fill(
+                    isActive
+                        ? FluidTheme.Surface.sageTint
+                        : (isHovering && isEnabled ? FluidTheme.Surface.actionHover : FluidTheme.Surface.card)
+                )
             )
-            .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+            .contentShape(Capsule())
         }
         .fixedSize(horizontal: true, vertical: false)
         .buttonStyle(PressButtonStyle())
@@ -1428,14 +1521,12 @@ private struct WorkbenchFilterChip: View {
                 .frame(height: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT - 4)
                 .background {
                     if selected {
-                        RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                            .fill(FluidTheme.Surface.selected)
+                        Capsule().fill(FluidTheme.Surface.sageTint)
                     } else if isHovering {
-                        RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                            .fill(FluidTheme.Surface.action)
+                        Capsule().fill(FluidTheme.Surface.action)
                     }
                 }
-                .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+                .contentShape(Capsule())
         }
         .fixedSize(horizontal: true, vertical: false)
         .buttonStyle(PressButtonStyle())
@@ -1493,7 +1584,11 @@ private struct RunnerFilterMenu: View {
             .frame(height: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT)
             .background(
                 RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                    .fill(isHovering ? FluidTheme.Surface.action : FluidTheme.Surface.card)
+                    .fill(isHovering ? FluidTheme.Surface.actionHover : FluidTheme.Canvas.page)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                    .strokeBorder(FluidTheme.Surface.inputBorder, lineWidth: 1)
             )
             .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
         }

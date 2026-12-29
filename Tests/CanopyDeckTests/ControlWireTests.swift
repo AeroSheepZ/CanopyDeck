@@ -233,7 +233,7 @@ struct ControlWireTests {
         #expect(invalidLogsResp.error?.code == .invalidRequest)
     }
 
-    @Test("异常退出列表在 logs 关闭时剥离 errorTail，dismiss 受 stop 授权控制且协议 v6 往返一致")
+    @Test("退出记录列表在 logs 关闭时剥离 errorTail，dismiss 受 stop 授权控制且协议 v7 往返一致")
     @MainActor
     func testServiceExitsAndLogOptionsControlPlane() async throws {
         let exitRecord = ExitedServiceRecord(

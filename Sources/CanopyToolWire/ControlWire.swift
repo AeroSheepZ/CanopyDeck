@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 /// 控制面协议版本号。宿主、CLI 与 MCP 严格校验一致。
-public let CONTROL_PROTOCOL_VERSION = 6
+public let CONTROL_PROTOCOL_VERSION = 7
 
 /// 内置控制面插件与复合命令授权的唯一真源，避免宿主、MCP 与设置页各自硬编码规则。
 public enum BuiltInPluginIDs {
@@ -641,27 +641,41 @@ public struct ManagedService: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
-/// `ensureService` 的幂等返回：复用已有实例时 `reused == true`。
+/// `ensureService` 的幂等返回：复用已有实例时 `reused == true`；快速完成的一次性任务会填入 `completedExit` 且 `service.isRunning == false`。
 public struct ServiceEnsureResult: Codable, Sendable, Equatable {
     public var service: ManagedService
     public var reused: Bool
     public var logTail: [String]
+    public var completedExit: ExitedServiceRecord?
 
-    public init(service: ManagedService, reused: Bool, logTail: [String] = []) {
+    public init(
+        service: ManagedService,
+        reused: Bool,
+        logTail: [String] = [],
+        completedExit: ExitedServiceRecord? = nil
+    ) {
         self.service = service
         self.reused = reused
         self.logTail = logTail
+        self.completedExit = completedExit
     }
 }
 
-/// 异常退出原因分类；重接管非子进程无法 `waitpid` 时保持 `exitedUnknown` 且退出码/信号为空。
+/// 服务/任务退出原因分类：
+/// - `completed`：一次性任务（打包、检查与测试等）自然以退出码 0 结束。
+/// - `exitedNonZero` / `signaled` / `exitedUnknown`：非主动停止的异常退出。
 public enum ServiceExitReason: String, Codable, Sendable, Equatable {
+    case completed
     case exitedNonZero
     case signaled
     case exitedUnknown
+
+    public var isFailure: Bool {
+        self != .completed
+    }
 }
 
-/// 一条非主动停止导致的异常退出记录（按 `serviceID` 去重，仅保留最近若干条）。
+/// 一条服务或一次性任务的退出记录（含异常退出与自然完成，按 `serviceID` 去重，各自保留最近若干条）。
 public struct ExitedServiceRecord: Codable, Sendable, Equatable, Identifiable {
     public var id: String { serviceID }
     public var serviceID: String
@@ -681,6 +695,13 @@ public struct ExitedServiceRecord: Codable, Sendable, Equatable, Identifiable {
 
     public var projectGroupKey: String {
         customServiceID.map { "\(CustomServiceSpec.ID_PREFIX)\($0)" } ?? projectPath
+    }
+
+    public var durationSeconds: Int {
+        guard startedAt.isFinite, exitedAt.isFinite else { return 0 }
+        let delta = (exitedAt - startedAt).rounded()
+        guard delta > 0 else { return 0 }
+        return delta >= Double(Int.max) ? Int.max : Int(delta)
     }
 
     public init(
@@ -761,7 +782,7 @@ public struct ServiceLogTail: Codable, Sendable, Equatable {
     }
 }
 
-/// `CanopyServices` 向宿主推送的完整服务、项目与异常退出快照。
+/// `CanopyServices` 向宿主推送的完整服务、项目与退出记录快照。
 public struct ServicesSnapshot: Codable, Sendable, Equatable {
     public var scanDirectories: [String]
     public var projects: [ProjectSummary]

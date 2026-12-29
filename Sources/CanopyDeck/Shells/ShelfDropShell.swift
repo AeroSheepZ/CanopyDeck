@@ -16,6 +16,8 @@ final class ShelfDropShell {
     var onDismissShelf: (() -> Void)?
     /// 分享面板弹出/关闭时回调宿主调整 Popover 层级，避免遮挡系统分享面板。
     var onSharePresentationChanged: ((Bool) -> Void)?
+    /// 文件已放下并结束拖拽会话时回调宿主切回瞬态关闭监听。
+    var onDragCompleted: (() -> Void)?
 
     private static let POLL_INTERVAL: TimeInterval = 0.04
     private static let SUPPORTED_PASTEBOARD_TYPES: [NSPasteboard.PasteboardType] = [
@@ -40,6 +42,7 @@ final class ShelfDropShell {
     private var openedForDrag = false
     private var dropped = false
     private var sharePresenting = false
+    private var modalPresenting = false
     private var shake = DragShakeDetector()
     private let dragPasteboard = NSPasteboard(name: .drag)
 
@@ -81,6 +84,14 @@ final class ShelfDropShell {
         shake.reset()
     }
 
+    /// 通知拖拽轮询当前是否存在模态文件框或快速查看面板，避免点击子窗口时误收起 Popover。
+    func setModalPresenting(_ presenting: Bool) {
+        modalPresenting = presenting
+        if presenting {
+            cancelScheduledClose()
+        }
+    }
+
     private func poll() {
         let isPressed = (NSEvent.pressedMouseButtons & 1) != 0
         let changeCount = dragPasteboard.changeCount
@@ -97,7 +108,7 @@ final class ShelfDropShell {
             shake.reset()
 
             let clickedStatusIcon = statusItemFrame?()?.contains(point) == true
-            if isDragSession, activeFrame != nil, !sharePresenting, !startedInsidePanel, !clickedStatusIcon {
+            if isDragSession, activeFrame != nil, !sharePresenting, !modalPresenting, !startedInsidePanel, !clickedStatusIcon {
                 onDismissShelf?()
             }
             return
@@ -110,7 +121,7 @@ final class ShelfDropShell {
             contentDrag = false
             startedInsidePanel = false
             shake.reset()
-            if wasContentDrag, openedForDrag, !dropped, !sharePresenting {
+            if wasContentDrag, openedForDrag, !dropped, !sharePresenting, !modalPresenting {
                 scheduleClose()
             }
             return
@@ -151,9 +162,10 @@ final class ShelfDropShell {
     }
 
     private func noteDropLanded() {
-        dropped = true
-        openedForDrag = false
-        cancelScheduledClose()
+        resetSession()
+        contentDrag = false
+        startedInsidePanel = false
+        onDragCompleted?()
     }
 
     private func noteSharePresentation(_ presenting: Bool) {
@@ -170,7 +182,7 @@ final class ShelfDropShell {
             try? await Task.sleep(for: .seconds(FluidTheme.Timing.SHELF_CLOSE_DELAY))
             guard !Task.isCancelled, let self else { return }
             self.closeTask = nil
-            guard self.isDragSession, !self.dropped, !self.sharePresenting, !self.contentDrag else { return }
+            guard self.isDragSession, !self.dropped, !self.sharePresenting, !self.modalPresenting, !self.contentDrag else { return }
             self.onDismissShelf?()
         }
     }

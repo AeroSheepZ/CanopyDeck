@@ -17,38 +17,43 @@ enum MainWindowDestination: Hashable {
 @Observable
 final class MainWindowModel {
     var destination: MainWindowDestination
+    var isFullScreen: Bool = false
 
     init(destination: MainWindowDestination = .preferences) {
         self.destination = destination
     }
 }
 
-/// 菜单栏外壳的统一 L3 主工作台窗口（左侧半透导航轨 + 右侧实心清晰工作区）。
+/// 菜单栏外壳的统一 L3 主工作台窗口（左侧亚麻导航轨 + 右侧暖米纸面工作区）。
 @MainActor
 struct SettingsWindowView: View {
     var model: MainWindowModel
     var languageDraft: SettingsLanguageDraft
     var onboarding = PermissionOnboardingSession.shared
-    @State private var titlebarInset: CGFloat = 0
+
+    private var fullScreenTopExtra: CGFloat {
+        model.isFullScreen ? FluidTheme.Panel.CARD_PADDING : 0
+    }
 
     var body: some View {
         Group {
             if onboarding.shows {
-                VStack(spacing: 0) {
-                    Color.clear
-                        .frame(height: titlebarInset)
-                        .frame(maxWidth: .infinity)
-                    PermissionOnboardingView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                }
-                .background(FluidTheme.Canvas.page)
+                PermissionOnboardingView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .background {
+                        ZStack {
+                            FluidTheme.Canvas.page
+                            PaperGrainOverlay()
+                        }
+                        .ignoresSafeArea(edges: .top)
+                    }
             } else {
                 workspaceSplit
             }
         }
-        // 左侧导航轨透出底层 NSVisualEffectView(.sidebar)，右侧主区使用实心 Canvas.page 形成清晰层次。
-        .background(Color.clear)
-        .background(WindowTitlebarProbe(inset: $titlebarInset))
+        .background {
+            FluidTheme.Canvas.page.ignoresSafeArea(edges: .top)
+        }
         .frame(
             minWidth: FluidTheme.Dimension.MAIN_WINDOW_MIN_WIDTH,
             minHeight: FluidTheme.Dimension.MAIN_WINDOW_MIN_HEIGHT
@@ -62,91 +67,96 @@ struct SettingsWindowView: View {
                 .fill(FluidTheme.Surface.hairline)
                 .frame(width: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
                 .frame(maxHeight: .infinity)
+                .ignoresSafeArea(edges: .top)
             detailPane
+                .padding(.top, fullScreenTopExtra)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(FluidTheme.Canvas.page)
+                .background {
+                    ZStack {
+                        FluidTheme.Canvas.page
+                        PaperGrainOverlay()
+                    }
+                    .ignoresSafeArea(edges: .top)
+                }
         }
     }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // 为左上角系统交通灯预留安全带，且整段顶部保持透明可拖动。
-            Color.clear
-                .frame(height: max(titlebarInset, FluidTheme.Panel.CARD_PADDING))
-                .frame(maxWidth: .infinity)
-
-            VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_GAP) {
-                VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-                    navSectionLabel(String(localized: "工作台", bundle: .module))
-                    MainSidebarButton(
-                        title: String(localized: "开发服务", bundle: .module),
-                        systemImage: "play.rectangle.on.rectangle",
-                        selected: model.destination == .services
-                    ) {
-                        model.destination = .services
-                    }
-                }
-
-                Rectangle()
-                    .fill(FluidTheme.Surface.hairline)
-                    .frame(height: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
-
-                VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
-                    navSectionLabel(String(localized: "设置", bundle: .module))
-                    MainSidebarButton(
-                        title: String(localized: "通用", bundle: .module),
-                        systemImage: "slider.horizontal.3",
-                        selected: model.destination == .preferences
-                    ) {
-                        model.destination = .preferences
-                    }
-                    MainSidebarButton(
-                        title: String(localized: "工具", bundle: .module),
-                        systemImage: "square.grid.2x2",
-                        selected: model.destination == .tools
-                    ) {
-                        model.destination = .tools
-                    }
-                    MainSidebarButton(
-                        title: String(localized: "助手", bundle: .module),
-                        systemImage: "bubble.left.and.bubble.right",
-                        selected: model.destination == .assistant
-                    ) {
-                        model.destination = .assistant
-                    }
-                    MainSidebarButton(
-                        title: String(localized: "系统", bundle: .module),
-                        systemImage: "gearshape",
-                        selected: model.destination == .system
-                    ) {
-                        model.destination = .system
-                    }
+        // 依赖窗口原生顶部安全区（macOS 14/15 为 28pt，新系统为 32pt）避开交通灯；全屏隐藏标题栏时补回 12pt。
+        VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_GAP) {
+            VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                navSectionLabel(String(localized: "工作台", bundle: .module))
+                MainSidebarButton(
+                    title: String(localized: "开发服务", bundle: .module),
+                    systemImage: "play.rectangle.on.rectangle",
+                    selected: model.destination == .services
+                ) {
+                    model.destination = .services
                 }
             }
-            .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
-            .padding(.top, FluidTheme.Panel.SECTION_SPACING)
+
+            Rectangle()
+                .fill(FluidTheme.Surface.hairline)
+                .frame(height: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
+
+            VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                navSectionLabel(String(localized: "设置", bundle: .module))
+                MainSidebarButton(
+                    title: String(localized: "通用", bundle: .module),
+                    systemImage: "slider.horizontal.3",
+                    selected: model.destination == .preferences
+                ) {
+                    model.destination = .preferences
+                }
+                MainSidebarButton(
+                    title: String(localized: "工具", bundle: .module),
+                    systemImage: "square.grid.2x2",
+                    selected: model.destination == .tools
+                ) {
+                    model.destination = .tools
+                }
+                MainSidebarButton(
+                    title: String(localized: "助手", bundle: .module),
+                    systemImage: "bubble.left.and.bubble.right",
+                    selected: model.destination == .assistant
+                ) {
+                    model.destination = .assistant
+                }
+                MainSidebarButton(
+                    title: String(localized: "系统", bundle: .module),
+                    systemImage: "gearshape",
+                    selected: model.destination == .system
+                ) {
+                    model.destination = .system
+                }
+            }
 
             Spacer(minLength: 0)
         }
+        .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
+        .padding(.top, FluidTheme.Panel.PAGE_PADDING_TOP + fullScreenTopExtra)
         .frame(width: FluidTheme.Dimension.MAIN_NAV_SIDEBAR_WIDTH)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Color.clear)
+        .background {
+            ZStack {
+                FluidTheme.Canvas.subtlePane
+                PaperGrainOverlay()
+            }
+            .ignoresSafeArea(edges: .top)
+        }
     }
 
     private func navSectionLabel(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
+            .font(FluidTheme.Typography.heading(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE + 0.5, weight: .medium))
             .foregroundStyle(FluidTheme.Ink.caption)
             .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
             .padding(.bottom, 1)
     }
 
     private var detailPane: some View {
-        VStack(spacing: 0) {
-            // 与左侧导航轨保持同一顶部安全带高度，保证两栏基线对齐且可拖动区域完整。
-            Color.clear
-                .frame(height: max(titlebarInset, FluidTheme.Panel.CARD_PADDING))
-                .frame(maxWidth: .infinity)
+        // 与左侧导航轨共享同一原生顶部安全区（macOS 14/15 为 28pt，新系统为 32pt），右侧各页顶距统一为 PAGE_PADDING_TOP（6pt）。
+        Group {
             if model.destination == .services {
                 ProjectsWindowView(embedded: true)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -174,7 +184,7 @@ struct SettingsWindowView: View {
     }
 }
 
-/// 统一 `6pt` 圆角导航按钮，对齐菜单栏 Popover 顶部标签的悬停与选中态反馈。
+/// 自然有机风胶囊导航按钮，对齐菜单栏 Popover 顶部标签的悬停与选中态反馈。
 private struct MainSidebarButton: View {
     let title: String
     let systemImage: String
@@ -197,60 +207,13 @@ private struct MainSidebarButton: View {
             .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
             .padding(.vertical, FluidTheme.Panel.SECTION_SPACING)
             .background {
-                RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                    .fill(selected ? FluidTheme.Surface.selected : (isHovering ? FluidTheme.Surface.card : Color.clear))
+                Capsule()
+                    .fill(selected ? FluidTheme.Surface.sageTint : (isHovering ? FluidTheme.Surface.action : Color.clear))
             }
-            .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+            .contentShape(Capsule())
         }
         .buttonStyle(PressButtonStyle())
         .onHover { isHovering = $0 }
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-/// 标题藏起来之后，交通灯那一条仍占的高度。内容从它下面开始。
-private struct WindowTitlebarProbe: NSViewRepresentable {
-    @Binding var inset: CGFloat
-
-    func makeNSView(context: Context) -> Probe {
-        let view = Probe()
-        view.onInset = { value in
-            guard inset != value else { return }
-            inset = value
-        }
-        return view
-    }
-
-    func updateNSView(_ nsView: Probe, context: Context) {
-        nsView.onInset = { value in
-            guard inset != value else { return }
-            inset = value
-        }
-    }
-
-    final class Probe: NSView {
-        var onInset: ((CGFloat) -> Void)?
-        private var last: CGFloat?
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            publish()
-        }
-
-        override func layout() {
-            super.layout()
-            publish()
-        }
-
-        private func publish() {
-            guard let window else { return }
-            let band = window.frame.height - window.contentLayoutRect.height
-            guard last != band else { return }
-            last = band
-            let report = onInset
-            DispatchQueue.main.async {
-                report?(band)
-            }
-        }
     }
 }

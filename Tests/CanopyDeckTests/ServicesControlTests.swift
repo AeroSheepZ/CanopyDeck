@@ -7,7 +7,7 @@ import Testing
 
 @Suite("开发服务控制面与权限门控测试")
 struct ServicesControlTests {
-    @Test("控制协议 v5 服务载荷扁平 JSON 往返且不含 _0 包裹")
+    @Test("控制协议 v7 服务载荷扁平 JSON 往返且不含 _0 包裹")
     func testServicePayloadsFlatJSONRoundTrip() throws {
         let project = ProjectSummary(
             name: "demo-web",
@@ -1350,5 +1350,229 @@ struct ServicesControlTests {
         vm.expandedProjectKey = "running:\(ServicesViewModel.instanceKey(for: running))"
         vm.pruneStaleState(for: [], exits: [], projects: [project])
         #expect(vm.expandedProjectKey == nil)
+    }
+
+    @Test("一次性任务分类、durationSeconds 溢出防护与 completedExit 协议 v7 往返及日志脱敏")
+    @MainActor
+    func testOneShotTaskClassificationAndCompletedExitRecord() async throws {
+        #expect(ProjectScriptClassifier.isOneShotTask("build", packageManager: .pnpm))
+        #expect(ProjectScriptClassifier.isOneShotTask("build:prod", packageManager: .npm))
+        #expect(ProjectScriptClassifier.isOneShotTask("test", packageManager: .bun))
+        #expect(ProjectScriptClassifier.isOneShotTask("lint", packageManager: .yarn))
+        #expect(ProjectScriptClassifier.isOneShotTask("docker:build", packageManager: .npm))
+        #expect(ProjectScriptClassifier.isOneShotTask("build:ui", packageManager: .pnpm))
+        #expect(!ProjectScriptClassifier.isOneShotTask("dev", packageManager: .pnpm))
+        #expect(!ProjectScriptClassifier.isOneShotTask("start", packageManager: .npm))
+        #expect(!ProjectScriptClassifier.isOneShotTask("build", packageManager: .custom))
+        #expect(!ProjectScriptClassifier.isOneShotTask("build:watch", packageManager: .pnpm))
+        #expect(!ProjectScriptClassifier.isOneShotTask("build-watch", packageManager: .npm))
+        #expect(!ProjectScriptClassifier.isOneShotTask("test:watch", packageManager: .bun))
+        #expect(!ProjectScriptClassifier.isOneShotTask("tsc:watch", packageManager: .pnpm))
+        #expect(!ProjectScriptClassifier.isOneShotTask("lint:watch", packageManager: .yarn))
+        #expect(!ProjectScriptClassifier.isOneShotTask("build:serve", packageManager: .npm))
+        #expect(!ProjectScriptClassifier.isOneShotTask("build:dev", packageManager: .npm))
+        #expect(!ProjectScriptClassifier.isOneShotTask("build:preview", packageManager: .pnpm))
+        #expect(!ProjectScriptClassifier.isOneShotTask("dist:preview", packageManager: .npm))
+        #expect(!ProjectScriptClassifier.isOneShotTask("build:run", packageManager: .npm))
+        #expect(!ProjectScriptClassifier.isOneShotTask("app:build:watch", packageManager: .pnpm))
+        #expect(!ProjectScriptClassifier.isOneShotTask("docker", packageManager: .npm))
+        #expect(!ProjectScriptClassifier.isOneShotTask("docker:dev", packageManager: .npm))
+        #expect(!ProjectScriptClassifier.isOneShotTask("docker:build:up", packageManager: .npm))
+        #expect(!ProjectScriptClassifier.isOneShotTask("docker:build:run", packageManager: .npm))
+        #expect(!ProjectScriptClassifier.isOneShotTask("docker:build:compose", packageManager: .npm))
+        #expect(!ProjectScriptClassifier.isOneShotTask("test:ui", packageManager: .pnpm))
+        #expect(!ProjectScriptClassifier.isOneShotTask("test:e2e:ui", packageManager: .pnpm))
+        #expect(!ProjectScriptClassifier.isOneShotTask("e2e:ui", packageManager: .npm))
+        #expect(!ProjectScriptClassifier.isOneShotTask("storybook:build", packageManager: .npm))
+
+        let completed = ExitedServiceRecord(
+            serviceID: "build-01",
+            projectName: "demo",
+            projectPath: "/tmp/demo",
+            script: "build",
+            packageManager: .pnpm,
+            startedBy: .user,
+            startedAt: 100.0,
+            exitedAt: 112.4,
+            exitCode: 0,
+            signal: nil,
+            exitReason: .completed,
+            logPath: "/tmp/build-01.log",
+            errorTail: ["build ok"]
+        )
+        #expect(!completed.exitReason.isFailure)
+        #expect(completed.durationSeconds == 12)
+        #expect(ServiceExitReason.exitedNonZero.isFailure)
+        #expect(ServiceExitReason.signaled.isFailure)
+        #expect(ServiceExitReason.exitedUnknown.isFailure)
+
+        // 极端与非法时间戳不得触发 Int 强转崩溃。
+        let overflow = ExitedServiceRecord(
+            serviceID: "ovf",
+            projectName: "demo",
+            projectPath: "/tmp/demo",
+            script: "build",
+            packageManager: .pnpm,
+            startedBy: .user,
+            startedAt: 0,
+            exitedAt: 1e20,
+            exitCode: 0,
+            exitReason: .completed,
+            logPath: "/tmp/ovf.log"
+        )
+        #expect(overflow.durationSeconds == Int.max)
+
+        let negative = ExitedServiceRecord(
+            serviceID: "neg",
+            projectName: "demo",
+            projectPath: "/tmp/demo",
+            script: "build",
+            packageManager: .pnpm,
+            startedBy: .user,
+            startedAt: 200,
+            exitedAt: 100,
+            exitCode: 0,
+            exitReason: .completed,
+            logPath: "/tmp/neg.log"
+        )
+        #expect(negative.durationSeconds == 0)
+
+        let nanRecord = ExitedServiceRecord(
+            serviceID: "nan",
+            projectName: "demo",
+            projectPath: "/tmp/demo",
+            script: "build",
+            packageManager: .pnpm,
+            startedBy: .user,
+            startedAt: .nan,
+            exitedAt: .infinity,
+            exitCode: 0,
+            exitReason: .completed,
+            logPath: "/tmp/nan.log"
+        )
+        #expect(nanRecord.durationSeconds == 0)
+
+        let encoded = try JSONEncoder().encode(ControlResponse.success(id: "done-1", payload: .serviceExits([completed])))
+        let decoded = try JSONDecoder().decode(ControlResponse.self, from: encoded)
+        #expect(decoded.protocolVersion == 7)
+        if case .serviceExits(let items)? = decoded.payload {
+            #expect(items == [completed])
+        } else {
+            Issue.record("expected serviceExits payload")
+        }
+
+        // Fast-completed ServiceEnsureResult 协议往返及 logs 关闭时剥离 completedExit.errorTail。
+        let finishedService = ManagedService(
+            id: "build-01",
+            projectName: "demo",
+            projectPath: "/tmp/demo",
+            script: "build",
+            packageManager: .pnpm,
+            pid: 999,
+            pgid: 999,
+            startTimeSec: 100,
+            startTimeUsec: 0,
+            startedBy: .ai,
+            startedAt: 100,
+            ports: [],
+            logPath: "/tmp/build-01.log",
+            isRunning: false,
+            isStarting: false
+        )
+        let ensureResult = ServiceEnsureResult(
+            service: finishedService,
+            reused: false,
+            logTail: ["secret tail"],
+            completedExit: completed
+        )
+        let ensureResp = ControlResponse.success(id: "ens-1", payload: .serviceEnsure(ensureResult))
+        let ensureDecoded = try JSONDecoder().decode(ControlResponse.self, from: JSONEncoder().encode(ensureResp))
+        #expect(ensureDecoded == ensureResp)
+
+        let owner = BuiltInPluginIDs.services
+        let kernel = Kernel()
+        kernel.settingsProvider = {
+            UserSettings(assistantHiddenCommandIDs: [AssistantCommandPolicy.servicesLogs])
+        }
+        kernel.replaceCommands(owner: owner, with: [
+            CommandContribution(
+                id: AssistantCommandPolicy.servicesEnsure,
+                ownerID: owner,
+                title: "启动或复用服务",
+                systemImage: "play.circle",
+                requiresParameters: true
+            ) { _ in
+                CommandRunResult(message: "已完成 demo（build）", isFailure: false, serviceEnsure: ensureResult)
+            },
+            CommandContribution(
+                id: AssistantCommandPolicy.servicesRestart,
+                ownerID: owner,
+                title: "重启服务",
+                systemImage: "arrow.triangle.2.circlepath",
+                requiresParameters: true
+            ) { _ in
+                CommandRunResult(message: "已完成 demo（build）", isFailure: false, serviceEnsure: ensureResult)
+            },
+            CommandContribution(
+                id: AssistantCommandPolicy.servicesStop,
+                ownerID: owner,
+                title: "停止服务",
+                systemImage: "stop.circle",
+                requiresParameters: true
+            ) { _ in
+                CommandRunResult(message: "ok", isFailure: false)
+            },
+            CommandContribution(
+                id: AssistantCommandPolicy.servicesLogs,
+                ownerID: owner,
+                title: "读取服务日志",
+                systemImage: "doc.text",
+                requiresParameters: true
+            ) { _ in
+                CommandRunResult(message: "ok", isFailure: false)
+            }
+        ])
+        let redactedResp = await KernelControlServer.handle(
+            request: ControlRequest(id: "ens-redacted", op: .ensureService(project: "demo", script: "build", source: .ai)),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        #expect(redactedResp.ok)
+        if case .serviceEnsure(let payload)? = redactedResp.payload {
+            #expect(payload.service.isRunning == false)
+            #expect(payload.logTail.isEmpty)
+            #expect(payload.completedExit?.errorTail.isEmpty == true)
+        } else {
+            Issue.record("expected redacted serviceEnsure payload")
+        }
+
+        let redactedRestartResp = await KernelControlServer.handle(
+            request: ControlRequest(id: "rst-redacted", op: .restartService(serviceID: "build-01")),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        #expect(redactedRestartResp.ok)
+        if case .serviceEnsure(let payload)? = redactedRestartResp.payload {
+            #expect(payload.service.isRunning == false)
+            #expect(payload.logTail.isEmpty)
+            #expect(payload.completedExit?.errorTail.isEmpty == true)
+        } else {
+            Issue.record("expected redacted restart serviceEnsure payload")
+        }
+
+        // 配对正例：开放 services.logs 时必须完整保留 logTail 与 completedExit.errorTail。
+        kernel.settingsProvider = { UserSettings() }
+        let allowedResp = await KernelControlServer.handle(
+            request: ControlRequest(id: "ens-allowed", op: .ensureService(project: "demo", script: "build", source: .ai)),
+            kernel: kernel,
+            appVersion: "vtest"
+        )
+        #expect(allowedResp.ok)
+        if case .serviceEnsure(let payload)? = allowedResp.payload {
+            #expect(payload.logTail == ["secret tail"])
+            #expect(payload.completedExit?.errorTail == ["build ok"])
+        } else {
+            Issue.record("expected unredacted serviceEnsure payload")
+        }
     }
 }

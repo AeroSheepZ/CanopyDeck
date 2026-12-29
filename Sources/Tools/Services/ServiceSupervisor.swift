@@ -659,7 +659,7 @@ final class ServiceSupervisor: @unchecked Sendable {
         knownServicePIDs.insert(pid)
         exitStatusByPID.removeValue(forKey: pid)
         recordsByID[id] = record
-        // 启动瞬间即清除旧退出记录，避免 5 秒端口等待窗内同时展示「正在运行」与「异常退出」。
+        // 启动瞬间即清除旧退出记录，避免 5 秒端口等待窗内同时展示「正在运行」与旧退出状态。
         exitStore.dismiss(serviceID: id)
         launchingIDs.insert(id)
         stateLock.unlock()
@@ -691,11 +691,14 @@ final class ServiceSupervisor: @unchecked Sendable {
             let groupState = groupSnap.groups[record.pgid]
             guard isRecordAlive(record, groupState: groupState, enumeratedOK: groupSnap.enumeratedOK, isLaunching: true) else {
                 reapExitedChildren()
-                let tail = logReader.readTailLines(from: logURL.path, maxLines: ServiceExitStore.ERROR_TAIL_LINES)
+                let tail = ServiceExitStore.capErrorTail(
+                    logReader.readTailLines(from: logURL.path, maxLines: ServiceExitStore.ERROR_TAIL_LINES)
+                )
+                let isOneShot = ProjectScriptClassifier.isOneShotTask(trimmedScript, packageManager: project.packageManager)
                 stateLock.lock()
                 recordsByID.removeValue(forKey: id)
                 let status = exitStatusByPID.removeValue(forKey: pid)
-                _ = exitStore.recordExit(
+                let recordedExit = exitStore.recordExit(
                     serviceID: id,
                     projectName: project.name,
                     projectPath: project.path,
@@ -710,6 +713,39 @@ final class ServiceSupervisor: @unchecked Sendable {
                     customServiceID: project.customServiceID
                 )
                 stateLock.unlock()
+                if isOneShot, status?.signal == nil, status?.exitCode == 0, let completedRecord = recordedExit, completedRecord.exitReason == .completed {
+                    stateLock.lock()
+                    let previousLastUsed = lastUsedByProject[project.id]
+                    stateLock.unlock()
+                    touchProjectLastUsed(project.id, at: now)
+                    guard saveState() else {
+                        stateLock.lock()
+                        // 仅当未有并发脚本写入更新时间戳时才回滚内存态与 cachedProjects 排序。
+                        if lastUsedByProject[project.id] == now {
+                            if let previousLastUsed {
+                                lastUsedByProject[project.id] = previousLastUsed
+                                for index in cachedProjects.indices where cachedProjects[index].id == project.id {
+                                    cachedProjects[index].lastUsedAt = previousLastUsed
+                                }
+                            } else {
+                                lastUsedByProject.removeValue(forKey: project.id)
+                                for index in cachedProjects.indices where cachedProjects[index].id == project.id {
+                                    cachedProjects[index].lastUsedAt = 0
+                                }
+                            }
+                            cachedProjects.sort(by: Self.projectSortOrder)
+                        }
+                        stateLock.unlock()
+                        _ = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
+                        return .failure(ProcessLocalization.string("无法持久化已完成任务状态 %@", bundle: .module, project.name))
+                    }
+                    let managed = makeManagedService(record: record, ports: [], isStarting: false, isRunning: false)
+                    let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
+                    return .ok(
+                        ServiceEnsureResult(service: managed, reused: false, logTail: tail, completedExit: completedRecord),
+                        versioned
+                    )
+                }
                 _ = saveState()
                 let tailText = tail.isEmpty ? "" : "\n" + tail.joined(separator: "\n")
                 return .failure(
@@ -1063,11 +1099,11 @@ final class ServiceSupervisor: @unchecked Sendable {
         let removed = exitStore.dismiss(serviceID: trimmedID)
         stateLock.unlock()
         guard removed else {
-            return .failure(ProcessLocalization.string("未找到对应异常退出记录", bundle: .module))
+            return .failure(ProcessLocalization.string("未找到对应退出记录", bundle: .module))
         }
         _ = saveState()
         let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
-        return .ok(ProcessLocalization.string("已忽略异常退出记录", bundle: .module), versioned)
+        return .ok(ProcessLocalization.string("已忽略退出记录", bundle: .module), versioned)
     }
 
     private func acquireServiceLock(_ serviceID: String) {
@@ -1263,7 +1299,7 @@ final class ServiceSupervisor: @unchecked Sendable {
         }
     }
 
-    private func makeManagedService(record: PersistedServiceRecord, ports: [ListeningPort], isStarting: Bool) -> ManagedService {
+    private func makeManagedService(record: PersistedServiceRecord, ports: [ListeningPort], isStarting: Bool, isRunning: Bool = true) -> ManagedService {
         ManagedService(
             id: record.id,
             projectName: record.projectName,
@@ -1279,7 +1315,7 @@ final class ServiceSupervisor: @unchecked Sendable {
             ports: ports,
             openURL: ports.first?.openURL,
             logPath: record.logPath,
-            isRunning: true,
+            isRunning: isRunning,
             isStarting: isStarting,
             customServiceID: record.customServiceID
         )

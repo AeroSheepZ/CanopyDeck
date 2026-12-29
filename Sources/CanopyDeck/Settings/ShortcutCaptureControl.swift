@@ -23,9 +23,14 @@ struct ShortcutCaptureControl: View {
                     .foregroundStyle(FluidTheme.Ink.primary)
                     .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
                     .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
-                    .background(FluidTheme.Surface.selected)
-                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+                    .background(FluidTheme.Canvas.page)
+                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                            .strokeBorder(FluidTheme.ColorPalette.RUNNING_STRONG, lineWidth: 1.5)
+                    )
                     .opacity(recording ? 1 : 0)
+                    .accessibilityHidden(!recording)
                 Group {
                     if symbols.isEmpty {
                         Text(placeholder)
@@ -36,9 +41,13 @@ struct ShortcutCaptureControl: View {
                     }
                 }
                 .opacity(recording ? 0 : 1)
+                .accessibilityHidden(recording)
             }
         }
         .buttonStyle(PressButtonStyle())
+        .accessibilityLabel(recording
+            ? String(localized: "请按快捷键", bundle: .module)
+            : (symbols.isEmpty ? placeholder : symbols.joined(separator: " ")))
         .onDisappear { end() }
     }
 

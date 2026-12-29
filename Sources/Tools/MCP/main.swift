@@ -599,13 +599,13 @@ enum CanopyMCPMain {
         }
         if openIDs.contains("com.canopydeck.plugin.services.refresh") {
             tools.append(tool("list_services", ProcessLocalization.string("列出运行中的受管开发服务及端口", bundle: .module), [:]))
-            tools.append(tool("list_service_exits", ProcessLocalization.string("列出最近异常退出的受管开发服务", bundle: .module), [:]))
+            tools.append(tool("list_service_exits", ProcessLocalization.string("列出最近异常退出或已完成的一次性开发任务", bundle: .module), [:]))
             tools.append(tool("list_projects", ProcessLocalization.string("列出已扫描项目与已登记自定义服务", bundle: .module), [
                 "query": ["type": "string"]
             ]))
         }
         if openIDs.contains("com.canopydeck.plugin.services.ensure") {
-            tools.append(tool("ensure_service", ProcessLocalization.string("幂等启动或复用开发服务（已运行时直接返回复用实例）", bundle: .module), [
+            tools.append(tool("ensure_service", ProcessLocalization.string("幂等启动或复用开发服务（快速完成的一次性任务返回 completedExit 且 service.isRunning=false）", bundle: .module), [
                 "project": ["type": "string"],
                 "script": ["type": "string"]
             ], required: ["project", "script"]))
@@ -637,7 +637,7 @@ enum CanopyMCPMain {
             tools.append(tool("stop_service", description, properties, required: required))
         }
         if allowsServiceStop {
-            tools.append(tool("dismiss_service_exit", ProcessLocalization.string("忽略指定服务的异常退出记录", bundle: .module), [
+            tools.append(tool("dismiss_service_exit", ProcessLocalization.string("忽略指定服务的退出记录（异常或已完成）", bundle: .module), [
                 "serviceID": ["type": "string"]
             ], required: ["serviceID"]))
         }

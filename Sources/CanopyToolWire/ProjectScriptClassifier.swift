@@ -39,6 +39,28 @@ public enum ProjectScriptClassifier {
         scriptRank(script) != Int.max
     }
 
+    private static let DAEMON_TASK_TOKENS: Set<String> = [
+        "watch", "serve", "dev", "start", "storybook", "preview", "up", "run", "compose"
+    ]
+
+    /// 打包、构建、测试与检查类脚本视为一次性任务（排除 watch/serve/dev/preview/up/run/compose 及 test:ui 等常驻服务脚本），退出码为 0 时保留完成记录供查看耗时与日志。
+    public static func isOneShotTask(_ script: String, packageManager: PackageManagerKind = .npm) -> Bool {
+        if packageManager == .custom { return false }
+        let lowered = script.lowercased()
+        let tokens = lowered.split { $0 == ":" || $0 == "-" || $0 == "_" }.map(String.init)
+        if tokens.contains(where: { DAEMON_TASK_TOKENS.contains($0) }) {
+            return false
+        }
+        let kind = category(for: script)
+        if kind == .check && tokens.contains("ui") {
+            return false
+        }
+        if kind == .build && tokens.contains("docker") && !tokens.contains(where: { $0 == "build" || $0 == "pack" || $0 == "package" }) {
+            return false
+        }
+        return kind == .build || kind == .check
+    }
+
     public static func hasLaunchScript(_ project: ProjectSummary) -> Bool {
         project.packageManager == .custom || project.scripts.contains(where: isLaunchScript)
     }

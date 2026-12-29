@@ -81,7 +81,7 @@ enum ServicesToolMain {
                 ),
                 ToolCommandSpec(
                     id: exitDismissCommandID,
-                    title: ProcessLocalization.string("忽略异常退出", bundle: .module),
+                    title: ProcessLocalization.string("忽略退出记录", bundle: .module),
                     systemImage: "checkmark.circle",
                     listed: false,
                     requiresParameters: true
@@ -98,6 +98,7 @@ enum ServicesToolMain {
                     id: panelID,
                     title: ProcessLocalization.string("开发服务", bundle: .module),
                     systemImage: "play.rectangle.on.rectangle",
+                    toolbarCommandID: refreshCommandID,
                     services: true
                 )
             ]
@@ -300,9 +301,14 @@ enum ServicesToolMain {
             }
             switch supervisor.ensure(projectQuery: paths[0], script: paths[1], source: source, isStopping: { stopFlag.isStopping }) {
             case .ok(let ensured, let versioned):
-                let message = ensured.reused
-                    ? ProcessLocalization.string("已复用 %@（%@）", bundle: .module, ensured.service.projectName, ensured.service.script)
-                    : ProcessLocalization.string("已启动 %@（%@）", bundle: .module, ensured.service.projectName, ensured.service.script)
+                let message: String
+                if ensured.reused {
+                    message = ProcessLocalization.string("已复用 %@（%@）", bundle: .module, ensured.service.projectName, ensured.service.script)
+                } else if ensured.completedExit != nil {
+                    message = ProcessLocalization.string("已完成 %@（%@）", bundle: .module, ensured.service.projectName, ensured.service.script)
+                } else {
+                    message = ProcessLocalization.string("已启动 %@（%@）", bundle: .module, ensured.service.projectName, ensured.service.script)
+                }
                 let sent = state.emitResult(
                     requestID: requestID,
                     message: message,
@@ -343,7 +349,9 @@ enum ServicesToolMain {
             }
             switch supervisor.restart(serviceID: serviceID, isStopping: { stopFlag.isStopping }) {
             case .ok(let ensured, let versioned):
-                let message = ProcessLocalization.string("已重启 %@（%@）", bundle: .module, ensured.service.projectName, ensured.service.script)
+                let message = ensured.completedExit != nil
+                    ? ProcessLocalization.string("已完成 %@（%@）", bundle: .module, ensured.service.projectName, ensured.service.script)
+                    : ProcessLocalization.string("已重启 %@（%@）", bundle: .module, ensured.service.projectName, ensured.service.script)
                 _ = state.emitResult(
                     requestID: requestID,
                     message: message,
@@ -577,7 +585,7 @@ private final class PublishedState: @unchecked Sendable {
         let services = snapshot.services
         let exits = snapshot.recentExits
         if services.isEmpty && exits.isEmpty {
-            // 空闲且无异常退出时保持 indicator 为空，不制造菜单栏噪音。
+            // 空闲且无退出记录时保持 indicator 为空，不制造菜单栏噪音。
             return ToolStatusLine(
                 id: ServicesToolMain.statusID,
                 text: ProcessLocalization.string("开发服务", bundle: .module),
@@ -588,18 +596,24 @@ private final class PublishedState: @unchecked Sendable {
             )
         }
         var readings = services.map { service in
+            let isOneShot = ProjectScriptClassifier.isOneShotTask(service.script, packageManager: service.packageManager)
             let value = service.ports.first.map { ":\($0.port)" }
-                ?? (service.isStarting
-                    ? ProcessLocalization.string("启动中", bundle: .module)
-                    : ProcessLocalization.string("运行中", bundle: .module))
+                ?? (isOneShot
+                    ? ProcessLocalization.string("执行中", bundle: .module)
+                    : (service.isStarting
+                        ? ProcessLocalization.string("启动中", bundle: .module)
+                        : ProcessLocalization.string("运行中", bundle: .module)))
             return ToolReading(
                 label: "\(service.projectName) (\(service.script))",
                 value: value
             )
         }
+        let failures = exits.filter { $0.exitReason.isFailure }
         for exit in exits {
             let reasonText: String
             switch exit.exitReason {
+            case .completed:
+                reasonText = ProcessLocalization.string("已完成 %llds", bundle: .module, exit.durationSeconds)
             case .exitedNonZero:
                 reasonText = "exit \(exit.exitCode ?? -1)"
             case .signaled:
@@ -612,16 +626,22 @@ private final class PublishedState: @unchecked Sendable {
                 value: reasonText
             ))
         }
-        let hasWarning = !exits.isEmpty
+        let hasWarning = !failures.isEmpty
+        let text: String
+        if hasWarning {
+            text = ProcessLocalization.string("开发服务（异常退出 %lld）", bundle: .module, failures.count)
+        } else if !services.isEmpty {
+            text = ProcessLocalization.string("运行中的开发服务", bundle: .module)
+        } else {
+            text = ProcessLocalization.string("开发服务（已完成 %lld）", bundle: .module, exits.count)
+        }
         return ToolStatusLine(
             id: ServicesToolMain.statusID,
-            text: hasWarning
-                ? ProcessLocalization.string("开发服务（异常退出 %lld）", bundle: .module, exits.count)
-                : ProcessLocalization.string("运行中的开发服务", bundle: .module),
+            text: text,
             systemImage: "play.rectangle.on.rectangle",
             level: hasWarning ? .warning : .quiet,
             readings: readings,
-            // L1 仅显示真实运行中服务数；空闲无运行时保持安静，异常退出在 Popover 与 canopy status 中提示。
+            // L1 仅显示真实运行中服务数；空闲无运行时保持安静，异常退出与已完成任务在 Popover 与 canopy status 中提示。
             indicator: services.isEmpty ? "" : "\(services.count)"
         )
     }

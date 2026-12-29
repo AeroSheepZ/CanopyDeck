@@ -222,7 +222,7 @@ public struct DeckContentView: View {
                 if !status.indicator.isEmpty {
                     Text(singleLine(status.indicator))
                         .font(.system(size: FluidTheme.Panel.READOUT_VALUE_FONT_SIZE, weight: .semibold, design: .rounded))
-                        .foregroundStyle(status.level.usesAccent ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary)
+                        .foregroundStyle(status.level.usesAccent ? FluidTheme.Ink.error : FluidTheme.Ink.primary)
                         .lineLimit(1)
                 }
             }
@@ -370,7 +370,7 @@ private struct CommandRunButton: View {
                     if let line = caption {
                         Text(line)
                             .font(.system(size: FluidTheme.Chrome.FACE_CARD_CAPTION_FONT_SIZE))
-                            .foregroundStyle(noteIsFailure && note != nil ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.caption)
+                            .foregroundStyle(noteIsFailure && note != nil ? FluidTheme.Ink.error : FluidTheme.Ink.caption)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -551,6 +551,7 @@ private struct FinderCommandCard: View {
         Image(nsImage: NSWorkspace.shared.icon(forFile: path))
             .resizable()
             .frame(width: side, height: side)
+            .accessibilityHidden(true)
     }
 }
 
@@ -588,8 +589,12 @@ public struct CommandKeycaps: View {
                     .foregroundStyle(FluidTheme.Ink.primary)
                     .padding(.horizontal, FluidTheme.Panel.KEYCAP_HORIZONTAL_PADDING)
                     .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
-                    .background(FluidTheme.Surface.action)
-                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous))
+                    .background(FluidTheme.Canvas.page)
+                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS - 2, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS - 2, style: .continuous)
+                            .strokeBorder(FluidTheme.Surface.inputBorder, lineWidth: 1)
+                    )
             }
         }
     }
@@ -606,7 +611,7 @@ struct StatusLineView: View {
         HStack(alignment: .center, spacing: FluidTheme.Chrome.COMPACT_STATUS_ICON_SPACING) {
             Image(systemName: status.systemImage)
                 .font(.system(size: FluidTheme.Chrome.COMPACT_STATUS_ICON_FONT_SIZE, weight: .medium))
-                .foregroundStyle(status.level.usesAccent ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary)
+                .foregroundStyle(status.level.usesAccent ? FluidTheme.ColorPalette.ACCENT_STRONG : FluidTheme.Ink.primary)
             if lines.count > 1 {
                 VStack(alignment: .leading, spacing: FluidTheme.Chrome.COMPACT_STATUS_LINE_SPACING) {
                     ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
@@ -643,12 +648,14 @@ struct DeckChip: View {
     let selected: Bool
     let action: () -> Void
 
+    @State private var isHovering = false
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
                 if let systemImage {
                     Image(systemName: systemImage)
-                        .foregroundStyle(warning ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary)
+                        .foregroundStyle(warning ? FluidTheme.Ink.error : FluidTheme.Ink.primary)
                 }
                 Text(title)
                     .lineLimit(1)
@@ -664,14 +671,16 @@ struct DeckChip: View {
                 }
             }
             .font(.system(size: FluidTheme.Chrome.FACE_STATUS_TEXT_FONT_SIZE, weight: .medium))
-            .foregroundStyle(warning ? FluidTheme.ColorPalette.ACCENT : (selected ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary))
+            .foregroundStyle(warning ? FluidTheme.Ink.error : (selected ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary))
             .padding(.horizontal, FluidTheme.Chrome.WING_STATUS_HORIZONTAL_PADDING)
             .padding(.vertical, FluidTheme.Chrome.WING_STATUS_VERTICAL_PADDING)
-            .background(selected ? FluidTheme.Surface.selected : Color.clear)
+            .background(selected ? FluidTheme.Surface.sageTint : (isHovering ? FluidTheme.Surface.action : Color.clear))
             .clipShape(Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(PressButtonStyle())
+        .onHover { isHovering = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -792,7 +801,7 @@ private struct StatusFigureRow: View {
     }
 
     private func coreBars(_ fractions: [Double], accent: Bool) -> some View {
-        let color = accent ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary
+        let color = accent ? FluidTheme.ColorPalette.ACCENT_STRONG : FluidTheme.Ink.primary
         return HStack(alignment: .bottom, spacing: FluidTheme.Panel.CORE_BAR_SPACING) {
             ForEach(Array(fractions.enumerated()), id: \.offset) { _, fraction in
                 let clamped = min(max(fraction, 0), 1)
@@ -812,7 +821,7 @@ private struct StatusFigureRow: View {
 
     private func meterBar(fraction: Double, accent: Bool) -> some View {
         let clamped = min(max(fraction, 0), 1)
-        let color = accent ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary
+        let color = accent ? FluidTheme.ColorPalette.ACCENT_STRONG : FluidTheme.Ink.primary
         return Capsule()
             .fill(FluidTheme.Surface.meterTrack)
             .overlay(alignment: .leading) {
@@ -846,13 +855,13 @@ private struct StatusFigureRow: View {
     private func segmentColor(index: Int, accent: Bool) -> Color {
         switch index {
         case 0:
-            return accent ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary
+            return accent ? FluidTheme.ColorPalette.ACCENT_STRONG : FluidTheme.Ink.primary
         case 1:
             return FluidTheme.Ink.disabled
         default:
             return accent
                 ? FluidTheme.Ink.primary
-                : FluidTheme.ColorPalette.ACCENT
+                : FluidTheme.ColorPalette.ACCENT_STRONG
         }
     }
 }
@@ -863,7 +872,7 @@ private struct StatusSparkline: View {
     var height: CGFloat = FluidTheme.Panel.WAVE_CHART_HEIGHT
 
     var body: some View {
-        let color = warning ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary
+        let color = warning ? FluidTheme.ColorPalette.ACCENT_STRONG : FluidTheme.Ink.primary
         GeometryReader { proxy in
             let points = points(in: proxy.size)
             ZStack {

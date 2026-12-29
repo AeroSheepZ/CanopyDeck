@@ -55,7 +55,7 @@ struct PermissionOnboardingView: View {
             stepRail
             VStack(alignment: .leading, spacing: PermissionOnboardingMetrics.TITLE_BODY_GAP) {
                 Text(step.title)
-                    .font(.system(size: PermissionOnboardingMetrics.TITLE_FONT_SIZE, weight: .semibold))
+                    .font(FluidTheme.Typography.heading(size: PermissionOnboardingMetrics.TITLE_FONT_SIZE, weight: .medium))
                     .foregroundStyle(FluidTheme.Ink.primary)
                 Text(step.explanation)
                     .font(.system(size: PermissionOnboardingMetrics.BODY_FONT_SIZE))
@@ -140,7 +140,7 @@ struct PermissionOnboardingView: View {
         OnboardingExampleRow(hint: finderDenied ? String(localized: "已经拒绝过，系统不会再问第二次。", bundle: .module) : String(localized: "点下面的按钮，系统会询问是否允许控制访达。", bundle: .module)) {
             Text(finderDenied ? String(localized: "已拒绝", bundle: .module) : String(localized: "未允许", bundle: .module))
                 .font(.system(size: PermissionOnboardingMetrics.BODY_FONT_SIZE, weight: .medium))
-                .foregroundStyle(finderDenied ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.caption)
+                .foregroundStyle(finderDenied ? FluidTheme.Ink.error : FluidTheme.Ink.caption)
         }
     }
 
@@ -252,7 +252,7 @@ struct PermissionOnboardingView: View {
 
         func railMark(current: Step) -> Color {
             if self == current {
-                return FluidTheme.Ink.primary
+                return FluidTheme.ColorPalette.RUNNING_STRONG
             }
             if index < current.index {
                 return FluidTheme.Ink.secondary
@@ -273,11 +273,12 @@ struct PermissionOnboardingView: View {
     }
 }
 
-/// 引导页的按钮。设置行的按钮是小胶囊，放进整扇窗口里点不中。
+/// 引导页的 Handmade 胶囊按钮。
 private struct OnboardingActionButton: View {
     let title: String
     let isProminent: Bool
     let action: () -> Void
+    @State private var isHovering = false
 
     init(_ title: String, isProminent: Bool = false, action: @escaping () -> Void) {
         self.title = title
@@ -289,14 +290,20 @@ private struct OnboardingActionButton: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: PermissionOnboardingMetrics.BUTTON_FONT_SIZE, weight: .medium))
-                .foregroundStyle(isProminent ? FluidTheme.ColorPalette.ON_ACCENT : FluidTheme.Ink.primary)
+                .foregroundStyle(isProminent ? FluidTheme.ColorPalette.ON_BARK : FluidTheme.Ink.primary)
                 .padding(.horizontal, PermissionOnboardingMetrics.BUTTON_HORIZONTAL_PADDING)
                 .padding(.vertical, PermissionOnboardingMetrics.BUTTON_VERTICAL_PADDING)
-                .background(isProminent ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Surface.selected)
-                .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+                .background(
+                    Capsule().fill(
+                        isProminent
+                            ? (isHovering ? FluidTheme.ColorPalette.BARK.opacity(0.90) : FluidTheme.ColorPalette.BARK)
+                            : (isHovering ? FluidTheme.Surface.actionHover : FluidTheme.Surface.action)
+                    )
+                )
+                .contentShape(Capsule())
         }
         .buttonStyle(PressButtonStyle())
+        .onHover { isHovering = $0 }
     }
 }
 

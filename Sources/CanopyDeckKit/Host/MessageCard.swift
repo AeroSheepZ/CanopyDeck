@@ -178,11 +178,11 @@ public struct MessageHUDView: View {
 
     public var body: some View {
         if let message = MessageCenter.shared.prompts.first {
-            let shape = RoundedRectangle(cornerRadius: FluidTheme.CornerRadius.EXTENDED_BOTTOM, style: .continuous)
+            let shape = Capsule()
             HStack(spacing: FluidTheme.Chrome.PLUGIN_ICON_NAME_SPACING) {
                 Image(systemName: message.systemImage)
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
-                    .foregroundStyle(message.isFailure ? FluidTheme.ColorPalette.ACCENT : FluidTheme.Ink.primary)
+                    .foregroundStyle(message.isFailure ? FluidTheme.ColorPalette.ACCENT_STRONG : FluidTheme.ColorPalette.RUNNING_STRONG)
                 Text(message.title)
                     .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
                     .lineLimit(1)
@@ -194,10 +194,10 @@ public struct MessageHUDView: View {
                 }
             }
             .foregroundStyle(FluidTheme.Ink.primary)
-            .padding(.horizontal, FluidTheme.Panel.CARD_PADDING)
+            .padding(.horizontal, FluidTheme.Panel.CARD_PADDING + 4)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .workbenchBackdrop(.panel, in: shape)
-            .background { shape.fill(FluidTheme.ColorPalette.BACKGROUND) }
+            .background { shape.fill(FluidTheme.Surface.card) }
+            .overlay { shape.strokeBorder(FluidTheme.Surface.inputBorder, lineWidth: 1) }
             .clipShape(shape)
         }
     }

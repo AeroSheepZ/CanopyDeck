@@ -1,51 +1,33 @@
 import AppKit
 import SwiftUI
 
-/// 设置窗、HUD 等浮层工作台的材质入口。
-/// macOS 26+ 用系统 `glassEffect`；更早系统用 Material 降级。
+/// 工作台表面材质入口：统一采用自然有机风的暖米/亚麻实心纸面与极淡纸纹，不再使用冷灰毛玻璃。
 public enum WorkbenchMaterial {
     public enum Role {
-        /// HUD、设置详情等主工作面。
+        /// HUD、设置详情等主工作面（暖米纸面）。
         case panel
-        /// 设置侧栏。
+        /// 主窗左侧导航轨（亚麻底色）。
         case sidebar
     }
 
-    /// 在内容背后铺工作台材质，并按 `shape` 裁剪。
     public struct Backdrop<S: Shape>: ViewModifier {
         let role: Role
         let shape: S
 
         public func body(content: Content) -> some View {
             content.background {
-                if #available(macOS 26.0, *) {
-                    shape
-                        .fill(.clear)
-                        .glassEffect(glass, in: shape)
-                } else {
-                    shape.fill(fallbackMaterial)
+                ZStack {
+                    shape.fill(role == .sidebar ? FluidTheme.Canvas.subtlePane : FluidTheme.Canvas.page)
+                    PaperGrainOverlay()
+                        .clipShape(shape)
                 }
-            }
-        }
-
-        @available(macOS 26.0, *)
-        private var glass: Glass {
-            .regular
-        }
-
-        private var fallbackMaterial: Material {
-            switch role {
-            case .panel:
-                return .regularMaterial
-            case .sidebar:
-                return .thickMaterial
             }
         }
     }
 }
 
 public extension View {
-    /// 工作台浮层背景：有玻璃用玻璃，否则 Material。
+    /// 工作台纸感背景。
     func workbenchBackdrop<S: Shape>(
         _ role: WorkbenchMaterial.Role,
         in shape: S
@@ -53,7 +35,7 @@ public extension View {
         modifier(WorkbenchMaterial.Backdrop(role: role, shape: shape))
     }
 
-    /// 直角铺满父容器的工作台背景（设置窗分区用）。
+    /// 直角铺满父容器的纸感背景。
     func workbenchBackdrop(_ role: WorkbenchMaterial.Role) -> some View {
         workbenchBackdrop(role, in: Rectangle())
     }

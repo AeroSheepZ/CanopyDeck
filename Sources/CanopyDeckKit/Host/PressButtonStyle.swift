@@ -21,7 +21,7 @@ public struct ActiveSymbol: View {
     }
 }
 
-/// 按下缩一下。键盘触发的状态不走这里。减弱动态效果时不缩放，点击仍然成立。
+/// 按下反馈：对齐自然有机风，只做温和不透明度确认，不做位移或弹跳缩放。
 public struct PressButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -29,7 +29,7 @@ public struct PressButtonStyle: ButtonStyle {
 
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? FluidTheme.Scale.PRESS_ACK : 1)
+            .opacity(configuration.isPressed ? 0.80 : 1.0)
             .animation(
                 reduceMotion ? nil : .easeOut(duration: FluidTheme.Timing.PRESS_ACK_DURATION),
                 value: configuration.isPressed

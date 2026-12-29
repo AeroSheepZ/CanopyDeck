@@ -314,6 +314,8 @@ public protocol CanopyPlugin: AnyObject {
     /// 视窗为真。启用状态记在视窗集合里，不跟工具混在一起。
     var isViewport: Bool { get }
     var serviceDependencies: [String] { get }
+    /// 工具默认打开快捷键（`pluginOpenShortcuts` 缺席时生效，空字符串覆写表示用户关闭）。
+    var defaultOpenShortcut: String? { get }
     func activate(_ kernel: Kernel)
     func deactivate()
 }
@@ -322,6 +324,7 @@ extension CanopyPlugin {
     public var isService: Bool { false }
     public var isViewport: Bool { false }
     public var serviceDependencies: [String] { [] }
+    public var defaultOpenShortcut: String? { nil }
 }
 
 /// 平台上的服务钩子。工具按这些名字调用，实现留在平台里。
@@ -511,7 +514,7 @@ public final class Kernel {
     }
 
     public func isEnabled(_ id: String) -> Bool {
-        isEnabled(id, in: SettingsStore.shared.settings)
+        isEnabled(id, in: settingsProvider())
     }
 
     public func setEnabled(_ enabled: Bool, id: String) {
@@ -610,17 +613,51 @@ public final class Kernel {
         return slots
     }
 
-    /// 在工具里与相邻的一个交换，并记下工具顺序。外壳和服务保持安装顺序。换位后展开页改到新的第一页。
-    public func movePlugin(_ id: String, earlier: Bool) {
+    /// 在工具里与相邻的一个交换，并记下工具顺序（保留尚未加载的插件 ID；会重置焦点选择标记 `didChooseFocus`）。
+    public func movePlugin(_ id: String, earlier: Bool, persist: (([String]) -> Void)? = nil) {
         let ordered = orderedPlugins()
         guard let plugin = ordered.first(where: { $0.id == id }), pluginGroup(plugin) == .tool else { return }
-        let peers = ordered.enumerated().filter { pluginGroup($0.element) == .tool }
-        guard let peerIndex = peers.firstIndex(where: { $0.element.id == id }) else { return }
+        let peers = ordered.filter { pluginGroup($0) == .tool }.map(\.id)
+        guard let peerIndex = peers.firstIndex(of: id) else { return }
         let targetPeer = earlier ? peerIndex - 1 : peerIndex + 1
         guard peers.indices.contains(targetPeer) else { return }
-        var ids = peers.map(\.element.id)
-        ids.swapAt(peerIndex, targetPeer)
-        SettingsStore.shared.set(\.pluginOrder, to: ids)
+        movePlugin(id, toIndex: targetPeer, persist: persist)
+    }
+
+    /// 将工具移动到工具列表的指定下标，保留 `pluginOrder` 中未加载且不重复的插件 ID（会重置 `didChooseFocus`）。
+    public func movePlugin(_ id: String, toIndex targetIndex: Int, persist: (([String]) -> Void)? = nil) {
+        let ordered = orderedPlugins()
+        guard let plugin = ordered.first(where: { $0.id == id }), pluginGroup(plugin) == .tool else { return }
+        var ids = ordered.filter { pluginGroup($0) == .tool }.map(\.id)
+        guard let sourceIndex = ids.firstIndex(of: id) else { return }
+        let clamped = min(max(targetIndex, 0), ids.count - 1)
+        guard sourceIndex != clamped else { return }
+        let moved = ids.remove(at: sourceIndex)
+        ids.insert(moved, at: clamped)
+        let saved = settingsProvider().pluginOrder
+        let liveSet = Set(ids)
+        var seenUnloaded = Set<String>()
+        var nextOrder: [String] = []
+        var liveCursor = 0
+        for savedID in saved {
+            if liveSet.contains(savedID) {
+                if liveCursor < ids.count {
+                    nextOrder.append(ids[liveCursor])
+                    liveCursor += 1
+                }
+            } else if seenUnloaded.insert(savedID).inserted {
+                nextOrder.append(savedID)
+            }
+        }
+        while liveCursor < ids.count {
+            nextOrder.append(ids[liveCursor])
+            liveCursor += 1
+        }
+        if let persist {
+            persist(nextOrder)
+        } else {
+            SettingsStore.shared.set(\.pluginOrder, to: nextOrder)
+        }
         didChooseFocus = false
         applyDisplayOrder()
     }
@@ -667,22 +704,40 @@ public final class Kernel {
     ) -> String? {
         guard let hotKey = GlobalHotKey(shortcut: raw) else { return String(localized: "格式无效", bundle: .module) }
         let settings = settingsProvider()
-        for (pluginID, shortcut) in settings.pluginOpenShortcuts {
-            if pluginID == ignoringPluginOpenID { continue }
-            guard !shortcut.isEmpty,
+        for plugin in plugins where !plugin.isViewport && !plugin.isService {
+            if plugin.id == ignoringPluginOpenID { continue }
+            guard isEnabled(plugin.id, in: settings),
+                  let shortcut = resolvedOpenShortcut(for: plugin.id, settings: settings),
                   let existing = GlobalHotKey(shortcut: shortcut),
                   existing.rawRepresentation == hotKey.rawRepresentation else { continue }
-            let name = plugins.first { $0.id == pluginID }?.displayName ?? pluginID
-            return String(localized: "\(name) 的打开", bundle: .module)
+            return String(localized: "\(plugin.displayName) 的打开", bundle: .module)
         }
         for command in commands {
             if command.id == ignoringCommandID { continue }
-            guard let shortcut = effectiveShortcut(for: command),
+            guard !command.requiresParameters,
+                  isEnabled(command.ownerID, in: settings),
+                  let shortcut = resolvedShortcut(for: command, settings: settings),
                   let existing = GlobalHotKey(shortcut: shortcut),
                   existing.rawRepresentation == hotKey.rawRepresentation else { continue }
             return command.title
         }
         return nil
+    }
+
+    /// 生效的工具打开快捷键。覆盖表缺席时用插件声明默认值；空字符串表示用户明确关闭。
+    public func effectiveOpenShortcut(for pluginID: String) -> String? {
+        resolvedOpenShortcut(for: pluginID, settings: settingsProvider())
+    }
+
+    private func resolvedOpenShortcut(for pluginID: String, settings: UserSettings) -> String? {
+        if let override = settings.pluginOpenShortcuts[pluginID] {
+            return override.isEmpty ? nil : override
+        }
+        guard let fallback = plugins.first(where: { $0.id == pluginID })?.defaultOpenShortcut,
+              !fallback.isEmpty else {
+            return nil
+        }
+        return fallback
     }
 
     /// 生效的命令快捷键。覆盖表缺席时用插件声明；空字符串表示用户关掉了它。
@@ -1022,18 +1077,72 @@ public final class Kernel {
     }
 
     func makeHotKeyBindings(settings: UserSettings) -> [HotKeyBinding] {
-        var bindings: [HotKeyBinding] = []
+        var explicitBindings: [HotKeyBinding] = []
+        var defaultBindings: [HotKeyBinding] = []
+        var claimedExplicitKeys = Set<String>()
         var seenOwners = Set<String>()
+
+        func appendOwner(_ owner: String, includeOpen: Bool) {
+            guard isEnabled(owner, in: settings) else { return }
+            for command in commands where command.ownerID == owner && !command.requiresParameters {
+                let key = UserSettings.commandShortcutKey(pluginID: command.ownerID, commandID: command.id)
+                let isExplicit = settings.commandShortcutOverrides[key] != nil
+                guard let shortcut = resolvedShortcut(for: command, settings: settings),
+                      let hotKey = GlobalHotKey(shortcut: shortcut) else { continue }
+                let binding = HotKeyBinding(
+                    ownerID: command.ownerID,
+                    commandID: command.id,
+                    shortcut: hotKey.rawRepresentation,
+                    action: command.showsPage ? .showPage : .perform
+                )
+                if isExplicit {
+                    explicitBindings.append(binding)
+                    claimedExplicitKeys.insert(hotKey.rawRepresentation)
+                } else {
+                    defaultBindings.append(binding)
+                }
+            }
+            if includeOpen, !isViewport(owner), !isServicePlugin(owner) {
+                let isExplicit = settings.pluginOpenShortcuts[owner] != nil
+                guard let raw = resolvedOpenShortcut(for: owner, settings: settings),
+                      let hotKey = GlobalHotKey(shortcut: raw) else { return }
+                let binding = HotKeyBinding(
+                    ownerID: owner,
+                    commandID: HotKeyBinding.openCommandID,
+                    shortcut: hotKey.rawRepresentation,
+                    action: .openPlugin
+                )
+                if isExplicit {
+                    explicitBindings.append(binding)
+                    claimedExplicitKeys.insert(hotKey.rawRepresentation)
+                } else {
+                    defaultBindings.append(binding)
+                }
+            }
+        }
+
         for plugin in plugins {
             seenOwners.insert(plugin.id)
-            appendCommandBindings(owner: plugin.id, settings: settings, to: &bindings)
-            appendOpenShortcut(owner: plugin.id, settings: settings, to: &bindings)
+            appendOwner(plugin.id, includeOpen: true)
         }
         let strayOwners = commands.map(\.ownerID).filter { !seenOwners.contains($0) }
         for owner in strayOwners where seenOwners.insert(owner).inserted {
-            appendCommandBindings(owner: owner, settings: settings, to: &bindings)
+            appendOwner(owner, includeOpen: false)
         }
-        return bindings
+        // 用户显式覆写始终优先于插件新增默认值，防止升级时默认快捷键静默抢占既有配置。
+        var filteredDefaults: [HotKeyBinding] = []
+        for binding in defaultBindings {
+            if claimedExplicitKeys.contains(binding.shortcut) {
+                log("默认快捷键已让位给用户覆写：\(binding.ownerID) \(binding.shortcut)")
+                continue
+            }
+            filteredDefaults.append(binding)
+        }
+        return explicitBindings + filteredDefaults
+    }
+
+    private func isServicePlugin(_ id: String) -> Bool {
+        plugins.first(where: { $0.id == id })?.isService ?? false
     }
 
     /// 热键服务在系统热键触发后调用。打开页面和直接执行都从这里分出去。
@@ -1050,33 +1159,6 @@ public final class Kernel {
 
     /// 测试注入一份偏好，避免读到本机已经保存的快捷键。
     var settingsProvider: @MainActor () -> UserSettings = { SettingsStore.shared.settings }
-
-    private func appendCommandBindings(owner: String, settings: UserSettings, to bindings: inout [HotKeyBinding]) {
-        // 停用的工具不占快捷键。打开快捷键已在 appendOpenShortcut 里按启用过滤，命令快捷键原先不过滤。
-        guard isEnabled(owner, in: settings) else { return }
-        for command in commands where command.ownerID == owner && !command.requiresParameters {
-            guard let shortcut = resolvedShortcut(for: command, settings: settings),
-                  let hotKey = GlobalHotKey(shortcut: shortcut) else { continue }
-            bindings.append(HotKeyBinding(
-                ownerID: command.ownerID,
-                commandID: command.id,
-                shortcut: hotKey.rawRepresentation,
-                action: command.showsPage ? .showPage : .perform
-            ))
-        }
-    }
-
-    private func appendOpenShortcut(owner: String, settings: UserSettings, to bindings: inout [HotKeyBinding]) {
-        guard !isViewport(owner), isEnabled(owner, in: settings) else { return }
-        let raw = settings.pluginOpenShortcuts[owner] ?? ""
-        guard let hotKey = GlobalHotKey(shortcut: raw) else { return }
-        bindings.append(HotKeyBinding(
-            ownerID: owner,
-            commandID: HotKeyBinding.openCommandID,
-            shortcut: hotKey.rawRepresentation,
-            action: .openPlugin
-        ))
-    }
 
     private func isEnabled(_ id: String, in settings: UserSettings) -> Bool {
         if isViewport(id) {
