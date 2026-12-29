@@ -43,6 +43,7 @@ public struct ProjectsWindowView: View {
     @State private var pmFilter: PackageManagerKind?
     @State private var showDirectoryBar = false
     @State private var editingCustomService: CustomServiceSheetRequest?
+    @FocusState private var searchFocused: Bool
     @State private var selection: SelectionTarget?
     @State private var pendingCustomProjectID: String?
     @State private var activeLogServiceID: String?
@@ -429,6 +430,7 @@ public struct ProjectsWindowView: View {
                     .textFieldStyle(.plain)
                     .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
                     .foregroundStyle(FluidTheme.Ink.primary)
+                    .focused($searchFocused)
                     if !query.isEmpty {
                         Button {
                             query = ""
@@ -445,12 +447,7 @@ public struct ProjectsWindowView: View {
                 .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
                 .frame(maxWidth: .infinity)
                 .frame(height: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT)
-                .background(FluidTheme.Canvas.page)
-                .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                        .strokeBorder(FluidTheme.Surface.inputBorder, lineWidth: 1)
-                )
+                .organicInputField(focused: searchFocused, cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS)
 
                 WorkbenchToolbarButton(
                     systemName: "plus",
@@ -500,7 +497,7 @@ public struct ProjectsWindowView: View {
                 .padding(2)
                 .frame(height: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT)
                 .background(FluidTheme.Surface.card)
-                .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+                .clipShape(Capsule())
                 .fixedSize(horizontal: true, vertical: false)
 
                 RunnerFilterMenu(selection: $pmFilter)
@@ -604,9 +601,14 @@ public struct ProjectsWindowView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         } else {
             HStack(spacing: 0) {
+                // 内嵌主窗口时左边栏已使用亚麻底色，项目列表栏改用暖米画布，与外层导航轨明确分层。
                 sidebar(data: data)
                     .frame(width: embedded ? FluidTheme.Dimension.PROJECTS_LIST_WIDTH : FluidTheme.Dimension.PROJECTS_SIDEBAR_WIDTH)
-                    .workbenchBackdrop(.sidebar)
+                    .background {
+                        if !embedded {
+                            Color.clear.workbenchBackdrop(.sidebar)
+                        }
+                    }
                 verticalDivider
                 detailPane(data: data)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -753,7 +755,7 @@ public struct ProjectsWindowView: View {
 
     private func sidebarHeader(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
+            .font(FluidTheme.Typography.heading(size: FluidTheme.Panel.GROUP_TITLE_FONT_SIZE, weight: .semibold))
             .foregroundStyle(FluidTheme.Ink.caption)
             .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
             .padding(.top, FluidTheme.Panel.SECTION_SPACING)
@@ -905,15 +907,20 @@ public struct ProjectsWindowView: View {
                     }
 
                     ForEach(idleGroups, id: \.category) { group in
-                        detailSectionHeader(group.category.sectionTitle(count: group.scripts.count))
-                        FlowChipLayout(
-                            horizontalSpacing: FluidTheme.Panel.SECTION_SPACING,
-                            verticalSpacing: FluidTheme.Panel.SECTION_SPACING
-                        ) {
-                            ForEach(group.scripts, id: \.self) { script in
-                                scriptLaunchChip(project: project, script: script, isDefault: script == defaultScript)
+                        VStack(alignment: .leading, spacing: FluidTheme.Panel.SECTION_SPACING + 2) {
+                            detailSectionHeader(group.category.sectionTitle(count: group.scripts.count))
+                            FlowChipLayout(
+                                horizontalSpacing: FluidTheme.Panel.SECTION_SPACING,
+                                verticalSpacing: FluidTheme.Panel.SECTION_SPACING
+                            ) {
+                                ForEach(group.scripts, id: \.self) { script in
+                                    scriptLaunchChip(project: project, script: script, isDefault: script == defaultScript)
+                                }
                             }
                         }
+                        .padding(FluidTheme.Panel.CARD_PADDING + 2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .organicPaperCard(cornerRadius: FluidTheme.Panel.CARD_CORNER_RADIUS)
                     }
                 }
                 .padding(FluidTheme.Panel.CARD_PADDING)
@@ -1025,8 +1032,8 @@ public struct ProjectsWindowView: View {
 
     private func detailSectionHeader(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
-            .foregroundStyle(FluidTheme.Ink.caption)
+            .font(FluidTheme.Typography.heading(size: FluidTheme.Panel.GROUP_TITLE_FONT_SIZE, weight: .semibold))
+            .foregroundStyle(FluidTheme.Ink.secondary)
     }
 
     private func scriptLaunchChip(project: ProjectSummary, script: String, isDefault: Bool) -> some View {
@@ -1274,7 +1281,7 @@ public struct ProjectsWindowView: View {
         .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING + 2)
         .background(
             RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                .fill(FluidTheme.Surface.card)
+                .fill(hoveredRunningBarID == service.id ? FluidTheme.Surface.sageTint : FluidTheme.Surface.card)
         )
         .onHover { hovering in
             if hovering {
@@ -1400,7 +1407,7 @@ private struct ScriptLaunchChipView: View {
             .padding(.vertical, FluidTheme.Panel.ACTION_CHIP_VERTICAL_PADDING + 1)
             .background(
                 Capsule().fill(
-                    (isDefault || isHovering) ? FluidTheme.Surface.sageTint : FluidTheme.Surface.card
+                    (isDefault || isHovering) ? FluidTheme.Surface.sageTint : FluidTheme.Canvas.page
                 )
             )
             .contentShape(Capsule())
@@ -1583,14 +1590,14 @@ private struct RunnerFilterMenu: View {
             .frame(minWidth: FluidTheme.Dimension.PROJECTS_PM_PICKER_WIDTH)
             .frame(height: FluidTheme.Dimension.TOOLBAR_CONTROL_HEIGHT)
             .background(
-                RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                Capsule()
                     .fill(isHovering ? FluidTheme.Surface.actionHover : FluidTheme.Canvas.page)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                Capsule()
                     .strokeBorder(FluidTheme.Surface.inputBorder, lineWidth: 1)
             )
-            .contentShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
+            .contentShape(Capsule())
         }
         .menuStyle(.button)
         .buttonStyle(.plain)

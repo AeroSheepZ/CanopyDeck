@@ -15,9 +15,9 @@ public enum FluidTheme {
     public enum Dimension {
         /// 菜单栏下拉面板宽度（完整容纳中文与英文全部 5 个内置工具标签不裁切）
         public static let POPOVER_WIDTH: CGFloat = 524.0
-        /// 菜单栏气泡面板箭头宽度、高度与屏幕边缘安全间距（自定义自然有机风无玻璃气泡）
-        public static let POPOVER_ARROW_WIDTH: CGFloat = 16.0
-        public static let POPOVER_ARROW_HEIGHT: CGFloat = 8.0
+        /// 菜单栏气泡面板箭头宽度、高度与屏幕边缘安全间距（自定义自然有机风柔顺贝塞尔气泡）
+        public static let POPOVER_ARROW_WIDTH: CGFloat = 24.0
+        public static let POPOVER_ARROW_HEIGHT: CGFloat = 8.5
         public static let POPOVER_TOP_GAP: CGFloat = 2.0
         public static let POPOVER_SCREEN_MARGIN: CGFloat = 8.0
         /// 菜单栏面板内容区首次布局前的默认估算高度
@@ -203,8 +203,8 @@ public enum FluidTheme {
 
     /// 面板与设置页通用视觉度量
     public enum Panel {
-        /// 菜单栏面板内边距与卡片外边距适当呼吸，对齐自然有机风纸感。
-        public static let CARD_CORNER_RADIUS: CGFloat = 16.0
+        /// 菜单栏面板内边距与卡片外边距适当呼吸，对齐自然有机风大圆角纸感。
+        public static let CARD_CORNER_RADIUS: CGFloat = 20.0
         public static let CARD_PADDING: CGFloat = 12.0
         public static let CARD_ROW_SPACING: CGFloat = 8.0
         public static let SECTION_SPACING: CGFloat = 6.0
@@ -213,7 +213,7 @@ public enum FluidTheme {
         public static let LIST_THUMB_SIZE: CGFloat = 28.0
         public static let ROW_HORIZONTAL_SPACING: CGFloat = 8.0
         public static let ROW_LABEL_SUB_SPACING: CGFloat = 3.0
-        public static let CONTROL_CORNER_RADIUS: CGFloat = 12.0
+        public static let CONTROL_CORNER_RADIUS: CGFloat = 14.0
         public static let ACTION_HORIZONTAL_PADDING: CGFloat = 8.0
         public static let ACTION_VERTICAL_PADDING: CGFloat = 3.0
         public static let ACTION_CHIP_VERTICAL_PADDING: CGFloat = 4.0
@@ -222,7 +222,7 @@ public enum FluidTheme {
         public static let PLUGIN_ICON_FONT_SIZE: CGFloat = 11.0
         public static let INPUT_HORIZONTAL_PADDING: CGFloat = 10.0
         public static let INPUT_VERTICAL_PADDING: CGFloat = 5.0
-        public static let INPUT_CORNER_RADIUS: CGFloat = 10.0
+        public static let INPUT_CORNER_RADIUS: CGFloat = 12.0
         public static let INPUT_FIELD_WIDTH: CGFloat = 148.0
 
         public static let TEXT_PRIMARY_OPACITY: Double = 1.0
@@ -431,6 +431,47 @@ public struct PaperGrainOverlay: View {
     }
 }
 
+/// 自然有机风鹅卵石微不规则徽标轮廓（对角轻微不对称，避免机械等半径几何感，小字号仍保持清晰易读）。
+public struct OrganicBlobShape: Shape {
+    public init() {}
+
+    public func path(in rect: CGRect) -> Path {
+        let w = rect.width
+        let h = rect.height
+        let maxR = min(w, h) / 2
+        guard maxR > 0 else { return Path() }
+        let tl = maxR
+        let tr = maxR * 0.78
+        let br = maxR
+        let bl = maxR * 0.84
+
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + tl, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - tr, y: rect.minY))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.maxX, y: rect.minY + tr),
+            control: CGPoint(x: rect.maxX, y: rect.minY)
+        )
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - br))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.maxX - br, y: rect.maxY),
+            control: CGPoint(x: rect.maxX, y: rect.maxY)
+        )
+        path.addLine(to: CGPoint(x: rect.minX + bl, y: rect.maxY))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.minX, y: rect.maxY - bl),
+            control: CGPoint(x: rect.minX, y: rect.maxY)
+        )
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + tl))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.minX + tl, y: rect.minY),
+            control: CGPoint(x: rect.minX, y: rect.minY)
+        )
+        path.closeSubpath()
+        return path
+    }
+}
+
 public extension View {
     /// 暖米纸面画布 + 极淡纸纹噪点。
     func organicPaperCanvas() -> some View {
@@ -447,7 +488,69 @@ public extension View {
         background {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(FluidTheme.Surface.card)
-                .shadow(color: FluidTheme.Surface.paperShadow, radius: 10, x: 0, y: 4)
+                .shadow(color: FluidTheme.Surface.paperShadow, radius: 12, x: 0, y: 5)
         }
+    }
+
+    /// 自然有机风输入容器：暖米底 + 1px 深棕 20% 描边；聚焦转鼠尾草描边与外露 3pt 柔环，不改变尺寸。
+    func organicInputField(
+        focused: Bool,
+        cornerRadius: CGFloat = FluidTheme.Panel.CONTROL_CORNER_RADIUS
+    ) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        return background(FluidTheme.Canvas.page)
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(
+                    focused ? FluidTheme.ColorPalette.RUNNING_STRONG : FluidTheme.Surface.inputBorder,
+                    lineWidth: 1
+                )
+            }
+            .background {
+                if focused {
+                    // 居中描边内半被不透明底遮挡，lineWidth 6 确保外侧完整露满 3pt 柔环。
+                    shape
+                        .stroke(FluidTheme.ColorPalette.RUNNING.opacity(0.28), lineWidth: 6)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+}
+
+/// 共享自然有机风胶囊按钮样式：主按钮深棕底暖米字、悬停微亮、按下切换鼠尾草，无位移。
+public struct OrganicHandmadeButtonStyle: ButtonStyle {
+    public let isProminent: Bool
+    public let isHovering: Bool
+    public let horizontalPadding: CGFloat
+    public let verticalPadding: CGFloat
+
+    public init(
+        isProminent: Bool,
+        isHovering: Bool,
+        horizontalPadding: CGFloat = FluidTheme.Panel.CARD_PADDING + 2,
+        verticalPadding: CGFloat = FluidTheme.Panel.INPUT_VERTICAL_PADDING
+    ) {
+        self.isProminent = isProminent
+        self.isHovering = isHovering
+        self.horizontalPadding = horizontalPadding
+        self.verticalPadding = verticalPadding
+    }
+
+    public func makeBody(configuration: Configuration) -> some View {
+        let fill: Color = {
+            if isProminent {
+                if configuration.isPressed { return FluidTheme.ColorPalette.RUNNING_STRONG }
+                return isHovering ? FluidTheme.ColorPalette.BARK.opacity(0.90) : FluidTheme.ColorPalette.BARK
+            }
+            if configuration.isPressed { return FluidTheme.Surface.selected }
+            return isHovering ? FluidTheme.Surface.actionHover : FluidTheme.Surface.action
+        }()
+        return configuration.label
+            .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
+            .foregroundStyle(isProminent ? FluidTheme.ColorPalette.ON_BARK : FluidTheme.Ink.primary)
+            .padding(.horizontal, horizontalPadding)
+            .padding(.vertical, verticalPadding)
+            .background(Capsule().fill(fill))
+            .contentShape(Capsule())
     }
 }

@@ -359,8 +359,6 @@ struct ProjectCompactRunControls: View {
     var onSelect: () -> Void = {}
     var tooltipPlacement: HoverIconButton.TooltipPlacement = .below
 
-    @State private var isScriptHovering = false
-
     private var primaryScript: String? {
         ProjectScriptClassifier.defaultScript(
             for: project,
@@ -377,57 +375,25 @@ struct ProjectCompactRunControls: View {
 
         HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
             if let script {
-                Button {
-                    if let runningPrimary {
-                        viewModel.restartService(runningPrimary)
-                    } else {
-                        viewModel.startService(project: project, script: script)
-                    }
-                    onSelect()
-                } label: {
-                    Text(script)
-                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium, design: .monospaced))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: FluidTheme.Dimension.SERVICES_DEFAULT_SCRIPT_MAX_WIDTH)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(primaryDisabled ? FluidTheme.Ink.disabled : FluidTheme.Ink.primary)
-                        .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
-                        .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
-                        .background(
-                            RoundedRectangle(cornerRadius: FluidTheme.Panel.INPUT_CORNER_RADIUS, style: .continuous)
-                                .fill(
-                                    runningPrimary != nil
-                                        ? ((isScriptHovering && !primaryDisabled) ? FluidTheme.ColorPalette.RUNNING.opacity(0.24) : FluidTheme.Surface.sageTint)
-                                        : ((isScriptHovering && !primaryDisabled) ? FluidTheme.Surface.actionHover : FluidTheme.Surface.action)
-                                )
-                        )
-                }
-                .buttonStyle(PressButtonStyle())
-                .disabled(primaryDisabled)
-                .onHover { isScriptHovering = $0 }
-                .accessibilityLabel(runningPrimary != nil
-                    ? String(localized: "重启 \(script)", bundle: .module)
-                    : String(localized: "\(script)（默认）", bundle: .module))
-                .help(runningPrimary != nil
-                    ? String(localized: "重启 \(script)（右键可设为默认命令）", bundle: .module)
-                    : String(localized: "\(script)（右键可设为默认命令）", bundle: .module))
-                .contextMenu {
-                    Button(runningPrimary != nil
-                        ? String(localized: "重启", bundle: .module)
-                        : String(localized: "启动", bundle: .module)) {
-                        if let runningPrimary {
-                            viewModel.restartService(runningPrimary)
-                        } else {
-                            viewModel.startService(project: project, script: script)
-                        }
-                        onSelect()
-                    }
-                    .disabled(primaryDisabled)
-                    Button(String(localized: "设为默认命令", bundle: .module)) {
-                        viewModel.setDefaultScript(script, for: project)
-                    }
-                }
+                // 默认指令标签保持只读展示，运行与重启统一通过右侧按钮完成。
+                Text(script)
+                    .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium, design: .monospaced))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: FluidTheme.Dimension.SERVICES_DEFAULT_SCRIPT_MAX_WIDTH)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(runningPrimary != nil ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
+                    .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
+                    .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
+                    .background(
+                        OrganicBlobShape()
+                            .fill(runningPrimary != nil ? FluidTheme.Surface.sageTint : FluidTheme.Surface.switchWell)
+                    )
+                    .accessibilityLabel(String(localized: "\(script)（默认）", bundle: .module))
+                    .accessibilityValue(runningPrimary != nil ? String(localized: "运行中", bundle: .module) : "")
+                    .help(runningPrimary != nil
+                        ? "\(script) · \(String(localized: "运行中", bundle: .module))"
+                        : String(localized: "\(script)（默认）", bundle: .module))
             }
 
             if !project.scripts.isEmpty {

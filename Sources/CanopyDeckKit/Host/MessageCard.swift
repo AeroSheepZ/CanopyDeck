@@ -196,7 +196,12 @@ public struct MessageHUDView: View {
             .foregroundStyle(FluidTheme.Ink.primary)
             .padding(.horizontal, FluidTheme.Panel.CARD_PADDING + 4)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background { shape.fill(FluidTheme.Surface.card) }
+            .background {
+                ZStack {
+                    shape.fill(FluidTheme.Surface.card)
+                    PaperGrainOverlay().clipShape(shape)
+                }
+            }
             .overlay { shape.strokeBorder(FluidTheme.Surface.inputBorder, lineWidth: 1) }
             .clipShape(shape)
         }

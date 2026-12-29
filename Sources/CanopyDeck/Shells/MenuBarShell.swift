@@ -304,9 +304,9 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         let targetFrame = NSRect(x: originX, y: originY, width: width, height: height)
         let frameChanged = panel.frame != targetFrame
         if frameChanged {
-            panel.setFrame(targetFrame, display: true)
+            panel.setFrame(targetFrame, display: panel.isVisible)
         }
-        if frameChanged || arrowMoved || invalidateShadowAfterLayout {
+        if panel.isVisible && (frameChanged || arrowMoved || invalidateShadowAfterLayout) {
             DispatchQueue.main.async { [weak panel] in
                 guard let panel, panel.isVisible else { return }
                 panel.invalidateShadow()
@@ -382,7 +382,12 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
             Kernel.shared.focus(ownerID: ownerID)
         }
         let panel = ensurePopoverPanel()
-        let activeID = ownerID ?? popoverModel.selectedOwnerID ?? PopoverLayout.firstToolID(kernel: Kernel.shared, settings: SettingsStore.shared)
+        let wasVisible = panel.isVisible
+        let activeID = PopoverLayout.resolvedOwnerID(
+            preferred: ownerID ?? popoverModel.selectedOwnerID,
+            kernel: Kernel.shared,
+            settings: SettingsStore.shared
+        )
         let activeContent = PopoverLayout.contentHeight(for: activeID, model: popoverModel)
         let targetHeight = PopoverLayout.totalHeight(contentHeight: activeContent, model: popoverModel)
         AppPresentation.applyAppearance(to: panel)
@@ -395,11 +400,36 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         lastPopoverResignCloseAt = 0
         pruneExpiredQuickLookSource()
         syncPopoverLevel()
-        positionPopoverPanel(panel, height: targetHeight, invalidateShadowAfterLayout: true)
+        positionPopoverPanel(panel, height: targetHeight, invalidateShadowAfterLayout: false)
+        // 首次打开先强制布局读取真实内容高度并同步重设 frame，避免隐藏态丢弃高度更新导致上下裁切。
+        panel.contentView?.layoutSubtreeIfNeeded()
+        let settledContent = PopoverLayout.contentHeight(for: activeID, model: popoverModel)
+        let settledHeight = PopoverLayout.totalHeight(contentHeight: settledContent, model: popoverModel)
+        if abs(panel.frame.height - settledHeight) > 0.5 {
+            positionPopoverPanel(panel, height: settledHeight, invalidateShadowAfterLayout: false)
+        }
         if focusWindow {
             panel.makeKeyAndOrderFront(nil)
         } else {
             panel.orderFrontRegardless()
+        }
+        // 仅安排一次异步复核，承接首帧之后多阶段 SwiftUI 高度偏好上报并统一刷新阴影。
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let panel = self.popoverPanel, panel.isVisible else { return }
+            let liveID = PopoverLayout.resolvedOwnerID(
+                preferred: self.popoverModel.selectedOwnerID,
+                kernel: Kernel.shared,
+                settings: SettingsStore.shared
+            )
+            let liveHeight = PopoverLayout.totalHeight(
+                contentHeight: PopoverLayout.contentHeight(for: liveID, model: self.popoverModel),
+                model: self.popoverModel
+            )
+            if abs(panel.frame.height - liveHeight) > 0.5 {
+                self.positionPopoverPanel(panel, height: liveHeight, invalidateShadowAfterLayout: true)
+            } else if !wasVisible || ownerID != nil {
+                panel.invalidateShadow()
+            }
         }
         installPopoverDismissMonitor()
         MessageCenter.shared.popoverVisible = true
@@ -830,8 +860,12 @@ private enum PopoverLayout {
         }
     }
 
-    static func firstToolID(kernel: Kernel, settings: SettingsStore) -> String? {
-        toolTabs(kernel: kernel, settings: settings).first?.id
+    static func resolvedOwnerID(preferred: String?, kernel: Kernel, settings: SettingsStore) -> String? {
+        let tabs = toolTabs(kernel: kernel, settings: settings)
+        if let preferred, tabs.contains(where: { $0.id == preferred }) {
+            return preferred
+        }
+        return tabs.first?.id
     }
 
     static func clampedContentHeight(_ raw: CGFloat) -> CGFloat {
@@ -880,8 +914,17 @@ private struct PopoverBubbleShape: Shape {
         var path = Path()
         path.move(to: CGPoint(x: box.minX + radius, y: bodyTop))
         path.addLine(to: CGPoint(x: arrowLeft, y: bodyTop))
-        path.addLine(to: CGPoint(x: clampedArrowX, y: box.minY))
-        path.addLine(to: CGPoint(x: arrowRight, y: bodyTop))
+        // 用 C1 连续的三次贝塞尔曲线衔接顶边与圆润顶点，呈现原生般丝滑柔和的气泡箭头。
+        path.addCurve(
+            to: CGPoint(x: clampedArrowX, y: box.minY),
+            control1: CGPoint(x: arrowLeft + halfArrow * 0.42, y: bodyTop),
+            control2: CGPoint(x: clampedArrowX - halfArrow * 0.30, y: box.minY)
+        )
+        path.addCurve(
+            to: CGPoint(x: arrowRight, y: bodyTop),
+            control1: CGPoint(x: clampedArrowX + halfArrow * 0.30, y: box.minY),
+            control2: CGPoint(x: arrowRight - halfArrow * 0.42, y: bodyTop)
+        )
         path.addLine(to: CGPoint(x: box.maxX - radius, y: bodyTop))
         path.addArc(
             center: CGPoint(x: box.maxX - radius, y: bodyTop + radius),
@@ -936,11 +979,7 @@ private struct MenuBarPopoverView: View {
     }
 
     private var activeOwnerID: String? {
-        let tabs = toolTabs
-        if let selected = model.selectedOwnerID, tabs.contains(where: { $0.id == selected }) {
-            return selected
-        }
-        return tabs.first?.id
+        PopoverLayout.resolvedOwnerID(preferred: model.selectedOwnerID, kernel: kernel, settings: settings)
     }
 
     var body: some View {
@@ -978,6 +1017,7 @@ private struct MenuBarPopoverView: View {
             bubble.stroke(FluidTheme.Surface.inputBorder, style: StrokeStyle(lineWidth: 1, lineJoin: .round))
                 .allowsHitTesting(false)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onAppear {
             if model.selectedOwnerID == nil {
                 model.selectedOwnerID = toolTabs.first?.id

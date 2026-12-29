@@ -669,7 +669,7 @@ struct ServiceMicroBadge: View {
             .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, FluidTheme.Dimension.SERVICES_BADGE_HORIZONTAL_PADDING + 2)
             .padding(.vertical, FluidTheme.Dimension.SERVICES_BADGE_VERTICAL_PADDING + 0.5)
-            .background(Capsule().fill(fill))
+            .background(OrganicBlobShape().fill(fill))
     }
 }
 
@@ -966,6 +966,7 @@ struct ServicesPage: View {
 
     @State private var viewModel: ServicesViewModel
     @State private var query = ""
+    @FocusState private var searchFocused: Bool
     @State private var hoveredRowKey: String?
     @State private var emptyStateHeight: CGFloat = 0
     @State private var headerHeight: CGFloat = 0
@@ -1152,6 +1153,7 @@ struct ServicesPage: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
                 .foregroundStyle(FluidTheme.Ink.primary)
+                .focused($searchFocused)
                 .onSubmit {
                     runFirstSearchMatch()
                 }
@@ -1175,12 +1177,7 @@ struct ServicesPage: View {
             }
             .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
             .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
-            .background(FluidTheme.Canvas.page)
-            .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                    .strokeBorder(FluidTheme.Surface.inputBorder, lineWidth: 1)
-            )
+            .organicInputField(focused: searchFocused, cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS)
 
             if let openAll = kernel.onOpenProjectsWindow {
                 toolbarIconButton(
@@ -1354,7 +1351,7 @@ struct ServicesPage: View {
 
     private func sectionHeader(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
+            .font(FluidTheme.Typography.heading(size: FluidTheme.Panel.GROUP_TITLE_FONT_SIZE, weight: .semibold))
             .foregroundStyle(FluidTheme.Ink.caption)
     }
 
@@ -1561,7 +1558,7 @@ struct ServicesPage: View {
         .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
         .background(
             RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                .fill(FluidTheme.Surface.card)
+                .fill(hoveredRowKey == rowKey ? FluidTheme.Surface.sageTint : FluidTheme.Surface.card)
         )
         .onHover { hovering in
             if hovering {
@@ -1676,7 +1673,7 @@ struct ServicesPage: View {
         .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
         .background(
             RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                .fill(FluidTheme.Surface.card)
+                .fill(hoveredRowKey == drawerKey ? FluidTheme.Surface.sageTint : FluidTheme.Surface.card)
         )
         .onHover { hovering in
             if hovering {
@@ -1778,7 +1775,7 @@ struct ServicesPage: View {
         .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
         .background(
             RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                .fill(FluidTheme.Surface.card)
+                .fill(hoveredRowKey == drawerKey ? FluidTheme.Surface.sageTint : FluidTheme.Surface.card)
         )
         .onHover { hovering in
             if hovering {
@@ -1810,20 +1807,8 @@ private struct ServicesEmptyActionButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
-                .foregroundStyle(isProminent ? FluidTheme.ColorPalette.ON_BARK : FluidTheme.Ink.primary)
-                .padding(.horizontal, FluidTheme.Panel.CARD_PADDING + 2)
-                .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
-                .background(
-                    Capsule().fill(
-                        isProminent
-                            ? (isHovering ? FluidTheme.ColorPalette.BARK.opacity(0.90) : FluidTheme.ColorPalette.BARK)
-                            : (isHovering ? FluidTheme.Surface.actionHover : FluidTheme.Surface.action)
-                    )
-                )
-                .contentShape(Capsule())
         }
-        .buttonStyle(PressButtonStyle())
+        .buttonStyle(OrganicHandmadeButtonStyle(isProminent: isProminent, isHovering: isHovering))
         .onHover { isHovering = $0 }
     }
 }
@@ -1887,8 +1872,8 @@ private struct SearchInlineScriptChip: View {
             .foregroundStyle(foreground)
             .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
             .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
-            .background(Capsule().fill(fill))
-            .contentShape(Capsule())
+            .background(OrganicBlobShape().fill(fill))
+            .contentShape(OrganicBlobShape())
         }
         .buttonStyle(PressButtonStyle())
         .disabled(isDisabled)

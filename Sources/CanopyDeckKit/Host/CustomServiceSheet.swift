@@ -144,10 +144,17 @@ struct CustomServiceEditorSheet: View {
     let onDismiss: () -> Void
     let onSaved: (CustomServiceSpec) -> Void
 
+    private enum Field: Hashable {
+        case name
+        case workingDirectory
+        case command
+    }
+
     @State private var name: String
     @State private var workingDirectory: String
     @State private var command: String
     @State private var errorMessage: String?
+    @FocusState private var focusedField: Field?
 
     init(
         editingSpec: CustomServiceSpec? = nil,
@@ -180,7 +187,9 @@ struct CustomServiceEditorSheet: View {
                 formFields
                 ScrollView(.vertical, showsIndicators: true) {
                     formFields
+                        .padding(4)
                 }
+                .padding(-4)
             }
 
             HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
@@ -211,14 +220,10 @@ struct CustomServiceEditorSheet: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE))
                 .foregroundStyle(FluidTheme.Ink.primary)
+                .focused($focusedField, equals: .name)
                 .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
                 .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
-                .background(FluidTheme.Canvas.page)
-                .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                        .strokeBorder(FluidTheme.Surface.inputBorder, lineWidth: 1)
-                )
+                .organicInputField(focused: focusedField == .name, cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS)
             }
 
             VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
@@ -234,14 +239,10 @@ struct CustomServiceEditorSheet: View {
                     .textFieldStyle(.plain)
                     .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, design: .monospaced))
                     .foregroundStyle(FluidTheme.Ink.primary)
+                    .focused($focusedField, equals: .workingDirectory)
                     .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
                     .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
-                    .background(FluidTheme.Canvas.page)
-                    .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                            .strokeBorder(FluidTheme.Surface.inputBorder, lineWidth: 1)
-                    )
+                    .organicInputField(focused: focusedField == .workingDirectory, cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS)
                     SheetPillButton(title: String(localized: "选择…", bundle: .module), isProminent: false, compact: true) {
                         ServiceDirectoryPicker.chooseDirectoryAsync { path in
                             if let path {
@@ -264,14 +265,10 @@ struct CustomServiceEditorSheet: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: FluidTheme.Panel.ROW_LABEL_FONT_SIZE, design: .monospaced))
                 .foregroundStyle(FluidTheme.Ink.primary)
+                .focused($focusedField, equals: .command)
                 .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
                 .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
-                .background(FluidTheme.Canvas.page)
-                .clipShape(RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
-                        .strokeBorder(FluidTheme.Surface.inputBorder, lineWidth: 1)
-                )
+                .organicInputField(focused: focusedField == .command, cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS)
             }
 
             if let errorMessage {
@@ -311,20 +308,13 @@ private struct SheetPillButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .medium))
-                .foregroundStyle(isProminent ? FluidTheme.ColorPalette.ON_BARK : FluidTheme.Ink.primary)
-                .padding(.horizontal, compact ? FluidTheme.Panel.INPUT_HORIZONTAL_PADDING + 2 : FluidTheme.Panel.CARD_PADDING + 2)
-                .padding(.vertical, compact ? FluidTheme.Panel.INPUT_VERTICAL_PADDING : FluidTheme.Panel.ACTION_CHIP_VERTICAL_PADDING + 1)
-                .background(
-                    Capsule().fill(
-                        isProminent
-                            ? (isHovering ? FluidTheme.ColorPalette.BARK.opacity(0.90) : FluidTheme.ColorPalette.BARK)
-                            : (isHovering ? FluidTheme.Surface.actionHover : FluidTheme.Surface.action)
-                    )
-                )
-                .contentShape(Capsule())
         }
-        .buttonStyle(PressButtonStyle())
+        .buttonStyle(OrganicHandmadeButtonStyle(
+            isProminent: isProminent,
+            isHovering: isHovering,
+            horizontalPadding: compact ? FluidTheme.Panel.INPUT_HORIZONTAL_PADDING + 2 : FluidTheme.Panel.CARD_PADDING + 2,
+            verticalPadding: compact ? FluidTheme.Panel.INPUT_VERTICAL_PADDING : FluidTheme.Panel.ACTION_CHIP_VERTICAL_PADDING + 1
+        ))
         .onHover { isHovering = $0 }
     }
 }
