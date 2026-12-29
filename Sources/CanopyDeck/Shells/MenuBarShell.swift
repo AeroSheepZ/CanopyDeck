@@ -24,6 +24,27 @@ private final class PopoverPanel: NSPanel {
     }
 }
 
+private enum PopoverKeyCode {
+    static let ansiX: UInt16 = 0x07
+    static let ansi1: UInt16 = 0x12
+    static let ansi2: UInt16 = 0x13
+    static let ansi3: UInt16 = 0x14
+    static let ansi4: UInt16 = 0x15
+    static let ansi5: UInt16 = 0x17
+    static let ansiO: UInt16 = 0x1F
+    static let ansiP: UInt16 = 0x23
+    static let returnKey: UInt16 = 0x24
+    static let tab: UInt16 = 0x30
+    static let space: UInt16 = 0x31
+    static let delete: UInt16 = 0x33
+    static let escape: UInt16 = 0x35
+    static let keypadEnter: UInt16 = 0x4C
+    static let forwardDelete: UInt16 = 0x75
+    static let downArrow: UInt16 = 0x7D
+    static let upArrow: UInt16 = 0x7E
+    static let toolTabKeys: [UInt16] = [ansi1, ansi2, ansi3, ansi4, ansi5]
+}
+
 /// 菜单栏外壳。左键打开贴着图标的下拉气泡面板，失焦即收；右键保留设置和退出。
 @MainActor
 final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelegate, @unchecked Sendable {
@@ -33,8 +54,9 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
 
     private var statusItem: NSStatusItem?
     private var popoverPanel: PopoverPanel?
-    private var popoverHostingController: NSHostingController<MenuBarPopoverView>?
+    private var popoverHostingController: NSHostingController<AnyView>?
     private var popoverGlobalMouseMonitor: Any?
+    private var popoverKeyMonitor: Any?
     private var popoverAllowsTransientClose = true
     private var popoverPresentingShare = false
     private var activeModalSources: Set<ShelfModalSource> = []
@@ -46,11 +68,15 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
     private var pendingPopoverHeight: CGFloat?
     private var heightUpdateScheduled = false
     private let popoverModel = MenuBarPopoverModel()
+    private let popoverKeyboard = PopoverKeyboardBridge()
     private let shelfDrop = ShelfDropShell()
     private var popoverDefaultLevel: NSWindow.Level?
     private var statusIconKey = ""
     private var presentingChromeMenu = false
     private var refreshTimer: Timer?
+    private var isObservingMetricPreference = false
+    private var metricObservationGeneration: UInt64 = 0
+    private var lastObservedShowMetric: Bool?
     private var mainWindow: NSWindow?
     private let mainWindowModel = MainWindowModel()
     private var languageDraft: SettingsLanguageDraft?
@@ -136,8 +162,10 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         languageDraft = nil
         AppActivation.setMainWindowVisible(false)
         Kernel.shared.hooks.chooseDirectory = nil
-        refreshTimer?.invalidate()
-        refreshTimer = nil
+        isObservingMetricPreference = false
+        metricObservationGeneration &+= 1
+        lastObservedShowMetric = nil
+        stopRefreshTimer()
         if let appearanceObserver {
             NotificationCenter.default.removeObserver(appearanceObserver)
             self.appearanceObserver = nil
@@ -171,6 +199,49 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
     }
 
     private func startRefresh() {
+        guard !isObservingMetricPreference else { return }
+        isObservingMetricPreference = true
+        metricObservationGeneration &+= 1
+        lastObservedShowMetric = nil
+        observeMetricPreference()
+        syncMetricRefresh()
+    }
+
+    private func observeMetricPreference() {
+        guard isObservingMetricPreference else { return }
+        let generation = metricObservationGeneration
+        let current = withObservationTracking {
+            SettingsStore.shared.settings.showMenuBarMetric
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self,
+                      self.isObservingMetricPreference,
+                      self.metricObservationGeneration == generation else { return }
+                let next = SettingsStore.shared.settings.showMenuBarMetric
+                if self.lastObservedShowMetric != next {
+                    self.syncMetricRefresh()
+                }
+                self.observeMetricPreference()
+            }
+        }
+        lastObservedShowMetric = current
+    }
+
+    private func syncMetricRefresh() {
+        let enabled = SettingsStore.shared.settings.showMenuBarMetric
+        lastObservedShowMetric = enabled
+        if enabled {
+            ensureRefreshTimer()
+            refreshIndicator()
+        } else {
+            stopRefreshTimer()
+            if !presentingChromeMenu, statusItem?.button != nil {
+                showMetric(systemImage: nil, indicator: "")
+            }
+        }
+    }
+
+    private func ensureRefreshTimer() {
         guard refreshTimer == nil else { return }
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -181,10 +252,16 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         refreshTimer = timer
     }
 
+    private func stopRefreshTimer() {
+        refreshTimer?.invalidate()
+        refreshTimer = nil
+    }
+
     private func refreshIndicator() {
         guard !presentingChromeMenu else { return }
         guard statusItem?.button != nil else { return }
         guard SettingsStore.shared.settings.showMenuBarMetric else {
+            stopRefreshTimer()
             showMetric(systemImage: nil, indicator: "")
             return
         }
@@ -226,12 +303,15 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         let initialHeight = PopoverLayout.totalHeight(contentHeight: initialContent, model: popoverModel)
         let initialSize = NSSize(width: FluidTheme.Dimension.POPOVER_WIDTH, height: initialHeight)
 
-        let controller = NSHostingController(rootView: MenuBarPopoverView(
-            model: popoverModel,
-            onOpenSettings: { [weak self] in self?.presentSettings() },
-            onQuit: { NSApp.terminate(nil) },
-            onHeightChange: { [weak self] height in self?.updatePopoverHeight(height) },
-            onExitDragMode: { [weak self] in self?.exitDragModeToTransient(makeKey: true) }
+        let controller = NSHostingController(rootView: AnyView(
+            MenuBarPopoverView(
+                model: popoverModel,
+                onOpenSettings: { [weak self] in self?.presentSettings() },
+                onQuit: { NSApp.terminate(nil) },
+                onHeightChange: { [weak self] height in self?.updatePopoverHeight(height) },
+                onSelectTab: { [weak self] ownerID in self?.selectToolTab(ownerID: ownerID) }
+            )
+            .environment(\.popoverKeyboard, popoverKeyboard)
         ))
         controller.sizingOptions = []
         controller.view.wantsLayer = true
@@ -257,7 +337,18 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         panel.onCancel = { [weak self] in
             guard let self else { return }
             self.pruneExpiredQuickLookSource()
-            guard !self.popoverPresentingShare, !self.popoverPresentingModal else { return }
+            guard self.popoverAllowsTransientClose,
+                  !self.popoverPresentingShare,
+                  !self.popoverPresentingModal else { return }
+            if let textView = self.popoverPanel?.firstResponder as? NSTextView, textView.hasMarkedText() {
+                return
+            }
+            if self.popoverKeyboard.hasActiveMarkedText {
+                return
+            }
+            if self.popoverKeyboard.handle(.escape) {
+                return
+            }
             self.closePopover()
         }
         panel.contentViewController = controller
@@ -375,6 +466,148 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         }
     }
 
+    private func installPopoverKeyMonitor() {
+        removePopoverKeyMonitor()
+        popoverKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let consumed = MainActor.assumeIsolated {
+                self?.handlePopoverKeyEvent(event) ?? false
+            }
+            return consumed ? nil : event
+        }
+    }
+
+    private func removePopoverKeyMonitor() {
+        if let monitor = popoverKeyMonitor {
+            NSEvent.removeMonitor(monitor)
+            popoverKeyMonitor = nil
+        }
+    }
+
+    private func selectToolTab(ownerID: String) {
+        exitDragModeToTransient(makeKey: true)
+        popoverModel.selectedOwnerID = ownerID
+        Kernel.shared.focus(ownerID: ownerID)
+        if popoverKeyboard.isPanelInteractive {
+            popoverKeyboard.requestSearchFocus()
+        }
+    }
+
+    private func selectToolTab(index: Int) -> Bool {
+        let tabs = PopoverLayout.toolTabs(kernel: Kernel.shared, settings: SettingsStore.shared)
+        guard tabs.indices.contains(index) else { return false }
+        selectToolTab(ownerID: tabs[index].id)
+        return true
+    }
+
+    private func switchToolTab(byOffset delta: Int) -> Bool {
+        let tabs = PopoverLayout.toolTabs(kernel: Kernel.shared, settings: SettingsStore.shared)
+        guard tabs.count > 1 else { return false }
+        let currentID = PopoverLayout.resolvedOwnerID(
+            preferred: popoverModel.selectedOwnerID,
+            kernel: Kernel.shared,
+            settings: SettingsStore.shared
+        )
+        let currentIndex = tabs.firstIndex(where: { $0.id == currentID }) ?? 0
+        let nextIndex = (currentIndex + delta + tabs.count) % tabs.count
+        selectToolTab(ownerID: tabs[nextIndex].id)
+        return true
+    }
+
+    private func handlePopoverKeyEvent(_ event: NSEvent) -> Bool {
+        guard let panel = popoverPanel,
+              panel.isVisible,
+              event.window === panel,
+              panel.isKeyWindow else {
+            return false
+        }
+        pruneExpiredQuickLookSource()
+        guard popoverAllowsTransientClose,
+              !popoverPresentingShare,
+              !popoverPresentingModal,
+              popoverKeyboard.isPanelInteractive else {
+            return false
+        }
+        // 中文输入法组字期间绝不拦截任何按键，全部交还输入法处理。
+        if let textView = panel.firstResponder as? NSTextView, textView.hasMarkedText() {
+            return false
+        }
+        if popoverKeyboard.hasActiveMarkedText {
+            return false
+        }
+
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        let keyCode = event.keyCode
+        let isTextInputFocused = panel.firstResponder is NSTextView
+
+        // 工具标签直切：物理键码 Cmd+1..5（不拦截系统 Cmd+Q / Cmd+, / Cmd+W / 编辑快捷键）。
+        if modifiers == .command, let index = PopoverKeyCode.toolTabKeys.firstIndex(of: keyCode) {
+            return selectToolTab(index: index)
+        }
+
+        // 工具标签轮切：仅保留 Ctrl+Tab / Ctrl+Shift+Tab，普通 Tab / Shift+Tab 交还页内焦点与 VoiceOver 导航。
+        if keyCode == PopoverKeyCode.tab {
+            if modifiers == .control {
+                return switchToolTab(byOffset: 1)
+            }
+            if modifiers == [.control, .shift] {
+                return switchToolTab(byOffset: -1)
+            }
+            return false
+        }
+
+        // Escape：已登记协调桥的页面由桥先清搜索再收起；未登记页面（如开发服务）交给自身 SwiftUI 与 cancelOperation。
+        if keyCode == PopoverKeyCode.escape && modifiers.isEmpty {
+            guard popoverKeyboard.hasRegisteredHandler else {
+                return false
+            }
+            if !popoverKeyboard.handle(.escape) {
+                closePopover()
+            }
+            return true
+        }
+
+        guard popoverKeyboard.hasRegisteredHandler else {
+            return false
+        }
+
+        if keyCode == PopoverKeyCode.upArrow && modifiers.isEmpty {
+            return popoverKeyboard.handle(.moveUp)
+        }
+        if keyCode == PopoverKeyCode.downArrow && modifiers.isEmpty {
+            return popoverKeyboard.handle(.moveDown)
+        }
+        if keyCode == PopoverKeyCode.returnKey || keyCode == PopoverKeyCode.keypadEnter {
+            if modifiers.isEmpty {
+                return popoverKeyboard.handle(.submit(suppressPaste: false))
+            }
+            if modifiers == .command {
+                return popoverKeyboard.handle(.submit(suppressPaste: true))
+            }
+            return false
+        }
+        if modifiers == .command && keyCode == PopoverKeyCode.ansiO {
+            return popoverKeyboard.handle(.open)
+        }
+        if modifiers == [.command, .shift] && keyCode == PopoverKeyCode.ansiP {
+            return popoverKeyboard.handle(.togglePin)
+        }
+        if modifiers == .control && keyCode == PopoverKeyCode.ansiX {
+            return popoverKeyboard.handle(.delete)
+        }
+
+        // 暂存架快速查看与移除键仅在非文本输入态生效，避免吞掉搜索框空格与退格。
+        if !isTextInputFocused {
+            if keyCode == PopoverKeyCode.space && modifiers.isEmpty {
+                return popoverKeyboard.handle(.preview)
+            }
+            if (keyCode == PopoverKeyCode.delete || keyCode == PopoverKeyCode.forwardDelete) && modifiers.isEmpty {
+                return popoverKeyboard.handle(.deleteSelection)
+            }
+        }
+
+        return false
+    }
+
     private func showPopover(ownerID: String?, focusWindow: Bool = true, forDrag: Bool = false) {
         ensureItem()
         if let ownerID {
@@ -393,9 +626,11 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         AppPresentation.applyAppearance(to: panel)
         if forDrag {
             popoverAllowsTransientClose = false
+            popoverKeyboard.isPanelInteractive = false
         } else {
             shelfDrop.resetSession()
             popoverAllowsTransientClose = true
+            popoverKeyboard.isPanelInteractive = focusWindow
         }
         lastPopoverResignCloseAt = 0
         pruneExpiredQuickLookSource()
@@ -410,6 +645,9 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         }
         if focusWindow {
             panel.makeKeyAndOrderFront(nil)
+            if !forDrag {
+                popoverKeyboard.requestSearchFocus()
+            }
         } else {
             panel.orderFrontRegardless()
         }
@@ -432,6 +670,11 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
             }
         }
         installPopoverDismissMonitor()
+        if focusWindow && !forDrag {
+            installPopoverKeyMonitor()
+        } else {
+            removePopoverKeyMonitor()
+        }
         MessageCenter.shared.popoverVisible = true
     }
 
@@ -440,7 +683,9 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         guard !popoverAllowsTransientClose else { return }
         shelfDrop.resetSession()
         popoverAllowsTransientClose = true
+        popoverKeyboard.isPanelInteractive = true
         installPopoverDismissMonitor()
+        installPopoverKeyMonitor()
         if makeKey, !popoverPresentingShare, !popoverPresentingModal {
             panel.makeKey()
         }
@@ -513,9 +758,11 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
 
     private func closePopover() {
         removePopoverDismissMonitor()
+        removePopoverKeyMonitor()
         pendingPopoverHeight = nil
         shelfDrop.resetSession()
         popoverAllowsTransientClose = true
+        popoverKeyboard.isPanelInteractive = false
         popoverPresentingShare = false
         activeModalSources.remove(.directoryPicker)
         activeModalSources.remove(.shareFilePicker)
@@ -524,6 +771,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         }
         shelfDrop.setModalPresenting(popoverPresentingModal)
         if let panel = popoverPanel {
+            panel.makeFirstResponder(nil)
             if let popoverDefaultLevel {
                 panel.level = popoverDefaultLevel
             }
@@ -969,7 +1217,7 @@ private struct MenuBarPopoverView: View {
     var onOpenSettings: () -> Void
     var onQuit: () -> Void
     var onHeightChange: (CGFloat) -> Void
-    var onExitDragMode: () -> Void
+    var onSelectTab: (String) -> Void
 
     var kernel = Kernel.shared
     var settings = SettingsStore.shared
@@ -1088,9 +1336,7 @@ private struct MenuBarPopoverView: View {
                 ForEach(toolTabs) { tab in
                     let selected = activeOwnerID == tab.id
                     PopoverToolTabButton(tab: tab, selected: selected) {
-                        onExitDragMode()
-                        model.selectedOwnerID = tab.id
-                        kernel.focus(ownerID: tab.id)
+                        onSelectTab(tab.id)
                     }
                 }
             }

@@ -7,22 +7,32 @@ import UniformTypeIdentifiers
 struct ShelfPage: View {
     private var store: ShelfStore { ShelfStore.shared }
     private var share: ShelfShare { ShelfShare.shared }
+    @Environment(\.popoverKeyboard) private var popoverKeyboard
+    @State private var registrationID = UUID()
     @State private var trayTargeted = false
     @State private var shareTargeted = false
     @State private var shareHovering = false
     @State private var hoveredItemID: String?
     @State private var selectedID: String?
     @State private var anchor = ShelfAnchor()
+    @State private var warningHeight: CGFloat = 0
+    @State private var headerHeight: CGFloat = 0
     @State private var gridHeight: CGFloat = 0
+    @State private var clearArmed = false
+    @State private var clearArmToken = 0
+    @State private var clearHovering = false
 
     var body: some View {
         let _ = store.items
+        let _ = store.loadWarning
         let _ = share.providers
         let _ = share.selectedID
+        let activeWarningHeight = store.loadWarning == nil ? 0 : warningHeight
+        let trayContentHeight = activeWarningHeight + headerHeight + gridHeight
         let measuredTotal: CGFloat = store.items.isEmpty
-            ? FluidTheme.Dimension.POPOVER_SHELF_EMPTY_BODY_HEIGHT + FluidTheme.Chrome.FACE_CARD_PADDING * 2
-            : (gridHeight > 0
-                ? max(FluidTheme.Dimension.POPOVER_SHELF_EMPTY_BODY_HEIGHT, gridHeight) + FluidTheme.Chrome.FACE_CARD_PADDING * 2
+            ? FluidTheme.Dimension.POPOVER_SHELF_EMPTY_BODY_HEIGHT + activeWarningHeight + FluidTheme.Chrome.FACE_CARD_PADDING * 2
+            : (gridHeight > 0 && headerHeight > 0
+                ? max(FluidTheme.Dimension.POPOVER_SHELF_EMPTY_BODY_HEIGHT + activeWarningHeight, trayContentHeight) + FluidTheme.Chrome.FACE_CARD_PADDING * 2
                 : 0)
         HStack(alignment: .top, spacing: FluidTheme.Panel.SECTION_SPACING) {
             shareWell
@@ -32,11 +42,96 @@ struct ShelfPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .preference(key: PopoverContentHeightKey.self, value: measuredTotal)
-        .onAppear { share.reloadProviders() }
+        .onAppear {
+            share.reloadProviders()
+            registerKeyboardBridge()
+        }
         .onDisappear {
+            popoverKeyboard?.unregister(id: registrationID)
             hoveredItemID = nil
+            trayTargeted = false
             shareHovering = false
             shareTargeted = false
+            clearArmed = false
+            clearArmToken += 1
+            clearHovering = false
+        }
+        .onChange(of: store.items) { _, nextItems in
+            if nextItems.isEmpty {
+                selectedID = nil
+                clearArmed = false
+                clearArmToken += 1
+                headerHeight = 0
+                gridHeight = 0
+            } else if let current = selectedID, !nextItems.contains(where: { $0.id == current }) {
+                selectedID = nil
+            }
+        }
+    }
+
+    private func registerKeyboardBridge() {
+        popoverKeyboard?.register(
+            id: registrationID,
+            hasSearchText: { false },
+            hasMarkedText: { false },
+            handle: { command in
+                handleKeyCommand(command)
+            }
+        )
+    }
+
+    private func handleKeyCommand(_ command: PopoverKeyCommand) -> Bool {
+        guard let popoverKeyboard, popoverKeyboard.isPanelInteractive else { return false }
+        switch command {
+        case .preview:
+            guard let id = selectedID,
+                  let item = store.items.first(where: { $0.id == id }),
+                  store.url(for: item) != nil else {
+                return false
+            }
+            preview(item)
+            return true
+        case .deleteSelection:
+            guard let id = selectedID, let index = store.items.firstIndex(where: { $0.id == id }) else {
+                return false
+            }
+            removeAndAdvanceSelection(store.items[index], previousIndex: index)
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func removeAndAdvanceSelection(_ item: ShelfItem, previousIndex: Int) {
+        store.remove(item)
+        let remaining = store.items
+        if remaining.isEmpty {
+            selectedID = nil
+        } else {
+            selectedID = remaining[min(previousIndex, remaining.count - 1)].id
+        }
+    }
+
+    private func handleClearButtonTap() {
+        if clearArmed {
+            clearArmed = false
+            clearArmToken += 1
+            _ = store.clearAll()
+            selectedID = nil
+            return
+        }
+        clearArmed = true
+        clearArmToken += 1
+        let token = clearArmToken
+        Task { @MainActor in
+            do {
+                try await Task.sleep(nanoseconds: FluidTheme.Dimension.SERVICES_DELETE_CONFIRM_TIMEOUT_NS)
+            } catch {
+                return
+            }
+            if clearArmToken == token {
+                clearArmed = false
+            }
         }
     }
 
@@ -65,35 +160,41 @@ struct ShelfPage: View {
 
     private var tray: some View {
         wellChrome(targeted: trayTargeted, dashed: store.items.isEmpty) {
-            if store.items.isEmpty {
-                VStack(spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING + 2) {
-                    Image(systemName: "tray.and.arrow.down")
-                        .font(.system(size: ShelfMetric.ICON_SIDE * 0.6, weight: .regular))
-                        .foregroundStyle(FluidTheme.Ink.secondary)
-                    Text("把文件拖到这里", bundle: .module)
-                        .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE))
-                        .foregroundStyle(FluidTheme.Ink.secondary)
+            VStack(spacing: 0) {
+                if let warning = store.loadWarning {
+                    warningBanner(warning)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                GeometryReader { proxy in
-                    ScrollView(.vertical, showsIndicators: false) {
-                        LazyVGrid(
-                            columns: [GridItem(
-                                .adaptive(minimum: ShelfMetric.ITEM_WIDTH),
-                                spacing: FluidTheme.Panel.SECTION_SPACING,
-                                alignment: .top
-                            )],
-                            alignment: .leading,
-                            spacing: FluidTheme.Panel.SECTION_SPACING
-                        ) {
-                            ForEach(store.items) { item in
-                                itemView(item)
+                if store.items.isEmpty {
+                    VStack(spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING + 2) {
+                        Image(systemName: "tray.and.arrow.down")
+                            .font(.system(size: ShelfMetric.ICON_SIDE * 0.6, weight: .regular))
+                            .foregroundStyle(FluidTheme.Ink.secondary)
+                        Text("把文件拖到这里", bundle: .module)
+                            .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE))
+                            .foregroundStyle(FluidTheme.Ink.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    trayHeader
+                    GeometryReader { proxy in
+                        ScrollView(.vertical, showsIndicators: false) {
+                            LazyVGrid(
+                                columns: [GridItem(
+                                    .adaptive(minimum: ShelfMetric.ITEM_WIDTH),
+                                    spacing: FluidTheme.Panel.SECTION_SPACING,
+                                    alignment: .top
+                                )],
+                                alignment: .leading,
+                                spacing: FluidTheme.Panel.SECTION_SPACING
+                            ) {
+                                ForEach(store.items) { item in
+                                    itemView(item)
+                                }
                             }
+                            .padding(FluidTheme.Panel.SECTION_SPACING)
+                            .onMeasureHeight { gridHeight = $0 }
+                            .frame(minWidth: proxy.size.width, alignment: .topLeading)
                         }
-                        .padding(FluidTheme.Panel.SECTION_SPACING)
-                        .onMeasureHeight { gridHeight = $0 }
-                        .frame(minWidth: proxy.size.width, alignment: .topLeading)
                     }
                 }
             }
@@ -103,6 +204,63 @@ struct ShelfPage: View {
             store.add(providers: providers)
             return true
         }
+    }
+
+    private func warningBanner(_ message: String) -> some View {
+        Text(message)
+            .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE))
+            .foregroundStyle(FluidTheme.Ink.error)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, FluidTheme.Panel.INPUT_HORIZONTAL_PADDING)
+            .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
+            .background(
+                RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
+                    .fill(FluidTheme.Surface.terracottaTint)
+            )
+            .padding(.horizontal, FluidTheme.Panel.SECTION_SPACING)
+            .padding(.top, FluidTheme.Panel.SECTION_SPACING)
+            .onMeasureHeight { warningHeight = $0 }
+    }
+
+    private var trayHeader: some View {
+        let title = clearArmed
+            ? String(localized: "再点一次确认清空", bundle: .module)
+            : String(localized: "清空", bundle: .module)
+        let accessibilityLabel = clearArmed
+            ? String(localized: "再点一次确认清空", bundle: .module)
+            : String(localized: "清空暂存架", bundle: .module)
+        return HStack(spacing: FluidTheme.Panel.ROW_HORIZONTAL_SPACING) {
+            Spacer(minLength: 0)
+            Button {
+                handleClearButtonTap()
+            } label: {
+                HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+                    Image(systemName: clearArmed ? "exclamationmark.circle.fill" : "trash")
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .medium))
+                    Text(title)
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: clearArmed ? .semibold : .medium))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(clearArmed ? FluidTheme.Ink.error : (clearHovering ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary))
+                .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING)
+                .padding(.vertical, FluidTheme.Panel.ACTION_VERTICAL_PADDING)
+                .background {
+                    Capsule().fill(
+                        clearArmed
+                            ? FluidTheme.Surface.terracottaTint
+                            : (clearHovering ? FluidTheme.Surface.actionHover : FluidTheme.Surface.action)
+                    )
+                }
+                .contentShape(Capsule())
+            }
+            .buttonStyle(PressButtonStyle())
+            .onHover { clearHovering = $0 }
+            .help(accessibilityLabel)
+            .accessibilityLabel(accessibilityLabel)
+        }
+        .padding(.horizontal, FluidTheme.Panel.SECTION_SPACING)
+        .padding(.top, FluidTheme.Panel.SECTION_SPACING)
+        .onMeasureHeight { headerHeight = $0 }
     }
 
     private func itemView(_ item: ShelfItem) -> some View {
@@ -127,23 +285,25 @@ struct ShelfPage: View {
                 .fill(selected ? FluidTheme.Surface.sageTint : (hovering ? FluidTheme.Surface.action : Color.clear))
         )
         .contentShape(Rectangle())
-        .onHover { inside in
-            if inside {
-                hoveredItemID = item.id
-            } else if hoveredItemID == item.id {
-                hoveredItemID = nil
-            }
+        .overlay {
+            ShelfItemDragOverlay(
+                item: item,
+                onHover: { inside in
+                    if inside {
+                        hoveredItemID = item.id
+                    } else if hoveredItemID == item.id {
+                        hoveredItemID = nil
+                    }
+                },
+                onSelect: { selectedID = item.id },
+                onOpen: { store.open(item) }
+            )
         }
-        .onTapGesture(count: 2) { store.open(item) }
-        .onTapGesture { selectedID = item.id }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.name)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { store.open(item) }
         .contextMenu { itemMenu(item) }
-        .onDrag {
-            itemProvider(for: item)
-        }
     }
 
     @ViewBuilder
@@ -153,33 +313,31 @@ struct ShelfPage: View {
             Button(String(localized: "在访达中显示", bundle: .module)) { store.reveal(item) }
             Button(String(localized: "拷贝路径", bundle: .module)) { store.copyPath(item) }
         }
-        Button(String(localized: "快速查看", bundle: .module)) { preview(item) }
+        if store.url(for: item) != nil {
+            Button(String(localized: "快速查看", bundle: .module)) { preview(item) }
+        }
         Button(String(localized: "分享", bundle: .module)) {
             let objects = store.shareObjects(for: item)
             _ = share.send(objects: objects, from: anchor.view)
         }
         Divider()
-        Button(String(localized: "移除", bundle: .module)) { store.remove(item) }
+        Button(String(localized: "移除", bundle: .module)) {
+            if let index = store.items.firstIndex(where: { $0.id == item.id }) {
+                if selectedID == item.id {
+                    removeAndAdvanceSelection(item, previousIndex: index)
+                } else {
+                    store.remove(item)
+                }
+            } else {
+                store.remove(item)
+            }
+        }
     }
 
     private func preview(_ item: ShelfItem) {
         let urls = [store.url(for: item)].compactMap { $0 }
         guard !urls.isEmpty else { return }
         ShelfPreview.shared.show(urls)
-    }
-
-    private func itemProvider(for item: ShelfItem) -> NSItemProvider {
-        switch item.kind {
-        case .file:
-            if let url = store.url(for: item) {
-                return NSItemProvider(contentsOf: url) ?? NSItemProvider(object: item.name as NSString)
-            }
-            return NSItemProvider(object: item.name as NSString)
-        case .link(let url):
-            return NSItemProvider(object: url as NSURL)
-        case .text(let string):
-            return NSItemProvider(object: string as NSString)
-        }
     }
 
     private func wellFace(title: String, symbol: String, targeted: Bool, hovering: Bool = false) -> some View {
@@ -224,6 +382,234 @@ struct ShelfPage: View {
                     shape.strokeBorder(FluidTheme.Surface.hairline, lineWidth: FluidTheme.Panel.ROW_DIVIDER_HEIGHT)
                 }
             }
+    }
+}
+
+/// 透明覆盖在条目上的 AppKit 交互层，接管左键点击/双击/悬停并以固定 `.copy` 发起拖出，避免同盘 Move 移走文件。
+private struct ShelfItemDragOverlay: NSViewRepresentable {
+    var item: ShelfItem
+    var onHover: (Bool) -> Void
+    var onSelect: () -> Void
+    var onOpen: () -> Void
+
+    func makeNSView(context: Context) -> ShelfItemDragNSView {
+        let view = ShelfItemDragNSView()
+        configure(view)
+        return view
+    }
+
+    func updateNSView(_ nsView: ShelfItemDragNSView, context: Context) {
+        configure(nsView)
+    }
+
+    static func dismantleNSView(_ nsView: ShelfItemDragNSView, coordinator: ()) {
+        let resetHover = nsView.onHover
+        nsView.clearCallbacks()
+        // 异步复位悬停态并先断开回调，既避免滚动回收残留 hoveredItemID，也避免视图拆卸期同步改写 @State。
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                resetHover?(false)
+            }
+        }
+    }
+
+    private func configure(_ view: ShelfItemDragNSView) {
+        view.item = item
+        view.onHover = onHover
+        view.onSelect = onSelect
+        view.onOpen = onOpen
+    }
+}
+
+/// 跨隔离域安全保管拖拽会话持有的安全作用域 URL，供 `deinit` 兜底释放。
+private final class ScopedURLBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries: [ObjectIdentifier: URL] = [:]
+
+    func insert(_ url: URL, for key: ObjectIdentifier) {
+        lock.lock()
+        entries[key] = url
+        lock.unlock()
+    }
+
+    func remove(for key: ObjectIdentifier) -> URL? {
+        lock.lock()
+        defer { lock.unlock() }
+        return entries.removeValue(forKey: key)
+    }
+
+    func drainAll() -> [URL] {
+        lock.lock()
+        defer { lock.unlock() }
+        let urls = Array(entries.values)
+        entries.removeAll()
+        return urls
+    }
+}
+
+private final class ShelfItemDragNSView: NSView, NSDraggingSource {
+    private static let DRAG_SLOP: CGFloat = 4
+
+    var item: ShelfItem?
+    var onHover: ((Bool) -> Void)?
+    var onSelect: (() -> Void)?
+    var onOpen: (() -> Void)?
+
+    private var hoverTrackingArea: NSTrackingArea?
+    private var mouseDownPoint: NSPoint?
+    private var mouseDownEvent: NSEvent?
+    private var hasDragged = false
+    private let scopedURLs = ScopedURLBox()
+
+    deinit {
+        for url in scopedURLs.drainAll() {
+            url.stopAccessingSecurityScopedResource()
+        }
+    }
+
+    func clearCallbacks() {
+        onHover = nil
+        onSelect = nil
+        onOpen = nil
+    }
+
+    override func isAccessibilityElement() -> Bool { false }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !isHidden, alphaValue > 0 else { return nil }
+        let localPoint = superview.map { convert(point, from: $0) } ?? point
+        guard bounds.contains(localPoint) else { return nil }
+        if let event = window?.currentEvent {
+            switch event.type {
+            case .rightMouseDown, .rightMouseDragged, .rightMouseUp:
+                return nil
+            case .leftMouseDown where event.modifierFlags.contains(.control):
+                return nil
+            default:
+                break
+            }
+        }
+        return self
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            mouseDownPoint = nil
+            mouseDownEvent = nil
+            hasDragged = false
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.onHover?(false)
+                }
+            }
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea {
+            removeTrackingArea(hoverTrackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        onHover?(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        onHover?(false)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        mouseDownPoint = convert(event.locationInWindow, from: nil)
+        mouseDownEvent = event
+        hasDragged = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let start = mouseDownPoint, !hasDragged else { return }
+        let current = convert(event.locationInWindow, from: nil)
+        let distance = hypot(current.x - start.x, current.y - start.y)
+        guard distance >= Self.DRAG_SLOP else { return }
+        hasDragged = true
+        onSelect?()
+        if let item {
+            startDragSession(for: item, event: mouseDownEvent ?? event)
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        defer {
+            mouseDownPoint = nil
+            mouseDownEvent = nil
+            hasDragged = false
+        }
+        guard !hasDragged else { return }
+        let upPoint = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(upPoint) else { return }
+        onSelect?()
+        if event.clickCount == 2 {
+            onOpen?()
+        }
+    }
+
+    private func startDragSession(for item: ShelfItem, event: NSEvent) {
+        guard window != nil else { return }
+        let writer: any NSPasteboardWriting
+        var scopedURL: URL?
+
+        switch item.kind {
+        case .file:
+            guard let url = ShelfStore.shared.resolveCopyURL(for: item) else { return }
+            if url.startAccessingSecurityScopedResource() {
+                scopedURL = url
+            }
+            writer = url as NSURL
+        case .link(let url):
+            writer = url as NSURL
+        case .text(let string):
+            writer = string as NSString
+        }
+
+        let draggingItem = NSDraggingItem(pasteboardWriter: writer)
+        let image = ShelfStore.shared.icon(for: item)
+        let side = ShelfMetric.ICON_SIDE
+        let iconFrame = NSRect(
+            x: bounds.midX - side / 2,
+            y: bounds.midY - side / 2,
+            width: side,
+            height: side
+        )
+        draggingItem.setDraggingFrame(iconFrame, contents: image)
+
+        let session = beginDraggingSession(with: [draggingItem], event: event, source: self)
+        session.animatesToStartingPositionsOnCancelOrFail = true
+        if let scopedURL {
+            scopedURLs.insert(scopedURL, for: ObjectIdentifier(session))
+        }
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        // 文件拖出固定返回 .copy，禁止同盘 Move 移走 Temporary/ 自管文件或用户原文件。
+        .copy
+    }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        let key = ObjectIdentifier(session)
+        if let url = scopedURLs.remove(for: key) {
+            url.stopAccessingSecurityScopedResource()
+        }
     }
 }
 

@@ -2,6 +2,7 @@ import AppKit
 import CanopyToolWire
 import Darwin
 import Foundation
+import ServicesCore
 
 /// 独立开发服务启动器工具进程。扫描用户配置目录并托管开发服务进程组（含自定义前台命令）。
 enum ServicesToolMain {
@@ -33,7 +34,7 @@ enum ServicesToolMain {
         let actionQueue = DispatchQueue(label: "com.canopydeck.services.action", qos: .userInitiated, attributes: .concurrent)
         let actionGroup = DispatchGroup()
         let stopFlag = AtomicStopFlag()
-        let supervisor = ServiceSupervisor(rootURL: rootURL)
+        let supervisor = ServiceSupervisor(rootURL: rootURL, localizationBundle: .module)
         let state = PublishedState()
 
         peer.send(.hello(ToolManifest(

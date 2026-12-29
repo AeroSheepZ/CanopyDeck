@@ -4,7 +4,7 @@ import Foundation
 public enum PermissionType: String, Sendable, CaseIterable, Identifiable {
     /// 辅助功能权限（用于事件物理穿透判定与全局输入模拟）
     case accessibility
-    /// 屏幕录制权限（用于窗口图元捕获与刘海原生状态项渲染）
+    /// 屏幕录制权限（当前版本未启用，仅保留状态探针）
     case screenCapture
     /// 自动化权限：由宿主代插件读取访达当前窗口的目标路径
     case finderAutomation

@@ -120,6 +120,31 @@ public final class ExternalToolPlugin: CanopyPlugin {
         }
     }
 
+    func queryPanel(panelID: String, query: String, category: String?, limit: Int) async -> ToolCallResult {
+        guard let originSession = session, kernel != nil else {
+            return ToolCallResult(
+                message: String(localized: "工具无响应", bundle: .module),
+                items: [],
+                isFailure: true
+            )
+        }
+        let response = await originSession.queryPanel(
+            panelID: panelID,
+            query: query,
+            category: category,
+            limit: limit
+        )
+        // 挂起期间若会话已停用或重建，丢弃旧会话返回以免混入过期结果。
+        guard session === originSession, kernel != nil else {
+            return ToolCallResult(
+                message: String(localized: "工具已退出", bundle: .module),
+                items: [],
+                isFailure: true
+            )
+        }
+        return response
+    }
+
     private func receive(_ event: ToolSessionEvent, from source: ToolSession) {
         // 丢弃已停用旧会话的迟到事件，防止重启用后误清当前会话状态。
         guard session === source, let kernel else { return }
@@ -211,7 +236,8 @@ public final class ExternalToolPlugin: CanopyPlugin {
                     deleteIcon: spec.deleteIcon,
                     deleteHelp: spec.deleteHelp,
                     showToolbarWhenEmpty: spec.showToolbarWhenEmpty,
-                    confirmsDelete: spec.confirmsDelete
+                    confirmsDelete: spec.confirmsDelete,
+                    remoteSearch: spec.remoteSearch
                 )
             })
             kernel.replacePreferenceFields(
@@ -330,7 +356,7 @@ public final class ExternalToolPlugin: CanopyPlugin {
         }
     }
 
-    private static func item(_ raw: ToolListItem) -> ResultItem {
+    static func item(_ raw: ToolListItem) -> ResultItem {
         ResultItem(
             id: raw.id,
             title: raw.title,
@@ -363,6 +389,7 @@ final class ToolSession: @unchecked Sendable {
     private let writeLock = NSLock()
     private let waiterLock = NSLock()
     private var waiters: [String: (ToolCallResult) -> Void] = [:]
+    private var timeoutTasks: [String: Task<Void, Never>] = [:]
     private var eventHandler: (@Sendable (ToolSessionEvent) -> Void)?
     private var started = false
     private var portsVersionCounter: UInt64 = 0
@@ -439,7 +466,7 @@ final class ToolSession: @unchecked Sendable {
                             status: status,
                             statusVersion: statusVersion
                         ))
-                    case .perform, .dropFiles, .preferences, .scanDirectories, .customServices, .shutdown:
+                    case .perform, .queryPanel, .dropFiles, .preferences, .scanDirectories, .customServices, .shutdown:
                         break
                     }
                 }
@@ -464,6 +491,12 @@ final class ToolSession: @unchecked Sendable {
 
     func perform(commandID: String, paths: [String]) async -> ToolCallResult {
         await request { id in .perform(requestID: id, commandID: commandID, paths: paths) }
+    }
+
+    func queryPanel(panelID: String, query: String, category: String?, limit: Int) async -> ToolCallResult {
+        await request { id in
+            .queryPanel(requestID: id, panelID: panelID, query: query, category: category, limit: limit)
+        }
     }
 
     func drop(dropID: String, paths: [String]) async -> ToolCallResult {
@@ -521,15 +554,38 @@ final class ToolSession: @unchecked Sendable {
     private func request(_ make: (String) -> ToolEnvelope) async -> ToolCallResult {
         let requestID = UUID().uuidString
         return await withCheckedContinuation { continuation in
+            let timeoutTask = Task { [weak self] in
+                do {
+                    try await Task.sleep(nanoseconds: Self.RESPONSE_TIMEOUT_NANOSECONDS)
+                } catch {
+                    return
+                }
+                self?.finish(
+                    requestID: requestID,
+                    result: ToolCallResult(
+                        message: String(localized: "工具无响应", bundle: .module),
+                        items: [],
+                        isFailure: true
+                    )
+                )
+            }
             waiterLock.lock()
             waiters[requestID] = { result in
                 continuation.resume(returning: result)
             }
+            timeoutTasks[requestID] = timeoutTask
             waiterLock.unlock()
-            send(make(requestID))
-            Task { [weak self] in
-                try? await Task.sleep(nanoseconds: Self.RESPONSE_TIMEOUT_NANOSECONDS)
-                self?.finish(requestID: requestID, result: ToolCallResult(message: String(localized: "工具无响应", bundle: .module), items: [], isFailure: true))
+
+            guard send(make(requestID)) else {
+                finish(
+                    requestID: requestID,
+                    result: ToolCallResult(
+                        message: String(localized: "工具请求发送失败", bundle: .module),
+                        items: [],
+                        isFailure: true
+                    )
+                )
+                return
             }
         }
     }
@@ -537,8 +593,10 @@ final class ToolSession: @unchecked Sendable {
     private func finish(requestID: String, result: ToolCallResult) {
         waiterLock.lock()
         let waiter = waiters.removeValue(forKey: requestID)
+        let timeoutTask = timeoutTasks.removeValue(forKey: requestID)
         let handler = eventHandler
         waiterLock.unlock()
+        timeoutTask?.cancel()
         if let waiter {
             waiter(result)
             return
@@ -558,8 +616,13 @@ final class ToolSession: @unchecked Sendable {
     private func failWaiters() {
         waiterLock.lock()
         let pending = waiters
+        let pendingTimeouts = timeoutTasks
         waiters.removeAll()
+        timeoutTasks.removeAll()
         waiterLock.unlock()
+        for task in pendingTimeouts.values {
+            task.cancel()
+        }
         for waiter in pending.values {
             waiter(ToolCallResult(message: String(localized: "工具已退出", bundle: .module), items: [], isFailure: true))
         }

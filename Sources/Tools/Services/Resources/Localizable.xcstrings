@@ -1336,6 +1336,142 @@
           }
         }
       }
+    },
+    "state.json 写入失败": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to write state.json"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "state.json 写入失败"
+          }
+        }
+      }
+    },
+    "state.json 仍然损坏（%@）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "state.json is still corrupted (%@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "state.json 仍然损坏（%@）"
+          }
+        }
+      }
+    },
+    "state.json 是符号链接或非普通文件": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "state.json is a symlink or non-regular file"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "state.json 是符号链接或非普通文件"
+          }
+        }
+      }
+    },
+    "state.json 超出大小上限（%lld > %lld）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "state.json exceeds size limit (%lld > %lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "state.json 超出大小上限（%lld > %lld）"
+          }
+        }
+      }
+    },
+    "state.json 损坏且隔离备份失败": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "state.json is corrupted and quarantine backup failed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "state.json 损坏且隔离备份失败"
+          }
+        }
+      }
+    },
+    "无法读取 state.json（errno=%lld：%@）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to read state.json (errno=%lld: %@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取 state.json（errno=%lld：%@）"
+          }
+        }
+      }
+    },
+    "无法持久化退出记录忽略状态：%@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to persist dismissed exit record: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法持久化退出记录忽略状态：%@"
+          }
+        }
+      }
+    },
+    "无法枚举进程组状态，暂保留原 state.json": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not enumerate process groups; preserving existing state.json"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法枚举进程组状态，暂保留原 state.json"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

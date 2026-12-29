@@ -194,22 +194,6 @@
         }
       }
     },
-    "「打开」和「打开页面」只把这个插件展开到刘海或甲板。「直接执行」只做那一件事。「关闭」是不用这个快捷键，「默认」改回插件原来的按键。": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "「打开」和「打开页面」只把这个插件展开到刘海或甲板。「直接执行」只做那一件事。「关闭」是不用这个快捷键，「默认」改回插件原来的按键。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open and Open page only expand this plugin on the notch or deck. Run now only performs the action. Off disables the shortcut. Default restores the plugin’s original key."
-          }
-        }
-      }
-    },
     "上移": {
       "localizations": {
         "zh-Hans": {
@@ -258,22 +242,6 @@
         }
       }
     },
-    "不关掉菜单栏图标。关掉后，图标旁不再显示指标，左键不再打开甲板。没有刘海时，召唤也不再打开甲板。右键可以重新启用。": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "不关掉菜单栏图标。关掉后，图标旁不再显示指标，左键不再打开甲板。没有刘海时，召唤也不再打开甲板。右键可以重新启用。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Does not remove the menu bar icon. When off, the indicator hides, left-click no longer opens the deck, and summon will not open the deck without a notch. Right-click to turn it back on."
-          }
-        }
-      }
-    },
     "不可用": {
       "localizations": {
         "zh-Hans": {
@@ -318,22 +286,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Timing"
-          }
-        }
-      }
-    },
-    "仅对内建刘海屏生效": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "仅对内建刘海屏生效"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Only applies on built-in notched displays"
           }
         }
       }
@@ -547,22 +499,6 @@
         }
       }
     },
-    "关掉后，屏幕上不再显示刘海。召唤快捷键改去打开甲板。": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "关掉后，屏幕上不再显示刘海。召唤快捷键改去打开甲板。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "When off, the notch is hidden. The summon shortcut opens the deck instead."
-          }
-        }
-      }
-    },
     "关闭": {
       "localizations": {
         "zh-Hans": {
@@ -640,70 +576,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "List listening ports and managed services"
-          }
-        }
-      }
-    },
-    "刘海": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "刘海"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Notch"
-          }
-        }
-      }
-    },
-    "刘海、甲板与设置窗口共用此项。岛中心仍用黑盖住物理刘海，耳翼向外渐变到此外观色。": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "刘海、甲板与设置窗口共用此项。岛中心仍用黑盖住物理刘海，耳翼向外渐变到此外观色。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Applies to the notch, deck, and settings window. The island center stays black over the hardware notch; the wings fade outward to this appearance."
-          }
-        }
-      }
-    },
-    "刘海已关闭。这些设置会保留，重新打开后生效。": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "刘海已关闭。这些设置会保留，重新打开后生效。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The notch is off. These settings are kept and apply when you turn it back on."
-          }
-        }
-      }
-    },
-    "刘海开着时只展开刘海。否则只打开甲板。一次只打开一面。": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "刘海开着时只展开刘海。否则只打开甲板。一次只打开一面。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "With the notch on, expands only the notch. Otherwise opens only the deck. One surface at a time."
           }
         }
       }
@@ -901,22 +773,6 @@
         }
       }
     },
-    "右耳翼": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "右耳翼"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trailing wing"
-          }
-        }
-      }
-    },
     "同时控制 canopy CLI 与 CanopyMCP 可见并可执行的命令。关闭不影响菜单栏面板和快捷键；工具页停用的工具不会出现。": {
       "localizations": {
         "zh-Hans": {
@@ -977,22 +833,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "CLI & Skill"
-          }
-        }
-      }
-    },
-    "命令面板与设置窗口共用此项。刘海始终是深色，和物理刘海同色。": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "命令面板与设置窗口共用此项。刘海始终是深色，和物理刘海同色。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shared by the command palette and the settings window. The notch stays dark, the same color as the hardware notch."
           }
         }
       }
@@ -1266,22 +1106,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "工具"
-          }
-        }
-      }
-    },
-    "左耳翼": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "左耳翼"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Leading wing"
           }
         }
       }
@@ -2022,22 +1846,6 @@
         }
       }
     },
-    "指标和甲板": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "指标和甲板"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Indicator and deck"
-          }
-        }
-      }
-    },
     "指标来源": {
       "extractionState": "manual",
       "localizations": {
@@ -2356,22 +2164,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Show All"
-          }
-        }
-      }
-    },
-    "显示刘海": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "显示刘海"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show notch"
           }
         }
       }
@@ -3053,22 +2845,6 @@
         }
       }
     },
-    "没选时用插件顺序里第一条可作指标的状态。右耳翼只留告警、严重，以及没有标成只提醒的提示": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "没选时用插件顺序里第一条可作指标的状态。右耳翼只留告警、严重，以及没有标成只提醒的提示"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "When unset, uses the first indicator-capable status in plugin order. The trailing wing keeps notice, warning, and critical that are not alert-only."
-          }
-        }
-      }
-    },
     "浅色": {
       "localizations": {
         "zh-Hans": {
@@ -3129,22 +2905,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tap below and macOS will ask to control Finder."
-          }
-        }
-      }
-    },
-    "点击岛外收起": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "点击岛外收起"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Click outside to collapse"
           }
         }
       }
@@ -3533,22 +3293,6 @@
         }
       }
     },
-    "耳翼": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "耳翼"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wings"
-          }
-        }
-      }
-    },
     "自动检查更新": {
       "extractionState": "manual",
       "localizations": {
@@ -3579,22 +3323,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "菜单栏"
-          }
-        }
-      }
-    },
-    "菜单栏图标和左耳翼": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "菜单栏图标和左耳翼"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Menu bar icon and leading wing"
           }
         }
       }
@@ -4065,22 +3793,6 @@
         }
       }
     },
-    "随应用带上的和从 GitHub 装上的都在这里。排在前面的，打开后先出现。菜单栏图标和左耳翼显示哪一条，在「视图」里选。": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "随应用带上的和从 GitHub 装上的都在这里。排在前面的，打开后先出现。菜单栏图标和左耳翼显示哪一条，在「视图」里选。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Built-in and GitHub installs appear here. Earlier items open first. Pick the menu bar and leading-wing status under View."
-          }
-        }
-      }
-    },
     "隐藏 CanopyDeck": {
       "localizations": {
         "zh-Hans": {
@@ -4240,6 +3952,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "拖动排序"
+          }
+        }
+      }
+    },
+    "设置读取异常：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置读取异常：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to load settings: %@"
           }
         }
       }

@@ -14,6 +14,12 @@ struct SettingsPreferencesForm: View {
 
     var body: some View {
         SettingsPage(title: String(localized: "通用", bundle: .module)) {
+            if let loadError = settingsStore.lastLoadError {
+                AssistantNoteBanner(
+                    text: String(localized: "设置读取异常：\(loadError)", bundle: .module),
+                    isFailure: true
+                )
+            }
             SettingsCard(String(localized: "启动与语言", bundle: .module)) {
                 settingsToggle(String(localized: "登录时自动启动", bundle: .module), isOn: launchAtLoginBinding)
                 settingsToggle(String(localized: "隐藏 Dock 图标", bundle: .module), isOn: hideDockIconBinding)

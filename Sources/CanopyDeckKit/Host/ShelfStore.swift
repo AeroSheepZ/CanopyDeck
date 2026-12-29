@@ -1,4 +1,6 @@
 import AppKit
+import CanopyToolWire
+import Darwin
 import Foundation
 import Observation
 import UniformTypeIdentifiers
@@ -34,52 +36,137 @@ struct ShelfItem: Identifiable, Equatable {
 @Observable
 final class ShelfStore {
     static let shared = ShelfStore()
+    static let MAX_ITEMS = 200
+    static let MAX_TEMPORARY_IMAGE_BYTES = 32 * 1024 * 1024
+    private static let MAX_ITEMS_FILE_BYTES = 4_194_304
+    private static let MAX_TEMPORARY_IMAGE_MB = MAX_TEMPORARY_IMAGE_BYTES / (1024 * 1024)
+    private static let LOG_TAG = "ShelfStore"
 
     private(set) var items: [ShelfItem] = []
+    /// 当 `items.json` 加载/隔离失败且拒绝覆写磁盘时，保存供界面展示的可读提示。
+    private(set) var loadWarning: String?
 
     private let directory: URL
     private let temporaryDirectory: URL
     private let fileURL: URL
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
+    private var mutationGeneration = 0
+    private var activeAddTasks: [UUID: Task<Void, Never>] = [:]
+    private var loadFailed = false
 
     private init() {
-        let root = HostPaths.root().appendingPathComponent("Shelf", isDirectory: true)
-        directory = root
-        temporaryDirectory = root.appendingPathComponent("Temporary", isDirectory: true)
-        fileURL = root.appendingPathComponent("items.json")
-        try? FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
-        items = load()
-    }
-
-    func add(files urls: [URL]) {
-        add(urls.compactMap { item(forFile: $0, temporary: false) })
-    }
-
-    func add(providers: [NSItemProvider]) {
-        Task {
-            var incoming: [ShelfItem] = []
-            for provider in providers {
-                if let item = await item(from: provider) {
-                    incoming.append(item)
-                }
-            }
-            add(incoming)
+        directory = CanopySupportPaths.shelfDirectory()
+        temporaryDirectory = CanopySupportPaths.shelfTemporaryDirectory()
+        fileURL = directory.appendingPathComponent("items.json")
+        ensureDirectories()
+        SafeFileStore.tightenPermissions(directory: directory, filesRecursive: true)
+        let loaded = load()
+        items = loaded.items
+        loadFailed = loaded.loadFailed
+        loadWarning = loaded.warning
+        if loaded.shouldSave {
+            save()
+        }
+        // items.json 损坏或异常读取时跳过清扫，避免误删用户尚未恢复的临时文件。
+        if !loaded.skipSweep {
+            sweepOrphanTemporaryFiles()
         }
     }
 
+    func add(files urls: [URL]) {
+        add(urls.compactMap { item(forFile: $0, temporary: false) }, expectedGeneration: mutationGeneration)
+    }
+
+    func add(providers: [NSItemProvider]) {
+        let generation = mutationGeneration
+        let taskID = UUID()
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.activeAddTasks.removeValue(forKey: taskID) }
+
+            var incoming: [ShelfItem] = []
+            var preRejectedCount = 0
+
+            for provider in providers {
+                if Task.isCancelled || generation != self.mutationGeneration {
+                    self.cleanupTemporaryItems(incoming)
+                    return
+                }
+                let result = await self.item(
+                    from: provider,
+                    expectedGeneration: generation,
+                    canAcceptMoreImages: { [weak self] in
+                        guard let self else { return false }
+                        let liveIdentities = Set(self.items.map(\.identity)).union(incoming.map(\.identity))
+                        return liveIdentities.count < Self.MAX_ITEMS
+                    }
+                )
+                if Task.isCancelled || generation != self.mutationGeneration {
+                    if case .item(let created) = result {
+                        self.cleanupTemporaryItems([created])
+                    }
+                    self.cleanupTemporaryItems(incoming)
+                    return
+                }
+                switch result {
+                case .item(let item):
+                    incoming.append(item)
+                case .rejectedLimit:
+                    preRejectedCount += 1
+                case .none:
+                    continue
+                }
+            }
+            self.add(incoming, expectedGeneration: generation, preRejectedCount: preRejectedCount)
+        }
+        activeAddTasks[taskID] = task
+    }
+
     func remove(_ item: ShelfItem) {
-        if case .file(let bookmark, true) = item.kind, let url = resolve(bookmark) {
-            try? FileManager.default.removeItem(at: url)
+        if case .file(let bookmark, true) = item.kind, let resolved = resolve(bookmark) {
+            removeTemporaryFile(at: resolved.url)
         }
         items.removeAll { $0.id == item.id }
         save()
     }
 
+    @discardableResult
+    func clearAll() -> Int {
+        mutationGeneration &+= 1
+        let pendingTasks = activeAddTasks.values
+        activeAddTasks.removeAll()
+        for task in pendingTasks {
+            task.cancel()
+        }
+        guard !items.isEmpty else { return 0 }
+        let removedCount = items.count
+        for item in items {
+            if case .file(let bookmark, true) = item.kind, let resolved = resolve(bookmark) {
+                removeTemporaryFile(at: resolved.url)
+            }
+        }
+        items.removeAll()
+        save()
+        return removedCount
+    }
+
     func url(for item: ShelfItem) -> URL? {
         switch item.kind {
         case .file(let bookmark, _):
-            return resolve(bookmark)
+            return resolve(bookmark)?.url
+        case .link(let url):
+            return url
+        case .text:
+            return nil
+        }
+    }
+
+    /// 供拖拽等交互操作点获取目标 URL；仅在此类操作点遇到过期书签时原地续签。
+    func resolveCopyURL(for item: ShelfItem) -> URL? {
+        switch item.kind {
+        case .file(let bookmark, let temporary):
+            return resolveAndRefreshIfStale(itemID: item.id, bookmark: bookmark, temporary: temporary)
         case .link(let url):
             return url
         case .text:
@@ -89,11 +176,11 @@ final class ShelfStore {
 
     func open(_ item: ShelfItem) {
         switch item.kind {
-        case .file(let bookmark, _):
-            guard let url = resolve(bookmark) else { return }
-            _ = url.startAccessingSecurityScopedResource()
+        case .file(let bookmark, let temporary):
+            guard let url = resolveAndRefreshIfStale(itemID: item.id, bookmark: bookmark, temporary: temporary) else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             NSWorkspace.shared.open(url)
-            url.stopAccessingSecurityScopedResource()
         case .link(let url):
             NSWorkspace.shared.open(url)
         case .text(let string):
@@ -103,33 +190,40 @@ final class ShelfStore {
     }
 
     func reveal(_ item: ShelfItem) {
-        guard case .file(let bookmark, _) = item.kind, let url = resolve(bookmark) else { return }
-        _ = url.startAccessingSecurityScopedResource()
+        guard case .file(let bookmark, let temporary) = item.kind,
+              let url = resolveAndRefreshIfStale(itemID: item.id, bookmark: bookmark, temporary: temporary) else {
+            return
+        }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         NSWorkspace.shared.activateFileViewerSelecting([url])
-        url.stopAccessingSecurityScopedResource()
     }
 
     func copyPath(_ item: ShelfItem) {
-        guard case .file(let bookmark, _) = item.kind, let url = resolve(bookmark) else { return }
+        guard case .file(let bookmark, let temporary) = item.kind,
+              let url = resolveAndRefreshIfStale(itemID: item.id, bookmark: bookmark, temporary: temporary) else {
+            return
+        }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(url.path, forType: .string)
     }
 
     func icon(for item: ShelfItem) -> NSImage {
-        if case .file(let bookmark, _) = item.kind, let url = resolve(bookmark) {
-            return NSWorkspace.shared.icon(forFile: url.path)
+        if case .file(let bookmark, _) = item.kind, let resolved = resolve(bookmark) {
+            return NSWorkspace.shared.icon(forFile: resolved.url.path)
         }
         let config = NSImage.SymbolConfiguration(pointSize: ShelfMetric.ICON_SIDE, weight: .regular)
         return NSImage(systemSymbolName: item.symbolName, accessibilityDescription: nil)?
             .withSymbolConfiguration(config) ?? NSImage()
     }
 
-    /// 分享或拖出时能交给系统的对象。文本没有文件地址，就原样交字符串。
+    /// 分享时能交给系统的对象。安全作用域生命周期由 `ShelfShare` 成对管理，此处不提前持有。
     func shareObjects(for item: ShelfItem) -> [Any] {
         switch item.kind {
-        case .file(let bookmark, _):
-            guard let url = resolve(bookmark) else { return [] }
-            _ = url.startAccessingSecurityScopedResource()
+        case .file(let bookmark, let temporary):
+            guard let url = resolveAndRefreshIfStale(itemID: item.id, bookmark: bookmark, temporary: temporary) else {
+                return []
+            }
             return [url]
         case .link(let url):
             return [url]
@@ -138,51 +232,109 @@ final class ShelfStore {
         }
     }
 
-    private func add(_ incoming: [ShelfItem]) {
-        guard !incoming.isEmpty else { return }
-        var seen = Set(items.map(\.identity))
-        var merged = items
-        for item in incoming where seen.insert(item.identity).inserted {
-            merged.append(item)
-        }
-        items = merged
-        save()
+    private enum ProviderResolution {
+        case item(ShelfItem)
+        case rejectedLimit
+        case none
     }
 
-    private func item(from provider: NSItemProvider) async -> ShelfItem? {
+    private func add(_ incoming: [ShelfItem], expectedGeneration: Int, preRejectedCount: Int = 0) {
+        guard expectedGeneration == mutationGeneration else {
+            cleanupTemporaryItems(incoming)
+            return
+        }
+        var seen = Set(items.map(\.identity))
+        var merged = items
+        var rejectedCount = preRejectedCount
+        for item in incoming {
+            guard seen.insert(item.identity).inserted else {
+                if case .file(let bookmark, true) = item.kind, let resolved = resolve(bookmark) {
+                    removeTemporaryFile(at: resolved.url)
+                }
+                continue
+            }
+            if merged.count >= Self.MAX_ITEMS {
+                rejectedCount += 1
+                if case .file(let bookmark, true) = item.kind, let resolved = resolve(bookmark) {
+                    removeTemporaryFile(at: resolved.url)
+                }
+                continue
+            }
+            merged.append(item)
+        }
+        if merged.count != items.count {
+            items = merged
+            save()
+        }
+        if rejectedCount > 0 {
+            let message = String(
+                localized: "暂存架已满（最多 \(Self.MAX_ITEMS) 项），部分内容未加入",
+                bundle: .module
+            )
+            SafeFileStore.logError("暂存架已达上限 \(Self.MAX_ITEMS)，拒绝 \(rejectedCount) 项新内容", tag: Self.LOG_TAG)
+            notifyWarning(message)
+        }
+    }
+
+    private func cleanupTemporaryItems(_ candidates: [ShelfItem]) {
+        for item in candidates {
+            if case .file(let bookmark, true) = item.kind, let resolved = resolve(bookmark) {
+                removeTemporaryFile(at: resolved.url)
+            }
+        }
+    }
+
+    private func item(
+        from provider: NSItemProvider,
+        expectedGeneration: Int,
+        canAcceptMoreImages: @MainActor () -> Bool
+    ) async -> ProviderResolution {
+        if Task.isCancelled || expectedGeneration != mutationGeneration {
+            return .none
+        }
         if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
            let url = await loadURL(provider, type: .fileURL), url.isFileURL {
-            return item(forFile: url, temporary: false)
+            guard !Task.isCancelled, expectedGeneration == mutationGeneration else { return .none }
+            return item(forFile: url, temporary: false).map(ProviderResolution.item) ?? .none
         }
         if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
            let url = await loadURL(provider, type: .url) {
+            guard !Task.isCancelled, expectedGeneration == mutationGeneration else { return .none }
             if url.isFileURL {
-                return item(forFile: url, temporary: false)
+                return item(forFile: url, temporary: false).map(ProviderResolution.item) ?? .none
             }
-            return ShelfItem(
+            return .item(ShelfItem(
                 id: UUID().uuidString,
                 name: url.host ?? url.absoluteString,
                 kind: .link(url),
                 identity: "link://\(url.absoluteString)"
-            )
+            ))
         }
         if provider.hasItemConformingToTypeIdentifier(UTType.utf8PlainText.identifier),
            let text = await loadText(provider), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            guard !Task.isCancelled, expectedGeneration == mutationGeneration else { return .none }
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             let line = trimmed.split(whereSeparator: \.isNewline).first.map(String.init) ?? trimmed
-            return ShelfItem(id: UUID().uuidString, name: line, kind: .text(trimmed), identity: "text://\(trimmed)")
+            return .item(ShelfItem(id: UUID().uuidString, name: line, kind: .text(trimmed), identity: "text://\(trimmed)"))
         }
-        if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier),
-           let data = await loadData(provider, type: .image) {
-            return item(forTemporary: data, ext: "png")
+        if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            // 写入临时图片前先基于实时条目集合拦截上限，避免无谓读取或落盘大文件。
+            if !canAcceptMoreImages() {
+                return .rejectedLimit
+            }
+            guard let data = await loadData(provider, type: .image) else { return .none }
+            guard !Task.isCancelled, expectedGeneration == mutationGeneration else { return .none }
+            if !canAcceptMoreImages() {
+                return .rejectedLimit
+            }
+            return item(forTemporary: data, ext: "png", expectedGeneration: expectedGeneration)
+                .map(ProviderResolution.item) ?? .none
         }
-        return nil
+        return .none
     }
 
     private func item(forFile url: URL, temporary: Bool) -> ShelfItem? {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let bookmark = try? url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil) else {
+        guard let bookmark = makeBookmark(for: url) else {
             return nil
         }
         let path = url.standardizedFileURL.path
@@ -194,40 +346,275 @@ final class ShelfStore {
         )
     }
 
-    private func item(forTemporary data: Data, ext: String) -> ShelfItem? {
+    private func item(forTemporary data: Data, ext: String, expectedGeneration: Int) -> ShelfItem? {
+        guard !Task.isCancelled, expectedGeneration == mutationGeneration else {
+            return nil
+        }
+        if data.count > Self.MAX_TEMPORARY_IMAGE_BYTES {
+            let message = String(
+                localized: "图片超过 \(Self.MAX_TEMPORARY_IMAGE_MB) MB 上限，未加入暂存架",
+                bundle: .module
+            )
+            SafeFileStore.logError(
+                "临时图片超出上限（size=\(data.count), max=\(Self.MAX_TEMPORARY_IMAGE_BYTES)）",
+                tag: Self.LOG_TAG
+            )
+            notifyWarning(message)
+            return nil
+        }
         let url = temporaryDirectory.appendingPathComponent("\(UUID().uuidString).\(ext)")
-        guard (try? data.write(to: url, options: .atomic)) != nil else { return nil }
-        return item(forFile: url, temporary: true)
+        do {
+            try SafeFileStore.ensureDirectory(temporaryDirectory)
+            try SafeFileStore.writeAtomic(data, to: url)
+        } catch {
+            SafeFileStore.logError("写入临时图片失败（\(url.path)）：\(error)", tag: Self.LOG_TAG)
+            return nil
+        }
+        guard !Task.isCancelled, expectedGeneration == mutationGeneration else {
+            removeTemporaryFile(at: url)
+            return nil
+        }
+        guard let created = item(forFile: url, temporary: true) else {
+            removeTemporaryFile(at: url)
+            return nil
+        }
+        guard !Task.isCancelled, expectedGeneration == mutationGeneration else {
+            removeTemporaryFile(at: url)
+            return nil
+        }
+        return created
     }
 
-    private func resolve(_ bookmark: Data) -> URL? {
+    private func makeBookmark(for url: URL) -> Data? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            return try url.bookmarkData(
+                options: .withSecurityScope,
+                includingResourceValuesForKeys: nil,
+                relativeTo: nil
+            )
+        } catch {
+            SafeFileStore.logError("创建安全书签失败（\(url.path)）：\(error)", tag: Self.LOG_TAG)
+            return nil
+        }
+    }
+
+    private func resolve(_ bookmark: Data) -> (url: URL, isStale: Bool)? {
         var stale = false
-        return try? URL(
-            resolvingBookmarkData: bookmark,
-            options: .withSecurityScope,
-            relativeTo: nil,
-            bookmarkDataIsStale: &stale
-        )
+        do {
+            let url = try URL(
+                resolvingBookmarkData: bookmark,
+                options: .withSecurityScope,
+                relativeTo: nil,
+                bookmarkDataIsStale: &stale
+            )
+            return (url, stale)
+        } catch {
+            return nil
+        }
     }
 
-    private func load() -> [ShelfItem] {
-        guard let data = try? Data(contentsOf: fileURL),
-              let stored = try? decoder.decode([StoredShelfItem].self, from: data) else {
-            return []
+    private func resolveAndRefreshIfStale(itemID: String, bookmark: Data, temporary: Bool) -> URL? {
+        guard let resolved = resolve(bookmark) else {
+            SafeFileStore.logError("解析暂存架书签失败（itemID=\(itemID)）", tag: Self.LOG_TAG)
+            return nil
         }
-        return stored.compactMap { stored in
-            let item = stored.item
-            if case .file(let bookmark, _) = item.kind, resolve(bookmark) == nil {
-                return nil
+        if resolved.isStale {
+            refreshBookmarkIfPossible(itemID: itemID, url: resolved.url, temporary: temporary)
+        }
+        return resolved.url
+    }
+
+    private func refreshBookmarkIfPossible(itemID: String, url: URL, temporary: Bool) {
+        guard let freshBookmark = makeBookmark(for: url),
+              let index = items.firstIndex(where: { $0.id == itemID }) else {
+            return
+        }
+        let nextIdentity = "file://\(url.standardizedFileURL.path)"
+        let hasIdentityConflict = items.enumerated().contains { offset, existing in
+            offset != index && existing.identity == nextIdentity
+        }
+        items[index].kind = .file(bookmark: freshBookmark, temporary: temporary)
+        if hasIdentityConflict {
+            SafeFileStore.logError(
+                "续签书签时发现 identity 冲突，仅更新书签（itemID=\(itemID), identity=\(nextIdentity)）",
+                tag: Self.LOG_TAG
+            )
+        } else {
+            items[index].identity = nextIdentity
+        }
+        save()
+    }
+
+    private func load() -> (items: [ShelfItem], skipSweep: Bool, loadFailed: Bool, warning: String?, shouldSave: Bool) {
+        let data: Data
+        switch SafeFileStore.readRegularFile(at: fileURL.path, maxBytes: Self.MAX_ITEMS_FILE_BYTES) {
+        case .success(let loadedData):
+            data = loadedData
+        case .failure(.notFound):
+            return ([], false, false, nil, false)
+        case .failure(.symlinkOrNotRegular):
+            let backup = SafeFileStore.quarantineCorruptFile(at: fileURL)
+            SafeFileStore.logError("items.json 不是普通文件，备份=\(backup?.path ?? "无")", tag: Self.LOG_TAG)
+            let warning = String(localized: "暂存架记录异常（非普通文件），本轮改动不会写入磁盘", bundle: .module)
+            return ([], true, true, warning, false)
+        case .failure(.tooLarge(let actualBytes, let maxBytes)):
+            SafeFileStore.logError(
+                "items.json 超出上限（actual=\(actualBytes), max=\(maxBytes)），跳过覆写与清扫",
+                tag: Self.LOG_TAG
+            )
+            let warning = String(localized: "暂存架记录超过大小上限，本轮改动不会写入磁盘", bundle: .module)
+            return ([], true, true, warning, false)
+        case .failure(.ioFailed(let code, let message)):
+            SafeFileStore.logError(
+                "读取 items.json 失败（errno=\(code): \(message)），跳过覆写与清扫",
+                tag: Self.LOG_TAG
+            )
+            let warning = String(localized: "暂存架记录读取失败，本轮改动不会写入磁盘", bundle: .module)
+            return ([], true, true, warning, false)
+        }
+
+        let stored: [StoredShelfItem]
+        do {
+            stored = try decoder.decode([StoredShelfItem].self, from: data)
+        } catch {
+            let backup = SafeFileStore.quarantineCorruptFile(at: fileURL)
+            SafeFileStore.logError("解析 items.json 失败（\(error)），备份=\(backup?.path ?? "无")", tag: Self.LOG_TAG)
+            let warning = backup == nil
+                ? String(localized: "暂存架记录损坏且备份失败，本轮改动不会写入磁盘", bundle: .module)
+                : nil
+            return ([], true, backup == nil, warning, false)
+        }
+
+        var loadedItems: [ShelfItem] = []
+        var occupiedIdentities = Set(stored.map(\.identity))
+        var shouldSave = false
+        for entry in stored {
+            var item = entry.item
+            if case .file(let bookmark, let temporary) = item.kind {
+                guard let resolved = resolve(bookmark) else {
+                    // 外置盘或网络卷暂离线时保留原条目，仅在用户手动移除/清空时删除。
+                    SafeFileStore.logError("暂存架书签暂不可解析，保留原条目（itemID=\(item.id), name=\(item.name)）", tag: Self.LOG_TAG)
+                    loadedItems.append(item)
+                    continue
+                }
+                if resolved.isStale, let freshBookmark = makeBookmark(for: resolved.url) {
+                    let oldIdentity = item.identity
+                    let nextIdentity = "file://\(resolved.url.standardizedFileURL.path)"
+                    item.kind = .file(bookmark: freshBookmark, temporary: temporary)
+                    if nextIdentity == oldIdentity || !occupiedIdentities.contains(nextIdentity) {
+                        occupiedIdentities.remove(oldIdentity)
+                        occupiedIdentities.insert(nextIdentity)
+                        item.identity = nextIdentity
+                    } else {
+                        SafeFileStore.logError(
+                            "启动续签书签时发现 identity 冲突，仅更新书签（itemID=\(item.id), identity=\(nextIdentity)）",
+                            tag: Self.LOG_TAG
+                        )
+                    }
+                    shouldSave = true
+                }
             }
-            return item
+            loadedItems.append(item)
         }
+        return (loadedItems, false, false, nil, shouldSave)
     }
 
     private func save() {
+        guard !loadFailed else {
+            SafeFileStore.logError("items.json 读取曾发生异常，拒绝覆写以保护原数据", tag: Self.LOG_TAG)
+            return
+        }
         let stored = items.map(StoredShelfItem.init)
-        guard let data = try? encoder.encode(stored) else { return }
-        try? data.write(to: fileURL, options: .atomic)
+        do {
+            let data = try encoder.encode(stored)
+            try SafeFileStore.ensureDirectory(directory)
+            try SafeFileStore.writeAtomic(data, to: fileURL)
+        } catch {
+            SafeFileStore.logError("保存 items.json 失败（\(fileURL.path)）：\(error)", tag: Self.LOG_TAG)
+        }
+    }
+
+    private func ensureDirectories() {
+        do {
+            try SafeFileStore.ensureDirectory(directory)
+            try SafeFileStore.ensureDirectory(temporaryDirectory)
+        } catch {
+            SafeFileStore.logError("初始化暂存架目录失败：\(error)", tag: Self.LOG_TAG)
+        }
+    }
+
+    private func removeTemporaryFile(at url: URL) {
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile {
+            return
+        } catch {
+            SafeFileStore.logError("删除临时文件失败（\(url.path)）：\(error)", tag: Self.LOG_TAG)
+        }
+    }
+
+    private func sweepOrphanTemporaryFiles() {
+        var dirStat = stat()
+        guard lstat(temporaryDirectory.path, &dirStat) == 0,
+              (dirStat.st_mode & S_IFMT) == S_IFDIR else {
+            return
+        }
+
+        var referencedNames = Set<String>()
+        var referencedPaths = Set<String>()
+        for item in items {
+            guard case .file(let bookmark, true) = item.kind else { continue }
+            guard let resolved = resolve(bookmark) else {
+                // 存在暂不可解析的临时条目时保守跳过清扫，避免误删仍被保留的临时文件。
+                SafeFileStore.logError("存在暂不可解析的临时条目，跳过本轮 Temporary 清扫（itemID=\(item.id)）", tag: Self.LOG_TAG)
+                return
+            }
+            let standardized = resolved.url.standardizedFileURL
+            referencedNames.insert(standardized.lastPathComponent)
+            referencedPaths.insert(standardized.path)
+            referencedPaths.insert(standardized.resolvingSymlinksInPath().path)
+        }
+
+        let entries: [URL]
+        do {
+            entries = try FileManager.default.contentsOfDirectory(
+                at: temporaryDirectory,
+                includingPropertiesForKeys: nil,
+                options: [.skipsSubdirectoryDescendants]
+            )
+        } catch {
+            SafeFileStore.logError("枚举临时目录失败（\(temporaryDirectory.path)）：\(error)", tag: Self.LOG_TAG)
+            return
+        }
+
+        for candidate in entries {
+            var info = stat()
+            guard lstat(candidate.path, &info) == 0,
+                  (info.st_mode & S_IFMT) == S_IFREG else {
+                continue
+            }
+            let standardized = candidate.standardizedFileURL
+            let name = standardized.lastPathComponent
+            let resolvedPath = standardized.resolvingSymlinksInPath().path
+            if referencedNames.contains(name)
+                || referencedPaths.contains(standardized.path)
+                || referencedPaths.contains(resolvedPath) {
+                continue
+            }
+            removeTemporaryFile(at: candidate)
+        }
+    }
+
+    private func notifyWarning(_ message: String) {
+        MessageCenter.shared.presentPrompt(
+            title: String(localized: "暂存架", bundle: .module),
+            body: message,
+            systemImage: "tray.and.arrow.down",
+            isFailure: true,
+            items: []
+        )
     }
 
     private func loadURL(_ provider: NSItemProvider, type: UTType) async -> URL? {

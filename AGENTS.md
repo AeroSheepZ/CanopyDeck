@@ -51,6 +51,13 @@ CanopyDeck 是 macOS **菜单栏状态控制面 + 低侵入高频小工具箱**�
 - 偏好只走 `SettingsStore`，视图层不写 `@AppStorage`，不引入 SwiftData / Core Data。
 - `UserSettings` 每新增字段，必须在逐字段容错解码里登记默认值；每删除字段，必须登记进 `UserSettings.DeprecatedCodingKeys` 并在解码时读取丢弃（仅用于版本迁移，如 `mcpHiddenCommandIDs` 迁入 `assistantHiddenCommandIDs` 时继承旧值且不再写回旧键，不得掩盖运行时错误）。
 
+### 存储分层契约
+
+1. `UserDefaults` 是用户偏好的唯一真源，不双存。
+2. `Keychain` 仅保存敏感凭据与密钥。
+3. `Application Support/CanopyDeck/<Module>/` 按数据性质分层：轻状态用 JSON；高频/检索历史用零依赖 `libsqlite3`（WAL + FTS5 + 工具独占连接）；原始资产（`blobs` / `Images`）与可再生缓存（`cache` / `logs`）分离，且后者设置 `isExcludedFromBackup = true`。
+4. 全仓统一复用 `CanopySupportPaths` 与 `SafeFileStore`：目录 `0o700`、文件 `0o600`、禁静默 `try?`、损坏文件按价值分级隔离为 `.corrupt-*`。
+
 ### 权限
 
 - `PermissionType.explanation` 只写当前版本真实用途。设置窗只列 `PermissionType.presentedInSettings`，无消费点的权限不展示也不索取。

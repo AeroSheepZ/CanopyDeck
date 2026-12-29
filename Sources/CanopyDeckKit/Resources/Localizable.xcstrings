@@ -418,6 +418,22 @@
         }
       }
     },
+    "再点一次确认清空": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再点一次确认清空"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click again to clear"
+          }
+        }
+      }
+    },
     "写入临时配置文件失败": {
       "localizations": {
         "zh-Hans": {
@@ -446,22 +462,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Share"
-          }
-        }
-      }
-    },
-    "刘海": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "刘海"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Notch"
           }
         }
       }
@@ -782,22 +782,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Command (foreground; do not inline secrets)"
-          }
-        }
-      }
-    },
-    "启用指标和甲板": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "启用指标和甲板"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enable indicator and deck"
           }
         }
       }
@@ -1150,6 +1134,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tool quit"
+          }
+        }
+      }
+    },
+    "再确认一次删除": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再确认一次删除"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm again to delete"
+          }
+        }
+      }
+    },
+    "再确认一次：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再确认一次：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm again: %@"
           }
         }
       }
@@ -1890,6 +1906,22 @@
         }
       }
     },
+    "工具请求发送失败": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具请求发送失败"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to send tool request"
+          }
+        }
+      }
+    },
     "找不到工具进程 %@": {
       "localizations": {
         "zh-Hans": {
@@ -2578,6 +2610,22 @@
         }
       }
     },
+    "找不到面板": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到面板"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panel not found"
+          }
+        }
+      }
+    },
     "未知操作": {
       "localizations": {
         "zh-Hans": {
@@ -2735,22 +2783,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Downloading"
-          }
-        }
-      }
-    },
-    "正在下载 %lld%": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在下载 %lld%"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Downloading %lld%"
           }
         }
       }
@@ -3075,6 +3107,22 @@
         }
       }
     },
+    "清空": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear"
+          }
+        }
+      }
+    },
     "清空搜索": {
       "localizations": {
         "en": {
@@ -3091,6 +3139,22 @@
         }
       }
     },
+    "清空暂存架": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空暂存架"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Shelf"
+          }
+        }
+      }
+    },
     "清空过滤": {
       "localizations": {
         "en": {
@@ -3103,6 +3167,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "清空过滤"
+          }
+        }
+      }
+    },
+    "未知错误": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知错误"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown error"
+          }
+        }
+      }
+    },
+    "查询失败：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查询失败：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search failed: %@"
+          }
+        }
+      }
+    },
+    "该工具不支持远程搜索": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该工具不支持远程搜索"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This tool does not support remote search"
           }
         }
       }
@@ -4493,6 +4605,102 @@
           "stringUnit": {
             "state": "translated",
             "value": "忽略退出记录"
+          }
+        }
+      }
+    },
+    "图片超过 %lld MB 上限，未加入暂存架": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图片超过 %lld MB 上限，未加入暂存架"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Image exceeds the %lld MB limit and was not added to Shelf"
+          }
+        }
+      }
+    },
+    "暂存架已满（最多 %lld 项），部分内容未加入": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂存架已满（最多 %lld 项），部分内容未加入"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shelf is full (max %lld items); some items were not added"
+          }
+        }
+      }
+    },
+    "暂存架记录异常（非普通文件），本轮改动不会写入磁盘": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂存架记录异常（非普通文件），本轮改动不会写入磁盘"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shelf data is not a regular file; changes this session will not be saved"
+          }
+        }
+      }
+    },
+    "暂存架记录超过大小上限，本轮改动不会写入磁盘": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂存架记录超过大小上限，本轮改动不会写入磁盘"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shelf data exceeds the size limit; changes this session will not be saved"
+          }
+        }
+      }
+    },
+    "暂存架记录读取失败，本轮改动不会写入磁盘": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂存架记录读取失败，本轮改动不会写入磁盘"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to read Shelf data; changes this session will not be saved"
+          }
+        }
+      }
+    },
+    "暂存架记录损坏且备份失败，本轮改动不会写入磁盘": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂存架记录损坏且备份失败，本轮改动不会写入磁盘"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shelf data is corrupted and could not be backed up; changes this session will not be saved"
           }
         }
       }

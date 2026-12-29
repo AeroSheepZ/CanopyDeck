@@ -160,6 +160,8 @@ public struct PanelContribution: Identifiable {
     public var showToolbarWhenEmpty: Bool
     /// 为真时行尾删除/停止动作启用两段式确认。
     public var confirmsDelete: Bool
+    /// 为真时搜索与分类过滤改由工具进程通过 `.queryPanel` 远程查询有界窗口。
+    public var remoteSearch: Bool
 
     public init(
         id: String,
@@ -180,7 +182,8 @@ public struct PanelContribution: Identifiable {
         deleteIcon: String? = nil,
         deleteHelp: String? = nil,
         showToolbarWhenEmpty: Bool = false,
-        confirmsDelete: Bool = false
+        confirmsDelete: Bool = false,
+        remoteSearch: Bool = false
     ) {
         self.id = id
         self.ownerID = ownerID
@@ -201,6 +204,7 @@ public struct PanelContribution: Identifiable {
         self.deleteHelp = deleteHelp
         self.showToolbarWhenEmpty = showToolbarWhenEmpty
         self.confirmsDelete = confirmsDelete
+        self.remoteSearch = remoteSearch
     }
 }
 
@@ -327,12 +331,27 @@ extension CanopyPlugin {
     public var defaultOpenShortcut: String? { nil }
 }
 
+/// 通过任务局部状态在单次命令执行期内抑制自动粘贴，支持并发安全与自定义钩子隔离。
+/// 仅对结构化并发与 `Task {}` 子任务生效，调用链内不得在 `Task.detached` 中依赖此标记。
+private enum PasteSuppression {
+    @TaskLocal static var isSuppressed = false
+}
+
 /// 平台上的服务钩子。工具按这些名字调用，实现留在平台里。
 public struct ServiceHooks {
     /// 访达路径。
     public var finder: (@MainActor () async -> FinderContext)?
+    private var rawPaste: (@MainActor () async -> Bool)?
     /// 把当前剪贴板粘进先前的应用。返回是否粘上。
-    public var paste: (@MainActor () async -> Bool)?
+    public var paste: (@MainActor () async -> Bool)? {
+        get {
+            guard !PasteSuppression.isSuppressed else { return nil }
+            return rawPaste
+        }
+        set {
+            rawPaste = newValue
+        }
+    }
     /// 分享一组路径。返回是否打开了分享。
     public var share: (@MainActor ([URL]) -> Bool)?
     /// 把快捷键绑定表交给热键实现。卸下后清空。
@@ -360,6 +379,17 @@ public struct CommandRunResult: Equatable, Sendable {
         self.isFailure = isFailure
         self.serviceEnsure = serviceEnsure
         self.serviceLogs = serviceLogs
+    }
+}
+
+/// 面板有界远程查询结果，区分空匹配与真实查询失败。
+public struct PanelQueryResult: Sendable, Equatable {
+    public let items: [ResultItem]
+    public let errorMessage: String?
+
+    public init(items: [ResultItem], errorMessage: String? = nil) {
+        self.items = items
+        self.errorMessage = errorMessage
     }
 }
 
@@ -424,6 +454,8 @@ public final class Kernel {
     public var onOpenProjectsWindow: (@MainActor () -> Void)?
     /// 条目或结果更新时加一。外壳读这个值来刷新列表，登记表本身不带窗口。
     public private(set) var resultGeneration = 0
+    /// 按面板/命令 ID 隔离的更新计数，避免无关工具刷新打断当前远程搜索。
+    public private(set) var panelRevisions: [String: Int] = [:]
     private var resultHandlers: [String: @MainActor (String, String, Bool) -> Void] = [:]
 
     private var commandResults: [String: [ResultItem]] = [:]
@@ -434,6 +466,32 @@ public final class Kernel {
 
     public func items(for commandID: String) -> [ResultItem] {
         commandResults[commandID] ?? []
+    }
+
+    /// 向声明了远程查询能力的面板所属工具发起有界查询。
+    public func queryPanel(_ panelID: String, query: String, category: String?, limit: Int = 200) async -> PanelQueryResult {
+        guard let panel = panels.first(where: { $0.id == panelID }) else {
+            let message = String(localized: "找不到面板", bundle: .module)
+            log("远程查询失败：找不到面板 \(panelID)")
+            return PanelQueryResult(items: [], errorMessage: message)
+        }
+        guard let plugin = plugins.first(where: { $0.id == panel.ownerID }) as? ExternalToolPlugin else {
+            let message = String(localized: "该工具不支持远程搜索", bundle: .module)
+            log("远程查询失败：面板 \(panelID) 所属工具 \(panel.ownerID) 不支持远程查询")
+            return PanelQueryResult(items: [], errorMessage: message)
+        }
+        let response = await plugin.queryPanel(
+            panelID: panelID,
+            query: query,
+            category: category,
+            limit: limit
+        )
+        if response.isFailure {
+            let detail = response.message.isEmpty ? String(localized: "未知错误", bundle: .module) : response.message
+            log("远程查询失败（\(panelID)）：\(detail)")
+            return PanelQueryResult(items: [], errorMessage: detail)
+        }
+        return PanelQueryResult(items: response.items.map(ExternalToolPlugin.item))
     }
 
     /// 外壳各自订阅命令结果。停用时只撤掉自己的那一份。
@@ -797,6 +855,7 @@ public final class Kernel {
             let decorated = decorator(raw)
             if commandResults[panelID] != decorated {
                 commandResults[panelID] = decorated
+                panelRevisions[panelID, default: 0] += 1
                 resultGeneration += 1
             }
         }
@@ -809,6 +868,7 @@ public final class Kernel {
             let decorated = decorator(raw)
             if commandResults[panelID] != decorated {
                 commandResults[panelID] = decorated
+                panelRevisions[panelID, default: 0] += 1
                 didChange = true
             }
         }
@@ -949,7 +1009,12 @@ public final class Kernel {
         await hooks.finder?() ?? FinderContext(paths: [], failure: String(localized: "访达服务未安装", bundle: .module))
     }
 
-    public func performCommand(_ id: String, paths: [String]? = nil, silent: Bool = false) async -> CommandRunResult {
+    public func performCommand(
+        _ id: String,
+        paths: [String]? = nil,
+        silent: Bool = false,
+        suppressPaste: Bool = false
+    ) async -> CommandRunResult {
         guard let command = commands.first(where: { $0.id == id }) else {
             return CommandRunResult(message: "", isFailure: true)
         }
@@ -968,7 +1033,14 @@ public final class Kernel {
         } else {
             context = FinderContext(paths: [])
         }
-        let runResult = await command.perform(context)
+        let runResult: CommandRunResult
+        if suppressPaste {
+            runResult = await PasteSuppression.$isSuppressed.withValue(true) {
+                await command.perform(context)
+            }
+        } else {
+            runResult = await command.perform(context)
+        }
         if !silent {
             publishResult(title: command.title, message: runResult.message, isFailure: runResult.isFailure, commandID: id, items: commandResults[id])
         }
@@ -986,6 +1058,7 @@ public final class Kernel {
         if commands.contains(where: { $0.id == id }) {
             activeResultCommandID = id
         }
+        panelRevisions[id, default: 0] += 1
         resultGeneration += 1
     }
 
@@ -1032,9 +1105,11 @@ public final class Kernel {
         for panelID in removedPanelIDs {
             commandResults.removeValue(forKey: panelID)
             rawDecoratedPanelItems.removeValue(forKey: panelID)
+            panelRevisions.removeValue(forKey: panelID)
         }
         for commandID in removedCommandIDs {
             commandResults.removeValue(forKey: commandID)
+            panelRevisions.removeValue(forKey: commandID)
         }
         statuses.removeAll { $0.ownerID == owner }
         commands.removeAll { $0.ownerID == owner }

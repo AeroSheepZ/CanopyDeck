@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// 宿主与工具进程之间的一帧。工具不认识任何外壳。
@@ -28,6 +29,7 @@ public enum ToolEnvelope: Codable, Sendable, Equatable {
     case customServices([CustomServiceSpec])
     case log(String)
     case perform(requestID: String, commandID: String, paths: [String])
+    case queryPanel(requestID: String, panelID: String, query: String, category: String?, limit: Int)
     case dropFiles(requestID: String, dropID: String, paths: [String])
     case preferences([String: ToolPref])
     case shutdown
@@ -198,6 +200,8 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
     public var confirmsDelete: Bool
     /// 为真时外壳把这一页画成受管开发服务启动器。
     public var services: Bool
+    /// 为真时搜索与分类过滤改由工具进程通过 `.queryPanel` 远程查询有界窗口。
+    public var remoteSearch: Bool
 
     public init(
         id: String,
@@ -217,7 +221,8 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         deleteHelp: String? = nil,
         showToolbarWhenEmpty: Bool = false,
         confirmsDelete: Bool = false,
-        services: Bool = false
+        services: Bool = false,
+        remoteSearch: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -237,6 +242,7 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         self.showToolbarWhenEmpty = showToolbarWhenEmpty
         self.confirmsDelete = confirmsDelete
         self.services = services
+        self.remoteSearch = remoteSearch
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -258,6 +264,7 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         case showToolbarWhenEmpty
         case confirmsDelete
         case services
+        case remoteSearch
     }
 
     public init(from decoder: Decoder) throws {
@@ -280,6 +287,7 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         showToolbarWhenEmpty = try container.decodeIfPresent(Bool.self, forKey: .showToolbarWhenEmpty) ?? false
         confirmsDelete = try container.decodeIfPresent(Bool.self, forKey: .confirmsDelete) ?? false
         services = try container.decodeIfPresent(Bool.self, forKey: .services) ?? false
+        remoteSearch = try container.decodeIfPresent(Bool.self, forKey: .remoteSearch) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -309,6 +317,9 @@ public struct ToolPanelSpec: Codable, Sendable, Equatable {
         }
         if services {
             try container.encode(services, forKey: .services)
+        }
+        if remoteSearch {
+            try container.encode(remoteSearch, forKey: .remoteSearch)
         }
     }
 }
@@ -773,11 +784,16 @@ public final class ToolPeer: @unchecked Sendable {
     }
 
     public func next() -> ToolEnvelope? {
-        try? ToolFraming.read(from: input)
+        do {
+            return try ToolFraming.read(from: input)
+        } catch {
+            FileHandle.standardError.write(Data("[CanopyTool] read failed: \(error)\n".utf8))
+            return nil
+        }
     }
 }
 
-/// 应用支持目录。宿主、CLI 与 MCP 共用同一控制套接字路径。
+/// 应用支持目录。宿主、CLI 与 MCP 共用同一控制套接字与各模块数据路径。
 public enum CanopySupportPaths {
     public static func root() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -787,5 +803,71 @@ public enum CanopySupportPaths {
 
     public static func controlSocketFile() -> URL {
         root().appendingPathComponent("canopy.sock")
+    }
+
+    public static func servicesDirectory() -> URL {
+        root().appendingPathComponent("Services", isDirectory: true)
+    }
+
+    public static func servicesLogsDirectory() -> URL {
+        servicesDirectory().appendingPathComponent("logs", isDirectory: true)
+    }
+
+    public static func clipboardDirectory() -> URL {
+        root().appendingPathComponent("Clipboard", isDirectory: true)
+    }
+
+    public static func clipboardImagesDirectory() -> URL {
+        clipboardDirectory().appendingPathComponent("Images", isDirectory: true)
+    }
+
+    public static func clipboardCacheDirectory() -> URL {
+        clipboardDirectory().appendingPathComponent("cache", isDirectory: true)
+    }
+
+    public static func shelfDirectory() -> URL {
+        root().appendingPathComponent("Shelf", isDirectory: true)
+    }
+
+    public static func shelfTemporaryDirectory() -> URL {
+        shelfDirectory().appendingPathComponent("Temporary", isDirectory: true)
+    }
+
+    /// 返回指定插件的数据目录（规范化非法路径字符，拒绝空串与路径穿越；改写字符或超长时追加 SHA-256 短摘要防碰撞）。
+    public static func pluginDataDirectory(id: String) throws -> URL {
+        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw SafeFileStoreError.invalidPath(path: id, reason: "插件 ID 不能为空")
+        }
+        guard trimmed != ".",
+              trimmed != "..",
+              !trimmed.contains("/"),
+              !trimmed.contains("\\"),
+              !trimmed.contains("\0") else {
+            throw SafeFileStoreError.invalidPath(path: id, reason: "插件 ID 包含非法路径字符或穿越段")
+        }
+        var modified = false
+        let normalized = String(trimmed.map { character -> Character in
+            if character.isASCII && (character.isLetter || character.isNumber || character == "." || character == "_" || character == "-") {
+                return character
+            }
+            modified = true
+            return "_"
+        })
+        guard !normalized.isEmpty, normalized != ".", normalized != ".." else {
+            throw SafeFileStoreError.invalidPath(path: id, reason: "插件 ID 规范化后无效")
+        }
+        let safeID: String
+        if modified || trimmed.utf8.count > 120 || normalized.utf8.count > 120 {
+            let digest = SHA256.hash(data: Data(trimmed.utf8))
+            let hashHex = digest.prefix(4).map { String(format: "%02x", $0) }.joined()
+            let prefix = String(decoding: Array(normalized.utf8.prefix(120)), as: UTF8.self)
+            safeID = "\(prefix)-\(hashHex)"
+        } else {
+            safeID = normalized
+        }
+        return root()
+            .appendingPathComponent("Plugins", isDirectory: true)
+            .appendingPathComponent(safeID, isDirectory: true)
     }
 }

@@ -432,7 +432,11 @@ final class ServicesViewModel {
             duration: Double(FluidTheme.Dimension.SERVICES_DELETE_CONFIRM_TIMEOUT_NS) / 1_000_000_000.0
         )
         Task {
-            try? await Task.sleep(nanoseconds: FluidTheme.Dimension.SERVICES_DELETE_CONFIRM_TIMEOUT_NS)
+            do {
+                try await Task.sleep(nanoseconds: FluidTheme.Dimension.SERVICES_DELETE_CONFIRM_TIMEOUT_NS)
+            } catch {
+                return
+            }
             if armToken == currentToken {
                 armedStopKey = nil
             }
@@ -475,7 +479,7 @@ final class ServicesViewModel {
     /// 仅允许打开 `Services/logs` 目录内真实 `.log` 普通文件，阻止软链或任意可执行文件被 LaunchServices 启动。
     static func validatedLogFileURL(
         _ rawPath: String,
-        allowedLogsRoot: URL = HostPaths.root().appendingPathComponent("Services/logs", isDirectory: true)
+        allowedLogsRoot: URL = CanopySupportPaths.servicesLogsDirectory()
     ) -> URL? {
         let trimmed = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.hasPrefix("/") else { return nil }
@@ -634,7 +638,11 @@ final class ServicesViewModel {
         // 失败信息（可能包含崩溃日志尾）保留供用户手动关闭，避免 2 秒内闪没。
         guard !isFailure else { return }
         Task {
-            try? await Task.sleep(for: .seconds(duration))
+            do {
+                try await Task.sleep(for: .seconds(duration))
+            } catch {
+                return
+            }
             if feedbackToken == token {
                 clearFeedback()
             }

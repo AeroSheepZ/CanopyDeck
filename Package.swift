@@ -47,9 +47,15 @@ let package = Package(
             path: "Sources/Tools/OpenInTerminal",
             resources: [.process("Resources")]
         ),
+        .target(
+            name: "ClipboardCore",
+            dependencies: ["CanopyToolWire"],
+            path: "Sources/ClipboardCore",
+            linkerSettings: [.linkedLibrary("sqlite3")]
+        ),
         .executableTarget(
             name: "CanopyClipboard",
-            dependencies: ["CanopyToolWire"],
+            dependencies: ["CanopyToolWire", "ClipboardCore"],
             path: "Sources/Tools/Clipboard",
             resources: [.process("Resources")]
         ),
@@ -65,9 +71,14 @@ let package = Package(
             path: "Sources/Tools/Ports",
             resources: [.process("Resources")]
         ),
+        .target(
+            name: "ServicesCore",
+            dependencies: ["CanopyToolWire", "CanopyProcessKit"],
+            path: "Sources/ServicesCore"
+        ),
         .executableTarget(
             name: "CanopyServices",
-            dependencies: ["CanopyToolWire", "CanopyProcessKit"],
+            dependencies: ["CanopyToolWire", "CanopyProcessKit", "ServicesCore"],
             path: "Sources/Tools/Services",
             resources: [.process("Resources")]
         ),
@@ -104,7 +115,7 @@ let package = Package(
         ),
         .testTarget(
             name: "CanopyDeckTests",
-            dependencies: ["CanopyDeckKit", "CanopyToolWire", "CanopyProcessKit"],
+            dependencies: ["CanopyDeckKit", "CanopyToolWire", "CanopyProcessKit", "ClipboardCore", "ServicesCore"],
             path: "Tests/CanopyDeckTests"
         )
     ],

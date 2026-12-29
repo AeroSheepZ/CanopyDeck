@@ -6,12 +6,12 @@ import Foundation
 
 /// 管理开发服务进程组（`PGID = PID`）、日志文件、状态持久化与重接管。
 /// 内部以短临界区 `stateLock` 保护共享状态，并通过 `serviceCondition` 仅对同一 `serviceID` 串行化启停。
-final class ServiceSupervisor: @unchecked Sendable {
+public final class ServiceSupervisor: @unchecked Sendable {
     static let MAX_LOG_BYTES: UInt64 = ServiceLogReader.MAX_LOG_BYTES
     static let LOG_KEEP_TAIL_BYTES = ServiceLogReader.LOG_KEEP_TAIL_BYTES
     static let MAX_LOG_READ_BYTES: UInt64 = ServiceLogReader.MAX_LOG_READ_BYTES
     static let DEFAULT_LOG_TAIL_LINES = ServiceLogReader.DEFAULT_LOG_TAIL_LINES
-    static let MAX_LOG_TAIL_LINES = ServiceLogReader.MAX_LOG_TAIL_LINES
+    public static let MAX_LOG_TAIL_LINES = ServiceLogReader.MAX_LOG_TAIL_LINES
     static let MAX_GREP_BYTES = ServiceLogReader.MAX_GREP_BYTES
     static let MAX_PATH_PROBE_BYTES = 65_536
     static let ENSURE_PORT_WAIT_SECONDS: TimeInterval = 5.0
@@ -24,8 +24,6 @@ final class ServiceSupervisor: @unchecked Sendable {
     static let SHELL_PATH_RETRY_COOLDOWN: TimeInterval = 30.0
     static let PROJECT_RESCAN_INTERVAL: TimeInterval = 15.0
     static let UNKNOWN_PROJECT_RESCAN_COOLDOWN: TimeInterval = 3.0
-    private static let DIR_MODE: mode_t = 0o700
-    private static let FILE_MODE: mode_t = 0o600
     private static let LOGIN_SHELL_FALLBACK = "/bin/zsh"
 
     struct PersistedServiceRecord: Codable, Sendable, Equatable {
@@ -86,17 +84,17 @@ final class ServiceSupervisor: @unchecked Sendable {
 
     private static let MAX_EXIT_STATUS_CACHE = 64
 
-    enum EnsureOutcome {
+    public enum EnsureOutcome {
         case ok(ServiceEnsureResult, VersionedSnapshot)
         case failure(String)
     }
 
-    enum StopOutcome {
+    public enum StopOutcome {
         case ok(String, VersionedSnapshot)
         case failure(String)
     }
 
-    enum LogsOutcome {
+    public enum LogsOutcome {
         case ok(ServiceLogTail)
         case failure(String)
     }
@@ -104,6 +102,7 @@ final class ServiceSupervisor: @unchecked Sendable {
     private let rootURL: URL
     private let stateURL: URL
     private let logsDirURL: URL
+    private let localizationBundle: Bundle
     private let fileManager = FileManager.default
     private let logReader = ServiceLogReader()
     /// 锁序固定：reapLock -> stateLock；persistLock -> stateLock；两者不互相嵌套。
@@ -131,14 +130,17 @@ final class ServiceSupervisor: @unchecked Sendable {
     private var snapshotSequence: UInt64 = 0
     private var cachedLoginPATH: String?
     private var lastPATHProbeFailureAt: Date?
+    /// 仅在 `init` 的 `loadStateAndAdopt()` 或 `persistLock` 内读写，防止瞬时读失败后覆写既有状态文件，并支持恢复复核。
+    private var stateLoadFailedReason: String?
 
-    struct VersionedSnapshot: Sendable {
-        let sequence: UInt64
-        let snapshot: ServicesSnapshot
+    public struct VersionedSnapshot: Sendable {
+        public let sequence: UInt64
+        public let snapshot: ServicesSnapshot
     }
 
-    init(rootURL: URL) {
+    public init(rootURL: URL = CanopySupportPaths.servicesDirectory(), localizationBundle: Bundle = .main) {
         self.rootURL = rootURL
+        self.localizationBundle = localizationBundle
         self.stateURL = rootURL.appendingPathComponent("state.json")
         self.logsDirURL = rootURL.appendingPathComponent("logs", isDirectory: true)
         if !ensureDirectories() {
@@ -159,14 +161,14 @@ final class ServiceSupervisor: @unchecked Sendable {
         value.count == 16 && value.allSatisfy { $0.isASCII && ($0.isNumber || ("a"..."f").contains($0)) }
     }
 
-    func updateScanDirectories(_ directories: [String]) -> VersionedSnapshot {
+    public func updateScanDirectories(_ directories: [String]) -> VersionedSnapshot {
         stateLock.lock()
         scanDirectories = directories
         stateLock.unlock()
         return refreshSnapshotVersioned(forceProjectRescan: true, liveOnly: false)
     }
 
-    func updateCustomServices(_ specs: [CustomServiceSpec]) -> (versioned: VersionedSnapshot, rejectedCount: Int) {
+    public func updateCustomServices(_ specs: [CustomServiceSpec]) -> (versioned: VersionedSnapshot, rejectedCount: Int) {
         let sanitized = CustomServiceSpec.sanitizeList(specs)
         stateLock.lock()
         customServices = sanitized.valid
@@ -194,7 +196,7 @@ final class ServiceSupervisor: @unchecked Sendable {
         refreshSnapshotVersioned(forceProjectRescan: forceProjectRescan, liveOnly: liveOnly).snapshot
     }
 
-    func refreshSnapshotVersioned(forceProjectRescan: Bool, liveOnly: Bool = false) -> VersionedSnapshot {
+    public func refreshSnapshotVersioned(forceProjectRescan: Bool, liveOnly: Bool = false) -> VersionedSnapshot {
         reapExitedChildren()
 
         let dirs: [String]
@@ -303,16 +305,16 @@ final class ServiceSupervisor: @unchecked Sendable {
         )
     }
 
-    func currentSnapshotVersioned() -> VersionedSnapshot {
+    public func currentSnapshotVersioned() -> VersionedSnapshot {
         refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: false)
     }
 
-    func liveOnlySnapshotVersioned() -> VersionedSnapshot {
+    public func liveOnlySnapshotVersioned() -> VersionedSnapshot {
         refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
     }
 
     /// 仅解析运行中受管服务的首个监听地址，禁止回退放行任意外部 URL。
-    func resolveOpenURL(for target: String) -> URL? {
+    public func resolveOpenURL(for target: String) -> URL? {
         guard Self.isValidServiceID(target) else { return nil }
         reapExitedChildren()
         stateLock.lock()
@@ -332,7 +334,7 @@ final class ServiceSupervisor: @unchecked Sendable {
         return url
     }
 
-    func ensure(
+    public func ensure(
         projectQuery: String,
         script: String,
         source: ServiceStarter,
@@ -341,13 +343,13 @@ final class ServiceSupervisor: @unchecked Sendable {
         let trimmedProject = projectQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedScript = script.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedProject.isEmpty, !trimmedScript.isEmpty else {
-            return .failure(ProcessLocalization.string("项目路径与脚本名不能为空", bundle: .module))
+            return .failure(ProcessLocalization.string("项目路径与脚本名不能为空", bundle: localizationBundle))
         }
         guard !trimmedScript.hasPrefix("-") else {
-            return .failure(ProcessLocalization.string("脚本名不能以 - 开头", bundle: .module))
+            return .failure(ProcessLocalization.string("脚本名不能以 - 开头", bundle: localizationBundle))
         }
         if isStopping() {
-            return .failure(ProcessLocalization.string("工具正在退出", bundle: .module))
+            return .failure(ProcessLocalization.string("工具正在退出", bundle: localizationBundle))
         }
 
         let project: ProjectSummary
@@ -359,7 +361,7 @@ final class ServiceSupervisor: @unchecked Sendable {
         }
 
         guard project.scripts.contains(trimmedScript) else {
-            return .failure(ProcessLocalization.string("项目 %@ 中未找到脚本 %@", bundle: .module, project.name, trimmedScript))
+            return .failure(ProcessLocalization.string("项目 %@ 中未找到脚本 %@", bundle: localizationBundle, project.name, trimmedScript))
         }
 
         let id = Self.serviceID(
@@ -371,7 +373,7 @@ final class ServiceSupervisor: @unchecked Sendable {
         defer { releaseServiceLock(id) }
 
         if isStopping() {
-            return .failure(ProcessLocalization.string("工具正在退出", bundle: .module))
+            return .failure(ProcessLocalization.string("工具正在退出", bundle: localizationBundle))
         }
 
         reapExitedChildren()
@@ -385,7 +387,9 @@ final class ServiceSupervisor: @unchecked Sendable {
             if isRecordAlive(existing, groupState: groupState, enumeratedOK: groupSnap.enumeratedOK, isLaunching: false) {
                 let now = Date().timeIntervalSince1970
                 touchProjectLastUsed(project.id, at: now)
-                _ = saveState()
+                if !saveState() {
+                    SafeFileStore.logError("failed to persist lastUsedAt for reused service \(id): \(stateURL.path)", tag: "Services")
+                }
                 let managed = makeManagedService(record: existing, ports: groupState?.ports ?? [], isStarting: false)
                 let tail = logReader.readTailLines(from: existing.logPath, maxLines: 30)
                 let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
@@ -416,20 +420,20 @@ final class ServiceSupervisor: @unchecked Sendable {
     }
 
     /// 持有同一 `serviceID` 互斥锁执行原子重启：先校验目标项目与包管理器，再优雅终止原进程组并沿用原 `startedBy` 原位拉起。
-    func restart(
+    public func restart(
         serviceID: String,
         isStopping: () -> Bool = { false }
     ) -> EnsureOutcome {
         let trimmedID = serviceID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard Self.isValidServiceID(trimmedID) else {
-            return .failure(ProcessLocalization.string("无效的服务标识 %@", bundle: .module, trimmedID))
+            return .failure(ProcessLocalization.string("无效的服务标识 %@", bundle: localizationBundle, trimmedID))
         }
 
         acquireServiceLock(trimmedID)
         defer { releaseServiceLock(trimmedID) }
 
         if isStopping() {
-            return .failure(ProcessLocalization.string("工具正在退出", bundle: .module))
+            return .failure(ProcessLocalization.string("工具正在退出", bundle: localizationBundle))
         }
 
         reapExitedChildren()
@@ -438,12 +442,12 @@ final class ServiceSupervisor: @unchecked Sendable {
         stateLock.unlock()
 
         guard let record else {
-            return .failure(ProcessLocalization.string("未找到受管服务 %@，请使用启动或复用命令重新拉起", bundle: .module, trimmedID))
+            return .failure(ProcessLocalization.string("未找到受管服务 %@，请使用启动或复用命令重新拉起", bundle: localizationBundle, trimmedID))
         }
 
         // 先校验项目目录非软链且仍位于当前扫描目录内，再实时读取脚本，避免越界重启或因缓存过期误停健康旧实例。
         guard !record.script.hasPrefix("-") else {
-            return .failure(ProcessLocalization.string("脚本名不能以 - 开头", bundle: .module))
+            return .failure(ProcessLocalization.string("脚本名不能以 - 开头", bundle: localizationBundle))
         }
         let project: ProjectSummary
         switch resolveProjectForRestart(record) {
@@ -453,10 +457,13 @@ final class ServiceSupervisor: @unchecked Sendable {
             return .failure(message)
         }
         guard project.scripts.contains(record.script) else {
-            return .failure(ProcessLocalization.string("项目 %@ 中未找到脚本 %@，已取消重启", bundle: .module, project.name, record.script))
+            return .failure(ProcessLocalization.string("项目 %@ 中未找到脚本 %@，已取消重启", bundle: localizationBundle, project.name, record.script))
         }
         if case .failure(let message) = resolveLaunchPlan(for: project, script: record.script, isRestart: true) {
             return .failure(message)
+        }
+        if let persistenceError = ensureStateWritableBeforeSpawn() {
+            return .failure(ProcessLocalization.string("启动服务失败：%@", bundle: localizationBundle, persistenceError))
         }
 
         let stopKey = StopInstanceKey(id: trimmedID, pid: record.pid, startedAt: record.startedAt)
@@ -472,13 +479,18 @@ final class ServiceSupervisor: @unchecked Sendable {
             exitStatusByPID.removeValue(forKey: record.pid)
             intentionalStopInstances.remove(stopKey)
             stateLock.unlock()
-            _ = saveState()
-            return .failure(ProcessLocalization.string("服务 %@ 已退出，请使用启动或复用命令重新拉起", bundle: .module, record.projectName))
+            let persisted = saveState()
+            _ = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
+            if !persisted {
+                SafeFileStore.logError("failed to persist state after restart saw exited service \(trimmedID): \(stateURL.path)", tag: "Services")
+                return .failure(ProcessLocalization.string("停止服务 %@ 失败：%@", bundle: localizationBundle, record.projectName, ProcessLocalization.string("state.json 写入失败", bundle: localizationBundle)))
+            }
+            return .failure(ProcessLocalization.string("服务 %@ 已退出，请使用启动或复用命令重新拉起", bundle: localizationBundle, record.projectName))
         case .interruptedByShutdown:
             stateLock.lock()
             intentionalStopInstances.remove(stopKey)
             stateLock.unlock()
-            return .failure(ProcessLocalization.string("工具正在退出", bundle: .module))
+            return .failure(ProcessLocalization.string("工具正在退出", bundle: localizationBundle))
         case .failure(let message):
             stateLock.lock()
             intentionalStopInstances.remove(stopKey)
@@ -491,11 +503,16 @@ final class ServiceSupervisor: @unchecked Sendable {
             exitStatusByPID.removeValue(forKey: record.pid)
             intentionalStopInstances.remove(stopKey)
             stateLock.unlock()
-            _ = saveState()
+            let persisted = saveState()
+            _ = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
+            if !persisted {
+                SafeFileStore.logError("failed to persist state after terminating service \(trimmedID) for restart: \(stateURL.path)", tag: "Services")
+                return .failure(ProcessLocalization.string("启动服务失败：%@", bundle: localizationBundle, ProcessLocalization.string("state.json 写入失败", bundle: localizationBundle)))
+            }
         }
 
         if isStopping() {
-            return .failure(ProcessLocalization.string("工具正在退出", bundle: .module))
+            return .failure(ProcessLocalization.string("工具正在退出", bundle: localizationBundle))
         }
 
         // 停机等待期间配置或目录可能被修改/删除/替换为符号链接，拉起前必须重新解析并复核。
@@ -507,7 +524,7 @@ final class ServiceSupervisor: @unchecked Sendable {
             return .failure(message)
         }
         guard freshProject.scripts.contains(record.script) else {
-            return .failure(ProcessLocalization.string("项目 %@ 中未找到脚本 %@，已取消重启", bundle: .module, freshProject.name, record.script))
+            return .failure(ProcessLocalization.string("项目 %@ 中未找到脚本 %@，已取消重启", bundle: localizationBundle, freshProject.name, record.script))
         }
         let freshLaunchPlan: LaunchPlan
         switch resolveLaunchPlan(for: freshProject, script: record.script, isRestart: true) {
@@ -554,20 +571,20 @@ final class ServiceSupervisor: @unchecked Sendable {
             stateLock.unlock()
             guard let spec else {
                 let msg = isRestart
-                    ? ProcessLocalization.string("自定义服务 %@ 已被移除，已取消重启", bundle: .module, project.name)
-                    : ProcessLocalization.string("自定义服务 %@ 不存在或已被移除", bundle: .module, project.name)
+                    ? ProcessLocalization.string("自定义服务 %@ 已被移除，已取消重启", bundle: localizationBundle, project.name)
+                    : ProcessLocalization.string("自定义服务 %@ 不存在或已被移除", bundle: localizationBundle, project.name)
                 return .failure(msg)
             }
             if case .failure = CustomServiceSpec.validateDirectoryText(spec.workingDirectory) {
-                return .failure(ProcessLocalization.string("工作目录无效或包含非法字符：%@", bundle: .module, spec.workingDirectory))
+                return .failure(ProcessLocalization.string("工作目录无效或包含非法字符：%@", bundle: localizationBundle, spec.workingDirectory))
             }
             var pathStat = stat()
             guard lstat(spec.workingDirectory, &pathStat) == 0,
                   (pathStat.st_mode & S_IFMT) == S_IFDIR else {
-                return .failure(ProcessLocalization.string("工作目录不存在或已被替换为符号链接：%@", bundle: .module, spec.workingDirectory))
+                return .failure(ProcessLocalization.string("工作目录不存在或已被替换为符号链接：%@", bundle: localizationBundle, spec.workingDirectory))
             }
             guard ProjectScanner.canonicalPath(spec.workingDirectory) == spec.workingDirectory else {
-                return .failure(ProcessLocalization.string("工作目录包含符号链接重定向：%@", bundle: .module, spec.workingDirectory))
+                return .failure(ProcessLocalization.string("工作目录包含符号链接重定向：%@", bundle: localizationBundle, spec.workingDirectory))
             }
             let shell = Self.posixShellForCustomCommand(from: allowedLoginShell())
             let safeName = TerminalTextSanitizer.sanitizeTSVField(spec.name)
@@ -582,8 +599,8 @@ final class ServiceSupervisor: @unchecked Sendable {
 
         guard let executable = resolvePackageManagerExecutable(project.packageManager) else {
             let msg = isRestart
-                ? ProcessLocalization.string("未找到包管理器 %@，已取消重启", bundle: .module, project.packageManager.rawValue)
-                : ProcessLocalization.string("未找到包管理器 %@", bundle: .module, project.packageManager.rawValue)
+                ? ProcessLocalization.string("未找到包管理器 %@，已取消重启", bundle: localizationBundle, project.packageManager.rawValue)
+                : ProcessLocalization.string("未找到包管理器 %@", bundle: localizationBundle, project.packageManager.rawValue)
             return .failure(msg)
         }
         let safeScript = TerminalTextSanitizer.sanitizeTSVField(trimmedScript)
@@ -604,21 +621,25 @@ final class ServiceSupervisor: @unchecked Sendable {
         isStopping: () -> Bool
     ) -> EnsureOutcome {
         if isStopping() {
-            return .failure(ProcessLocalization.string("工具正在退出", bundle: .module))
+            return .failure(ProcessLocalization.string("工具正在退出", bundle: localizationBundle))
+        }
+        // 在 posix_spawn 前先尝试恢复状态文件守卫；仍不可安全持久化时阻止启动，避免产生不受管孤儿服务。
+        if let persistenceError = ensureStateWritableBeforeSpawn() {
+            return .failure(ProcessLocalization.string("启动服务失败：%@", bundle: localizationBundle, persistenceError))
         }
 
         guard ensureDirectories() else {
-            return .failure(ProcessLocalization.string("无法创建服务状态目录", bundle: .module))
+            return .failure(ProcessLocalization.string("无法创建服务状态目录", bundle: localizationBundle))
         }
         let logURL = logsDirURL.appendingPathComponent("\(id).log")
         // 仅在无进程占用该日志文件时执行启动前轮转，避免与运行中 O_APPEND 写入竞态丢日志。
         logReader.rotateIfOversized(logURL.path, threshold: Self.MAX_LOG_BYTES)
         guard logReader.appendLaunchBanner(to: logURL.path, commandText: launchPlan.bannerCommand, source: source) else {
-            return .failure(ProcessLocalization.string("无法安全写入日志文件（请检查是否为符号链接或权限不足）", bundle: .module))
+            return .failure(ProcessLocalization.string("无法安全写入日志文件（请检查是否为符号链接或权限不足）", bundle: localizationBundle))
         }
 
         if isStopping() {
-            return .failure(ProcessLocalization.string("工具正在退出", bundle: .module))
+            return .failure(ProcessLocalization.string("工具正在退出", bundle: localizationBundle))
         }
 
         let spawnResult = spawnProcessGroup(
@@ -633,7 +654,7 @@ final class ServiceSupervisor: @unchecked Sendable {
         case .success(let launchedPID):
             pid = launchedPID
         case .failure(let errorMessage):
-            return .failure(ProcessLocalization.string("启动服务失败：%@", bundle: .module, errorMessage))
+            return .failure(ProcessLocalization.string("启动服务失败：%@", bundle: localizationBundle, errorMessage))
         }
 
         // 启动后立即登记 PID（供定向 waitpid 回收）与持久化记录，避免停机或并发 stop 漏管。
@@ -664,7 +685,7 @@ final class ServiceSupervisor: @unchecked Sendable {
         launchingIDs.insert(id)
         stateLock.unlock()
         if !saveState() {
-            FileHandle.standardError.write(Data("[CanopyServices] warning: failed to persist initial state for \(id)\n".utf8))
+            SafeFileStore.logError("warning: failed to persist initial state for \(id): \(stateURL.path)", tag: "Services")
         }
 
         defer {
@@ -737,7 +758,7 @@ final class ServiceSupervisor: @unchecked Sendable {
                         }
                         stateLock.unlock()
                         _ = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
-                        return .failure(ProcessLocalization.string("无法持久化已完成任务状态 %@", bundle: .module, project.name))
+                        return .failure(ProcessLocalization.string("无法持久化已完成任务状态 %@", bundle: localizationBundle, project.name))
                     }
                     let managed = makeManagedService(record: record, ports: [], isStarting: false, isRunning: false)
                     let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
@@ -746,10 +767,12 @@ final class ServiceSupervisor: @unchecked Sendable {
                         versioned
                     )
                 }
-                _ = saveState()
+                if !saveState() {
+                    SafeFileStore.logError("failed to persist state after early exit of \(id): \(stateURL.path)", tag: "Services")
+                }
                 let tailText = tail.isEmpty ? "" : "\n" + tail.joined(separator: "\n")
                 return .failure(
-                    ProcessLocalization.string("服务 %@（%@）启动后立即退出%@", bundle: .module, project.name, trimmedScript, tailText)
+                    ProcessLocalization.string("服务 %@（%@）启动后立即退出%@", bundle: localizationBundle, project.name, trimmedScript, tailText)
                 )
             }
             discoveredPorts = groupState?.ports ?? []
@@ -772,7 +795,7 @@ final class ServiceSupervisor: @unchecked Sendable {
         stateLock.unlock()
         touchProjectLastUsed(project.id, at: now)
         if !saveState() {
-            return .failure(ProcessLocalization.string("服务已启动，但写入状态文件失败", bundle: .module))
+            return .failure(ProcessLocalization.string("服务已启动，但写入状态文件失败", bundle: localizationBundle))
         }
 
         let managed = makeManagedService(record: finalRecord, ports: discoveredPorts, isStarting: false)
@@ -788,16 +811,16 @@ final class ServiceSupervisor: @unchecked Sendable {
             let usedAt = lastUsedByProject["\(CustomServiceSpec.ID_PREFIX)\(customID)"] ?? 0
             stateLock.unlock()
             guard let spec else {
-                return .failure(ProcessLocalization.string("自定义服务 %@ 已被移除，已取消重启", bundle: .module, record.projectName))
+                return .failure(ProcessLocalization.string("自定义服务 %@ 已被移除，已取消重启", bundle: localizationBundle, record.projectName))
             }
             var pathStat = stat()
             guard lstat(spec.workingDirectory, &pathStat) == 0,
                   (pathStat.st_mode & S_IFMT) == S_IFDIR else {
-                return .failure(ProcessLocalization.string("工作目录不存在或已被替换为符号链接：%@", bundle: .module, spec.workingDirectory))
+                return .failure(ProcessLocalization.string("工作目录不存在或已被替换为符号链接：%@", bundle: localizationBundle, spec.workingDirectory))
             }
             let canonical = ProjectScanner.canonicalPath(spec.workingDirectory)
             guard canonical == spec.workingDirectory else {
-                return .failure(ProcessLocalization.string("工作目录包含符号链接重定向：%@", bundle: .module, spec.workingDirectory))
+                return .failure(ProcessLocalization.string("工作目录包含符号链接重定向：%@", bundle: localizationBundle, spec.workingDirectory))
             }
             return .ok(spec.makeProjectSummary(lastUsedAt: usedAt))
         }
@@ -805,11 +828,11 @@ final class ServiceSupervisor: @unchecked Sendable {
         var pathStat = stat()
         guard lstat(record.projectPath, &pathStat) == 0,
               (pathStat.st_mode & S_IFMT) == S_IFDIR else {
-            return .failure(ProcessLocalization.string("项目 %@ 路径不存在或已被替换为符号链接，已取消重启", bundle: .module, record.projectName))
+            return .failure(ProcessLocalization.string("项目 %@ 路径不存在或已被替换为符号链接，已取消重启", bundle: localizationBundle, record.projectName))
         }
         let canonical = ProjectScanner.canonicalPath(record.projectPath)
         guard canonical == record.projectPath else {
-            return .failure(ProcessLocalization.string("项目 %@ 路径包含符号链接重定向，已取消重启", bundle: .module, record.projectName))
+            return .failure(ProcessLocalization.string("项目 %@ 路径包含符号链接重定向，已取消重启", bundle: localizationBundle, record.projectName))
         }
 
         stateLock.lock()
@@ -823,12 +846,12 @@ final class ServiceSupervisor: @unchecked Sendable {
             return ProjectScanner.isWithinRoot(canonical, root: canonicalRoot)
         }
         guard stillWithinConfiguredRoots else {
-            return .failure(ProcessLocalization.string("项目 %@ 已不在当前扫描目录内，已取消重启", bundle: .module, record.projectName))
+            return .failure(ProcessLocalization.string("项目 %@ 已不在当前扫描目录内，已取消重启", bundle: localizationBundle, record.projectName))
         }
 
         // 实时重读磁盘 package.json 脚本表（复用 ProjectScanner 大小与 O_NOFOLLOW 限制），避免命中过期缓存。
         guard let freshScripts = ProjectScanner.readScripts(at: canonical) else {
-            return .failure(ProcessLocalization.string("未找到项目 %@ 或其 package.json 已不可用，已取消重启", bundle: .module, record.projectName))
+            return .failure(ProcessLocalization.string("未找到项目 %@ 或其 package.json 已不可用，已取消重启", bundle: localizationBundle, record.projectName))
         }
         return .ok(ProjectSummary(
             name: record.projectName,
@@ -855,7 +878,7 @@ final class ServiceSupervisor: @unchecked Sendable {
         let groupSnap = PortScanner.snapshotProcessGroups([record.pgid])
         // 枚举失败时 Fail-Closed 拒绝发信号，避免保护校验失效误杀进程组。
         guard groupSnap.enumeratedOK else {
-            return .failure(ProcessLocalization.string("无法枚举进程组状态，已取消停止 %@", bundle: .module, record.projectName))
+            return .failure(ProcessLocalization.string("无法枚举进程组状态，已取消停止 %@", bundle: localizationBundle, record.projectName))
         }
         let groupState = groupSnap.groups[record.pgid]
         guard isRecordAlive(record, groupState: groupState, enumeratedOK: true, isLaunching: false) else {
@@ -864,7 +887,7 @@ final class ServiceSupervisor: @unchecked Sendable {
 
         guard record.pgid == record.pid,
               !PortScanner.isProtectedProcessGroup(record.pgid, members: groupState?.members ?? []) else {
-            return .failure(ProcessLocalization.string("已阻止停止受保护进程组 %@", bundle: .module, String(record.pgid)))
+            return .failure(ProcessLocalization.string("已阻止停止受保护进程组 %@", bundle: localizationBundle, String(record.pgid)))
         }
 
         guard record.startTimeSec != 0 else {
@@ -873,7 +896,7 @@ final class ServiceSupervisor: @unchecked Sendable {
             exitStatusByPID.removeValue(forKey: record.pid)
             stateLock.unlock()
             _ = saveState()
-            return .failure(ProcessLocalization.string("服务 %@ 缺少启动时间指纹，已取消并清理记录", bundle: .module, record.projectName))
+            return .failure(ProcessLocalization.string("服务 %@ 缺少启动时间指纹，已取消并清理记录", bundle: localizationBundle, record.projectName))
         }
 
         switch PortScanner.readBSDInfo(forPID: record.pid) {
@@ -884,12 +907,12 @@ final class ServiceSupervisor: @unchecked Sendable {
                 exitStatusByPID.removeValue(forKey: record.pid)
                 stateLock.unlock()
                 _ = saveState()
-                return .failure(ProcessLocalization.string("服务 %@ 进程身份已变化，已取消并清理记录", bundle: .module, record.projectName))
+                return .failure(ProcessLocalization.string("服务 %@ 进程身份已变化，已取消并清理记录", bundle: localizationBundle, record.projectName))
             }
         case .exited:
             break
         case .failed:
-            return .failure(ProcessLocalization.string("无法读取服务 %@ 进程信息，已取消停止", bundle: .module, record.projectName))
+            return .failure(ProcessLocalization.string("无法读取服务 %@ 进程信息，已取消停止", bundle: localizationBundle, record.projectName))
         }
 
         let signalNumber = force ? SIGKILL : SIGTERM
@@ -900,7 +923,7 @@ final class ServiceSupervisor: @unchecked Sendable {
                 return .alreadyExited
             }
             return .failure(
-                ProcessLocalization.string("停止服务 %@ 失败：%@", bundle: .module, record.projectName, String(cString: strerror(err)))
+                ProcessLocalization.string("停止服务 %@ 失败：%@", bundle: localizationBundle, record.projectName, String(cString: strerror(err)))
             )
         }
 
@@ -912,7 +935,7 @@ final class ServiceSupervisor: @unchecked Sendable {
                 if isStopping() {
                     return .interruptedByShutdown
                 }
-                return .failure(ProcessLocalization.string("服务 %@ 进程组未完全退出，已取消后续操作", bundle: .module, record.projectName))
+                return .failure(ProcessLocalization.string("服务 %@ 进程组未完全退出，已取消后续操作", bundle: localizationBundle, record.projectName))
             }
         } else {
             let exited = waitForGroupExit(record.pgid, timeout: Self.GRACEFUL_STOP_WAIT_SECONDS, isStopping: isStopping)
@@ -924,7 +947,7 @@ final class ServiceSupervisor: @unchecked Sendable {
                 // 升级 SIGKILL 前复核枚举成功、进程身份未变化/读取未失败、非受保护进程组且仍有存活成员。
                 let preKillSnap = PortScanner.snapshotProcessGroups([record.pgid])
                 guard preKillSnap.enumeratedOK else {
-                    return .failure(ProcessLocalization.string("无法枚举进程组状态，已取消停止 %@", bundle: .module, record.projectName))
+                    return .failure(ProcessLocalization.string("无法枚举进程组状态，已取消停止 %@", bundle: localizationBundle, record.projectName))
                 }
                 switch PortScanner.readBSDInfo(forPID: record.pid) {
                 case .ok(let info):
@@ -934,12 +957,12 @@ final class ServiceSupervisor: @unchecked Sendable {
                         exitStatusByPID.removeValue(forKey: record.pid)
                         stateLock.unlock()
                         _ = saveState()
-                        return .failure(ProcessLocalization.string("服务 %@ 进程身份已变化，已取消并清理记录", bundle: .module, record.projectName))
+                        return .failure(ProcessLocalization.string("服务 %@ 进程身份已变化，已取消并清理记录", bundle: localizationBundle, record.projectName))
                     }
                 case .exited:
                     break
                 case .failed:
-                    return .failure(ProcessLocalization.string("无法读取服务 %@ 进程信息，已取消停止", bundle: .module, record.projectName))
+                    return .failure(ProcessLocalization.string("无法读取服务 %@ 进程信息，已取消停止", bundle: localizationBundle, record.projectName))
                 }
                 let preKillState = preKillSnap.groups[record.pgid]
                 guard isRecordAlive(record, groupState: preKillState, enumeratedOK: true, isLaunching: false) else {
@@ -948,7 +971,7 @@ final class ServiceSupervisor: @unchecked Sendable {
                 }
                 guard record.pgid == record.pid,
                       !PortScanner.isProtectedProcessGroup(record.pgid, members: preKillState?.members ?? []) else {
-                    return .failure(ProcessLocalization.string("已阻止停止受保护进程组 %@", bundle: .module, String(record.pgid)))
+                    return .failure(ProcessLocalization.string("已阻止停止受保护进程组 %@", bundle: localizationBundle, String(record.pgid)))
                 }
                 escalated = true
                 _ = kill(-record.pgid, SIGKILL)
@@ -958,7 +981,7 @@ final class ServiceSupervisor: @unchecked Sendable {
                     if isStopping() {
                         return .interruptedByShutdown
                     }
-                    return .failure(ProcessLocalization.string("服务 %@ 进程组未完全退出，已取消后续操作", bundle: .module, record.projectName))
+                    return .failure(ProcessLocalization.string("服务 %@ 进程组未完全退出，已取消后续操作", bundle: localizationBundle, record.projectName))
                 }
             }
         }
@@ -966,14 +989,14 @@ final class ServiceSupervisor: @unchecked Sendable {
         return .terminated(escalated: escalated)
     }
 
-    func stop(
+    public func stop(
         serviceID: String,
         force: Bool,
         isStopping: () -> Bool = { false }
     ) -> StopOutcome {
         let trimmedID = serviceID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard Self.isValidServiceID(trimmedID) else {
-            return .failure(ProcessLocalization.string("无效的服务标识 %@", bundle: .module, trimmedID))
+            return .failure(ProcessLocalization.string("无效的服务标识 %@", bundle: localizationBundle, trimmedID))
         }
 
         acquireServiceLock(trimmedID)
@@ -985,7 +1008,7 @@ final class ServiceSupervisor: @unchecked Sendable {
         stateLock.unlock()
 
         guard let record else {
-            return .failure(ProcessLocalization.string("未找到受管服务 %@", bundle: .module, trimmedID))
+            return .failure(ProcessLocalization.string("未找到受管服务 %@", bundle: localizationBundle, trimmedID))
         }
 
         let stopKey = StopInstanceKey(id: trimmedID, pid: record.pid, startedAt: record.startedAt)
@@ -1005,12 +1028,16 @@ final class ServiceSupervisor: @unchecked Sendable {
             recordsByID.removeValue(forKey: trimmedID)
             exitStatusByPID.removeValue(forKey: record.pid)
             stateLock.unlock()
-            _ = saveState()
+            let persisted = saveState()
             let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
-            return .ok(ProcessLocalization.string("服务 %@ 已退出，已清理记录", bundle: .module, record.projectName), versioned)
+            if !persisted {
+                SafeFileStore.logError("failed to persist state after stop saw exited service \(trimmedID): \(stateURL.path)", tag: "Services")
+                return .failure(ProcessLocalization.string("停止服务 %@ 失败：%@", bundle: localizationBundle, record.projectName, ProcessLocalization.string("state.json 写入失败", bundle: localizationBundle)))
+            }
+            return .ok(ProcessLocalization.string("服务 %@ 已退出，已清理记录", bundle: localizationBundle, record.projectName), versioned)
         case .interruptedByShutdown:
             // 工具退出打断等待时保留记录，避免把仍存活的服务误标为已停止而造成孤儿进程。
-            return .failure(ProcessLocalization.string("工具正在退出，服务 %@ 尚未确认停止", bundle: .module, record.projectName))
+            return .failure(ProcessLocalization.string("工具正在退出，服务 %@ 尚未确认停止", bundle: localizationBundle, record.projectName))
         case .failure(let message):
             return .failure(message)
         case .terminated(let didEscalate):
@@ -1021,21 +1048,25 @@ final class ServiceSupervisor: @unchecked Sendable {
         recordsByID.removeValue(forKey: trimmedID)
         exitStatusByPID.removeValue(forKey: record.pid)
         stateLock.unlock()
-        _ = saveState()
+        let persisted = saveState()
         let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
+        if !persisted {
+            SafeFileStore.logError("failed to persist state after stopping service \(trimmedID): \(stateURL.path)", tag: "Services")
+            return .failure(ProcessLocalization.string("停止服务 %@ 失败：%@", bundle: localizationBundle, record.projectName, ProcessLocalization.string("state.json 写入失败", bundle: localizationBundle)))
+        }
 
         let message: String
         if force {
-            message = ProcessLocalization.string("已强制终止 %@（%@）", bundle: .module, record.projectName, record.script)
+            message = ProcessLocalization.string("已强制终止 %@（%@）", bundle: localizationBundle, record.projectName, record.script)
         } else if escalated {
-            message = ProcessLocalization.string("已停止 %@（%@，超时后升级 SIGKILL）", bundle: .module, record.projectName, record.script)
+            message = ProcessLocalization.string("已停止 %@（%@，超时后升级 SIGKILL）", bundle: localizationBundle, record.projectName, record.script)
         } else {
-            message = ProcessLocalization.string("已停止 %@（%@）", bundle: .module, record.projectName, record.script)
+            message = ProcessLocalization.string("已停止 %@（%@）", bundle: localizationBundle, record.projectName, record.script)
         }
         return .ok(message, versioned)
     }
 
-    func readLogs(
+    public func readLogs(
         serviceID: String,
         requestedLines: Int?,
         grep: String? = nil,
@@ -1044,13 +1075,13 @@ final class ServiceSupervisor: @unchecked Sendable {
     ) -> LogsOutcome {
         let trimmedID = serviceID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard Self.isValidServiceID(trimmedID) else {
-            return .failure(ProcessLocalization.string("无效的服务标识 %@", bundle: .module, trimmedID))
+            return .failure(ProcessLocalization.string("无效的服务标识 %@", bundle: localizationBundle, trimmedID))
         }
 
         let count: Int
         if let requestedLines {
             guard requestedLines > 0, requestedLines <= Self.MAX_LOG_TAIL_LINES else {
-                return .failure(ProcessLocalization.string("日志行数必须为 1 到 %lld 的整数", bundle: .module, Self.MAX_LOG_TAIL_LINES))
+                return .failure(ProcessLocalization.string("日志行数必须为 1 到 %lld 的整数", bundle: localizationBundle, Self.MAX_LOG_TAIL_LINES))
             }
             count = requestedLines
         } else {
@@ -1059,20 +1090,20 @@ final class ServiceSupervisor: @unchecked Sendable {
 
         let normalizedGrep = grep?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let normalizedGrep, normalizedGrep.utf8.count > Self.MAX_GREP_BYTES {
-            return .failure(ProcessLocalization.string("过滤关键词过长（最多 %lld 字节）", bundle: .module, Self.MAX_GREP_BYTES))
+            return .failure(ProcessLocalization.string("过滤关键词过长（最多 %lld 字节）", bundle: localizationBundle, Self.MAX_GREP_BYTES))
         }
 
         // 复核父目录非符号链接，且日志路径一律从合法 serviceID 在 logsDirURL 下重构。
         guard ensureDirectories() else {
-            return .failure(ProcessLocalization.string("无法创建服务状态目录", bundle: .module))
+            return .failure(ProcessLocalization.string("无法创建服务状态目录", bundle: localizationBundle))
         }
         let logURL = logsDirURL.appendingPathComponent("\(trimmedID).log")
         var statBuf = stat()
         guard lstat(logURL.path, &statBuf) == 0 else {
-            return .failure(ProcessLocalization.string("未找到服务 %@ 的日志", bundle: .module, trimmedID))
+            return .failure(ProcessLocalization.string("未找到服务 %@ 的日志", bundle: localizationBundle, trimmedID))
         }
         guard (statBuf.st_mode & S_IFMT) == S_IFREG else {
-            return .failure(ProcessLocalization.string("无效的服务标识 %@", bundle: .module, trimmedID))
+            return .failure(ProcessLocalization.string("无效的服务标识 %@", bundle: localizationBundle, trimmedID))
         }
 
         guard let tail = logReader.readTail(
@@ -1083,27 +1114,40 @@ final class ServiceSupervisor: @unchecked Sendable {
             sinceOffset: sinceOffset,
             sinceToken: sinceToken
         ) else {
-            return .failure(ProcessLocalization.string("未找到服务 %@ 的日志", bundle: .module, trimmedID))
+            return .failure(ProcessLocalization.string("未找到服务 %@ 的日志", bundle: localizationBundle, trimmedID))
         }
         return .ok(tail)
     }
 
-    func dismissExit(serviceID: String) -> StopOutcome {
+    public func dismissExit(serviceID: String) -> StopOutcome {
         let trimmedID = serviceID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard Self.isValidServiceID(trimmedID) else {
-            return .failure(ProcessLocalization.string("无效的服务标识 %@", bundle: .module, trimmedID))
+            return .failure(ProcessLocalization.string("无效的服务标识 %@", bundle: localizationBundle, trimmedID))
         }
         acquireServiceLock(trimmedID)
         defer { releaseServiceLock(trimmedID) }
         stateLock.lock()
+        let dismissedRecord = exitStore.records.first { $0.serviceID == trimmedID }
         let removed = exitStore.dismiss(serviceID: trimmedID)
         stateLock.unlock()
         guard removed else {
-            return .failure(ProcessLocalization.string("未找到对应退出记录", bundle: .module))
+            return .failure(ProcessLocalization.string("未找到对应退出记录", bundle: localizationBundle))
         }
-        _ = saveState()
+        let persisted = saveState()
+        guard persisted else {
+            if let dismissedRecord {
+                stateLock.lock()
+                if !exitStore.records.contains(where: { $0.serviceID == trimmedID }) {
+                    exitStore = ServiceExitStore(records: exitStore.records + [dismissedRecord])
+                }
+                stateLock.unlock()
+            }
+            _ = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
+            SafeFileStore.logError("failed to persist state after dismissing exit record \(trimmedID): \(stateURL.path)", tag: "Services")
+            return .failure(ProcessLocalization.string("无法持久化退出记录忽略状态：%@", bundle: localizationBundle, stateURL.lastPathComponent))
+        }
         let versioned = refreshSnapshotVersioned(forceProjectRescan: false, liveOnly: true)
-        return .ok(ProcessLocalization.string("已忽略退出记录", bundle: .module), versioned)
+        return .ok(ProcessLocalization.string("已忽略退出记录", bundle: localizationBundle), versioned)
     }
 
     private func acquireServiceLock(_ serviceID: String) {
@@ -1171,12 +1215,12 @@ final class ServiceSupervisor: @unchecked Sendable {
             return .ok(project)
         case .ambiguous(let matches):
             let ids = matches.map(\.id).joined(separator: ", ")
-            return .failure(ProcessLocalization.string("项目名不唯一，请传完整路径或标识：%@", bundle: .module, ids))
+            return .failure(ProcessLocalization.string("项目名不唯一，请传完整路径或标识：%@", bundle: localizationBundle, ids))
         case .notFound:
             if dirs.isEmpty && !hasCustomServices {
-                return .failure(ProcessLocalization.string("尚未配置项目扫描目录或自定义服务，请先在设置或全部项目窗口中添加", bundle: .module))
+                return .failure(ProcessLocalization.string("尚未配置项目扫描目录或自定义服务，请先在设置或全部项目窗口中添加", bundle: localizationBundle))
             }
-            return .failure(ProcessLocalization.string("未找到项目 %@", bundle: .module, query))
+            return .failure(ProcessLocalization.string("未找到项目 %@", bundle: localizationBundle, query))
         }
     }
 
@@ -1323,42 +1367,23 @@ final class ServiceSupervisor: @unchecked Sendable {
 
     @discardableResult
     private func ensureDirectories() -> Bool {
-        for url in [rootURL, logsDirURL] {
-            var statBuf = stat()
-            if lstat(url.path, &statBuf) == 0 {
-                guard (statBuf.st_mode & S_IFMT) == S_IFDIR else {
-                    FileHandle.standardError.write(Data("[CanopyServices] refused non-directory state path: \(url.path)\n".utf8))
-                    return false
-                }
-            } else {
-                do {
-                    try fileManager.createDirectory(
-                        at: url,
-                        withIntermediateDirectories: true,
-                        attributes: [.posixPermissions: Self.DIR_MODE]
-                    )
-                } catch {
-                    FileHandle.standardError.write(Data("[CanopyServices] failed to create \(url.path): \(error)\n".utf8))
-                    return false
-                }
-            }
-            _ = chmod(url.path, Self.DIR_MODE)
+        do {
+            try SafeFileStore.ensureDirectory(rootURL)
+            try SafeFileStore.ensureDirectory(logsDirURL, excludeFromBackup: true)
+            return true
+        } catch {
+            FileHandle.standardError.write(Data("[CanopyServices] failed to prepare state directories: \(error)\n".utf8))
+            return false
         }
-        return true
     }
 
-    private func loadStateAndAdopt() {
+    private func isDirectoryPresent(_ url: URL) -> Bool {
         var statBuf = stat()
-        guard lstat(stateURL.path, &statBuf) == 0,
-              (statBuf.st_mode & S_IFMT) == S_IFREG,
-              let data = ProjectScanner.readRegularFileData(at: stateURL.path, maxBytes: 4_194_304) else {
-            return
-        }
-        guard let state = try? JSONDecoder().decode(PersistedState.self, from: data) else {
-            FileHandle.standardError.write(Data("[CanopyServices] warning: state.json corrupted and ignored: \(stateURL.path)\n".utf8))
-            return
-        }
-        let candidateRecords = state.services.filter { record in
+        return lstat(url.path, &statBuf) == 0 && (statBuf.st_mode & S_IFMT) == S_IFDIR
+    }
+
+    private func sanitizeCandidateRecords(_ raw: [PersistedServiceRecord]) -> [PersistedServiceRecord] {
+        raw.filter { record in
             Self.isValidServiceID(record.id)
                 && record.pid > 1
                 && record.pgid == record.pid
@@ -1369,6 +1394,133 @@ final class ServiceSupervisor: @unchecked Sendable {
             sanitized.logPath = logsDirURL.appendingPathComponent("\(record.id).log").path
             return sanitized
         }
+    }
+
+    private func sanitizeExitRecords(_ raw: [ExitedServiceRecord]) -> [ExitedServiceRecord] {
+        raw.map { item in
+            var sanitized = item
+            sanitized.logPath = logsDirURL.appendingPathComponent("\(item.serviceID).log").path
+            return sanitized
+        }
+    }
+
+    /// 清除 `stateLoadFailedReason` 前先重读并合并磁盘记录（内存记录优先、`lastUsedByProject` 取较大值、退出记录去重合并）。
+    private func mergeRecoveredState(_ state: PersistedState) -> String? {
+        let candidateRecords = sanitizeCandidateRecords(state.services)
+        stateLock.lock()
+        let existingIDs = Set(recordsByID.keys)
+        stateLock.unlock()
+
+        let missingCandidates = candidateRecords.filter { !existingIDs.contains($0.id) }
+        var aliveRecovered: [String: PersistedServiceRecord] = [:]
+        if !missingCandidates.isEmpty {
+            let groupsSnapshot = PortScanner.snapshotProcessGroups(Set(missingCandidates.map(\.pgid)))
+            guard groupsSnapshot.enumeratedOK else {
+                return ProcessLocalization.string("无法枚举进程组状态，暂保留原 state.json", bundle: localizationBundle)
+            }
+            for record in missingCandidates {
+                if isRecordAlive(record, groupState: groupsSnapshot.groups[record.pgid], enumeratedOK: true, isLaunching: false) {
+                    aliveRecovered[record.id] = record
+                }
+            }
+        }
+
+        let normalizedRecoveredExits = sanitizeExitRecords(state.recentExits)
+        stateLock.lock()
+        for (projectID, timestamp) in state.lastUsedByProject where timestamp.isFinite && timestamp >= 0 {
+            lastUsedByProject[projectID] = max(lastUsedByProject[projectID] ?? timestamp, timestamp)
+        }
+        for (id, record) in aliveRecovered where recordsByID[id] == nil {
+            recordsByID[id] = record
+        }
+        exitStore = ServiceExitStore(records: exitStore.records + normalizedRecoveredExits)
+        stateLock.unlock()
+        return nil
+    }
+
+    /// 在 `persistLock` 内复核 `state.json` 是否已恢复为缺失或可读且合法的普通文件；恢复时先合并再清除守卫。
+    private func recoverStatePersistenceLocked() -> String? {
+        guard let currentReason = stateLoadFailedReason else { return nil }
+        switch SafeFileStore.readRegularFile(at: stateURL.path, maxBytes: 4_194_304) {
+        case .failure(.notFound):
+            SafeFileStore.logError("state.json is now absent; cleared prior load failure guard: \(stateURL.path)", tag: "Services")
+            stateLoadFailedReason = nil
+            return nil
+        case .success(let data):
+            let recoveredState: PersistedState
+            do {
+                recoveredState = try JSONDecoder().decode(PersistedState.self, from: data)
+            } catch {
+                let reason = ProcessLocalization.string("state.json 仍然损坏（%@）", bundle: localizationBundle, String(describing: error))
+                stateLoadFailedReason = reason
+                SafeFileStore.logError("\(reason) (previous: \(currentReason)): \(stateURL.path)", tag: "Services")
+                return reason
+            }
+            if let mergeError = mergeRecoveredState(recoveredState) {
+                stateLoadFailedReason = mergeError
+                SafeFileStore.logError("\(mergeError) (previous: \(currentReason)): \(stateURL.path)", tag: "Services")
+                return mergeError
+            }
+            SafeFileStore.logError("state.json is now readable and valid; merged records and cleared prior load failure guard: \(stateURL.path)", tag: "Services")
+            stateLoadFailedReason = nil
+            return nil
+        case .failure(.symlinkOrNotRegular):
+            let reason = ProcessLocalization.string("state.json 是符号链接或非普通文件", bundle: localizationBundle)
+            stateLoadFailedReason = reason
+            return reason
+        case .failure(.tooLarge(let actual, let max)):
+            let reason = ProcessLocalization.string("state.json 超出大小上限（%lld > %lld）", bundle: localizationBundle, Int64(actual), Int64(max))
+            stateLoadFailedReason = reason
+            return reason
+        case .failure(.ioFailed(let code, let message)):
+            let reason = ProcessLocalization.string("无法读取 state.json（errno=%lld：%@）", bundle: localizationBundle, Int64(code), message)
+            stateLoadFailedReason = reason
+            return reason
+        }
+    }
+
+    private func ensureStateWritableBeforeSpawn() -> String? {
+        persistLock.lock()
+        defer { persistLock.unlock() }
+        return recoverStatePersistenceLocked()
+    }
+
+    private func loadStateAndAdopt() {
+        let data: Data
+        switch SafeFileStore.readRegularFile(at: stateURL.path, maxBytes: 4_194_304) {
+        case .success(let loaded):
+            data = loaded
+        case .failure(.notFound):
+            return
+        case .failure(.symlinkOrNotRegular):
+            let reason = ProcessLocalization.string("state.json 是符号链接或非普通文件", bundle: localizationBundle)
+            SafeFileStore.logError("\(reason), refusing to overwrite: \(stateURL.path)", tag: "Services")
+            stateLoadFailedReason = reason
+            return
+        case .failure(.tooLarge(let actual, let max)):
+            let reason = ProcessLocalization.string("state.json 超出大小上限（%lld > %lld）", bundle: localizationBundle, Int64(actual), Int64(max))
+            SafeFileStore.logError("\(reason), refusing to overwrite: \(stateURL.path)", tag: "Services")
+            stateLoadFailedReason = reason
+            return
+        case .failure(.ioFailed(let code, let message)):
+            let reason = ProcessLocalization.string("无法读取 state.json（errno=%lld：%@）", bundle: localizationBundle, Int64(code), message)
+            SafeFileStore.logError("\(reason), refusing to overwrite: \(stateURL.path)", tag: "Services")
+            stateLoadFailedReason = reason
+            return
+        }
+        let state: PersistedState
+        do {
+            state = try JSONDecoder().decode(PersistedState.self, from: data)
+        } catch {
+            let backup = SafeFileStore.quarantineCorruptFile(at: stateURL)
+            let backupNote = backup.map { ", quarantined to \($0.path)" } ?? ", quarantine failed"
+            SafeFileStore.logError("state.json corrupted (\(error))\(backupNote): \(stateURL.path)", tag: "Services")
+            if backup == nil {
+                stateLoadFailedReason = ProcessLocalization.string("state.json 损坏且隔离备份失败", bundle: localizationBundle)
+            }
+            return
+        }
+        let candidateRecords = sanitizeCandidateRecords(state.services)
 
         let groupsSnapshot = PortScanner.snapshotProcessGroups(Set(candidateRecords.map(\.pgid)))
         var alive: [String: PersistedServiceRecord] = [:]
@@ -1380,11 +1532,7 @@ final class ServiceSupervisor: @unchecked Sendable {
                 dropped = true
             }
         }
-        let normalizedExits = ServiceExitStore(records: state.recentExits.map { item in
-            var sanitized = item
-            sanitized.logPath = logsDirURL.appendingPathComponent("\(item.serviceID).log").path
-            return sanitized
-        })
+        let normalizedExits = ServiceExitStore(records: sanitizeExitRecords(state.recentExits))
         if normalizedExits.records != state.recentExits {
             dropped = true
         }
@@ -1403,7 +1551,13 @@ final class ServiceSupervisor: @unchecked Sendable {
         // 串行化落盘（锁序固定 persistLock -> stateLock），避免并发 rename 用旧快照覆盖新状态。
         persistLock.lock()
         defer { persistLock.unlock() }
-        guard ensureDirectories() else { return false }
+        if let reason = recoverStatePersistenceLocked() {
+            SafeFileStore.logError("skipped saving state.json because state file is unsafe to overwrite (\(reason)): \(stateURL.path)", tag: "Services")
+            return false
+        }
+        if !isDirectoryPresent(rootURL) || !isDirectoryPresent(logsDirURL) {
+            guard ensureDirectories() else { return false }
+        }
         stateLock.lock()
         let state = PersistedState(
             services: Array(recordsByID.values).sorted { $0.id < $1.id },
@@ -1414,30 +1568,20 @@ final class ServiceSupervisor: @unchecked Sendable {
 
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(state) else {
-            FileHandle.standardError.write(Data("[CanopyServices] failed to encode state.json\n".utf8))
+        let data: Data
+        do {
+            data = try encoder.encode(state)
+        } catch {
+            SafeFileStore.logError("failed to encode state.json: \(error)", tag: "Services")
             return false
         }
-        let tempPath = stateURL.path + ".\(getpid()).\(UUID().uuidString.prefix(8)).tmp"
-        let fd = Darwin.open(tempPath, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, Self.FILE_MODE)
-        guard fd >= 0 else {
-            FileHandle.standardError.write(Data("[CanopyServices] failed to open temp state file: \(String(cString: strerror(errno)))\n".utf8))
+        do {
+            try SafeFileStore.writeAtomic(data, to: stateURL, mode: SafeFileStore.FILE_MODE)
+            return true
+        } catch {
+            FileHandle.standardError.write(Data("[CanopyServices] failed to save state.json: \(error)\n".utf8))
             return false
         }
-        let wroteOK = writeAll(data, to: fd) && fchmod(fd, Self.FILE_MODE) == 0
-        let closeOK = Darwin.close(fd) == 0
-        guard wroteOK && closeOK else {
-            unlink(tempPath)
-            FileHandle.standardError.write(Data("[CanopyServices] failed to write temp state file\n".utf8))
-            return false
-        }
-        guard rename(tempPath, stateURL.path) == 0 else {
-            let err = errno
-            unlink(tempPath)
-            FileHandle.standardError.write(Data("[CanopyServices] failed to replace state.json: \(String(cString: strerror(err)))\n".utf8))
-            return false
-        }
-        return true
     }
 
     private func resolvePackageManagerExecutable(_ kind: PackageManagerKind) -> String? {
@@ -1513,7 +1657,8 @@ final class ServiceSupervisor: @unchecked Sendable {
         guard candidate.hasPrefix("/"), fileManager.isExecutableFile(atPath: candidate) else {
             return Self.LOGIN_SHELL_FALLBACK
         }
-        if let shellsData = try? String(contentsOfFile: "/etc/shells", encoding: .utf8) {
+        do {
+            let shellsData = try String(contentsOfFile: "/etc/shells", encoding: .utf8)
             let allowed = Set(
                 shellsData.split(whereSeparator: \.isNewline)
                     .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -1522,6 +1667,8 @@ final class ServiceSupervisor: @unchecked Sendable {
             if allowed.contains(candidate) {
                 return candidate
             }
+        } catch {
+            SafeFileStore.logError("读取 /etc/shells 失败：\(error.localizedDescription)", tag: "Services")
         }
         return Self.LOGIN_SHELL_FALLBACK
     }
@@ -1538,10 +1685,15 @@ final class ServiceSupervisor: @unchecked Sendable {
         ]
         // 兼容未将 nvm 写入 .zprofile 的场景，追加最新安装的 node 版本目录。
         let nvmRoot = "\(home)/.nvm/versions/node"
-        if let versions = try? FileManager.default.contentsOfDirectory(atPath: nvmRoot) {
-            let sorted = versions.filter { !$0.hasPrefix(".") }.sorted()
-            if let latest = sorted.last {
-                dirs.append("\(nvmRoot)/\(latest)/bin")
+        if FileManager.default.fileExists(atPath: nvmRoot) {
+            do {
+                let versions = try FileManager.default.contentsOfDirectory(atPath: nvmRoot)
+                let sorted = versions.filter { !$0.hasPrefix(".") }.sorted()
+                if let latest = sorted.last {
+                    dirs.append("\(nvmRoot)/\(latest)/bin")
+                }
+            } catch {
+                SafeFileStore.logError("读取 nvm node 目录失败：\(error.localizedDescription)", tag: "Services")
             }
         }
         dirs.append(contentsOf: [
@@ -1719,7 +1871,7 @@ final class ServiceSupervisor: @unchecked Sendable {
         }
 
         let openLogStatus = logPath.withCString { path in
-            posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, path, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, Self.FILE_MODE)
+            posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, path, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, SafeFileStore.FILE_MODE)
         }
         guard openLogStatus == 0 else {
             return .failure("open log file failed: \(String(cString: strerror(openLogStatus)))")
@@ -1797,22 +1949,5 @@ final class ServiceSupervisor: @unchecked Sendable {
             return .failure("posix_spawn failed: \(String(cString: strerror(spawnStatus)))")
         }
         return .success(pid)
-    }
-
-    private func writeAll(_ data: Data, to fd: Int32) -> Bool {
-        data.withUnsafeBytes { raw in
-            guard let base = raw.baseAddress else { return true }
-            var offset = 0
-            while offset < raw.count {
-                let n = Darwin.write(fd, base.advanced(by: offset), raw.count - offset)
-                if n < 0 {
-                    if errno == EINTR { continue }
-                    return false
-                }
-                if n == 0 { return false }
-                offset += n
-            }
-            return true
-        }
     }
 }

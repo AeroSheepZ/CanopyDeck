@@ -1,6 +1,22 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "%@（未安装）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（未安装）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (Not Installed)"
+          }
+        }
+      }
+    },
     "在终端打开": {
       "localizations": {
         "zh-Hans": {
@@ -97,6 +113,22 @@
         }
       }
     },
+    "无法在 %@ 打开：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法在 %@ 打开：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not open in %@: %@"
+          }
+        }
+      }
+    },
     "无法打开": {
       "localizations": {
         "zh-Hans": {
@@ -113,18 +145,18 @@
         }
       }
     },
-    "未找到 %@": {
+    "未找到 %@（可能未安装）": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未找到 %@"
+            "value": "未找到 %@（可能未安装）"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ not found"
+            "value": "%@ not found (may not be installed)"
           }
         }
       }

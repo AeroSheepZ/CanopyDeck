@@ -291,4 +291,194 @@ struct SettingsStoreTests {
         let decoded = try JSONDecoder().decode(UserSettings.self, from: payload)
         #expect(decoded.assistantHiddenCommandIDs == ["com.example.new"])
     }
+
+    @Test("损坏载荷初始化时不静默覆写原键，会写入 .corrupt-* 备份并暴露 lastLoadError")
+    @MainActor
+    func testCorruptPayloadQuarantinesWithoutOverwritingOriginalKey() throws {
+        let defaults = makeIsolatedDefaults()
+        let corruptPayload = Data("{not-valid-json".utf8)
+        defaults.set(corruptPayload, forKey: SettingsStore.SETTINGS_KEY)
+
+        let store = SettingsStore(userDefaults: defaults)
+
+        #expect(store.lastLoadError != nil)
+        #expect(store.settings == UserSettings())
+        #expect(defaults.data(forKey: SettingsStore.SETTINGS_KEY) == corruptPayload)
+
+        let backupKeys = defaults.dictionaryRepresentation().keys
+            .filter { $0.hasPrefix(SettingsStore.CORRUPT_BACKUP_PREFIX) }
+            .sorted()
+        #expect(backupKeys.count == 1)
+        let backupKey = try #require(backupKeys.first)
+        #expect(defaults.data(forKey: backupKey) == corruptPayload)
+
+        store.resetToDefaults()
+        #expect(store.lastLoadError == nil)
+        let resetData = try #require(defaults.data(forKey: SettingsStore.SETTINGS_KEY))
+        #expect(try JSONDecoder().decode(UserSettings.self, from: resetData) == UserSettings())
+    }
+
+    @Test("连续损坏加载不会覆盖旧备份，且最多保留最近 3 份 .corrupt-* 备份")
+    @MainActor
+    func testCorruptPayloadBackupsRetainLatestThreeWithoutOverwrite() throws {
+        let defaults = makeIsolatedDefaults()
+        var payloads: [Data] = []
+        for idx in 1...4 {
+            let data = Data("{broken-\(idx)".utf8)
+            payloads.append(data)
+            defaults.set(data, forKey: SettingsStore.SETTINGS_KEY)
+            let store = SettingsStore(userDefaults: defaults)
+            #expect(store.lastLoadError != nil)
+            #expect(defaults.data(forKey: SettingsStore.SETTINGS_KEY) == data)
+        }
+
+        let backupKeys = defaults.dictionaryRepresentation().keys
+            .filter { $0.hasPrefix(SettingsStore.CORRUPT_BACKUP_PREFIX) }
+            .sorted()
+        #expect(backupKeys.count == 3)
+        let backupPayloads = Set(backupKeys.compactMap { defaults.data(forKey: $0) })
+        #expect(backupPayloads == Set(payloads.suffix(3)))
+    }
+
+    @Test("回归：未来时间戳备份已满 3 份时，新增损坏备份不被误删且 lastLoadError 指向真实存在的键")
+    @MainActor
+    func testCorruptPayloadProtectsNewBackupUnderClockSkew() throws {
+        let defaults = makeIsolatedDefaults()
+        let futureKeys = [
+            "\(SettingsStore.CORRUPT_BACKUP_PREFIX)20991231-235957",
+            "\(SettingsStore.CORRUPT_BACKUP_PREFIX)20991231-235958",
+            "\(SettingsStore.CORRUPT_BACKUP_PREFIX)20991231-235959"
+        ]
+        for (idx, key) in futureKeys.enumerated() {
+            defaults.set(Data("{\"future\":\(idx)}".utf8), forKey: key)
+        }
+        let corruptPayload = Data("{clock-skew-broken".utf8)
+        defaults.set(corruptPayload, forKey: SettingsStore.SETTINGS_KEY)
+
+        let store = SettingsStore(userDefaults: defaults)
+        let errorMessage = try #require(store.lastLoadError)
+        let backupKeys = defaults.dictionaryRepresentation().keys
+            .filter { $0.hasPrefix(SettingsStore.CORRUPT_BACKUP_PREFIX) }
+            .sorted()
+
+        #expect(backupKeys.count == 3)
+        let createdKey = try #require(backupKeys.first { defaults.data(forKey: $0) == corruptPayload })
+        #expect(errorMessage.contains(createdKey))
+        #expect(!backupKeys.contains(futureKeys[0]))
+        #expect(backupKeys.contains(futureKeys[1]))
+        #expect(backupKeys.contains(futureKeys[2]))
+    }
+
+    @Test("回归：Keychain account 键使用长度前缀避免点号与冒号碰撞")
+    @MainActor
+    func testKeychainAccountHasNoDelimiterCollision() {
+        #expect(
+            SettingsStore.keychainAccount(forPluginID: "a.b", fieldID: "c")
+                != SettingsStore.keychainAccount(forPluginID: "a", fieldID: "b.c")
+        )
+        #expect(
+            SettingsStore.keychainAccount(forPluginID: "a:b", fieldID: "c")
+                != SettingsStore.keychainAccount(forPluginID: "a", fieldID: "b:c")
+        )
+    }
+
+    @Test("验证备份成功且用户主动保存后清除 lastLoadError")
+    @MainActor
+    func testSaveAfterQuarantinedLoadClearsLastLoadError() {
+        let defaults = makeIsolatedDefaults()
+        defaults.set(Data("{invalid".utf8), forKey: SettingsStore.SETTINGS_KEY)
+
+        let store = SettingsStore(userDefaults: defaults)
+        #expect(store.lastLoadError != nil)
+
+        store.set(\.launchAtLogin, to: true)
+        #expect(store.lastLoadError == nil)
+    }
+
+    @Test("回归：人工构造 Int.max 后缀损坏备份键时不溢出崩溃且正常生成新备份")
+    @MainActor
+    func testCorruptPayloadWithIntMaxSuffixDoesNotOverflow() throws {
+        let defaults = makeIsolatedDefaults()
+        let timestamp = SafeFileStore.formatUTCTimestamp()
+        let extremeKey = "\(SettingsStore.CORRUPT_BACKUP_PREFIX)\(timestamp)-\(Int.max)"
+        defaults.set(Data("{\"extreme\":true}".utf8), forKey: extremeKey)
+
+        let corruptPayload = Data("{after-int-max".utf8)
+        defaults.set(corruptPayload, forKey: SettingsStore.SETTINGS_KEY)
+
+        let store = SettingsStore(userDefaults: defaults)
+        let errorMessage = try #require(store.lastLoadError)
+        let backupKeys = defaults.dictionaryRepresentation().keys
+            .filter { $0.hasPrefix(SettingsStore.CORRUPT_BACKUP_PREFIX) }
+
+        let createdKey = try #require(backupKeys.first { defaults.data(forKey: $0) == corruptPayload })
+        #expect(createdKey != extremeKey)
+        #expect(errorMessage.contains(createdKey))
+    }
+
+    @Test("回归：隔离 UserDefaults suite 损坏备份不读取宿主 bundleIdentifier 域")
+    @MainActor
+    func testIsolatedDefaultsSuiteDoesNotInspectHostBundleDomain() throws {
+        let suiteA = "test.canopydeck.settings.a.\(UUID().uuidString)"
+        let suiteB = "test.canopydeck.settings.b.\(UUID().uuidString)"
+        let defaultsA = try #require(UserDefaults(suiteName: suiteA))
+        let defaultsB = try #require(UserDefaults(suiteName: suiteB))
+        defer {
+            defaultsA.removePersistentDomain(forName: suiteA)
+            defaultsB.removePersistentDomain(forName: suiteB)
+        }
+
+        let foreignKey = "\(SettingsStore.CORRUPT_BACKUP_PREFIX)20990101-000000"
+        defaultsB.set(Data("{\"other\":true}".utf8), forKey: foreignKey)
+
+        let corruptA = Data("{broken-a".utf8)
+        defaultsA.set(corruptA, forKey: SettingsStore.SETTINGS_KEY)
+        let storeA = SettingsStore(userDefaults: defaultsA)
+
+        #expect(storeA.lastLoadError != nil)
+        #expect(defaultsB.data(forKey: foreignKey) != nil)
+        #expect(defaultsA.persistentDomain(forName: suiteA)?.keys.contains { $0.hasPrefix(SettingsStore.CORRUPT_BACKUP_PREFIX) } == true)
+    }
+
+    @Test("回归：损坏备份失败锁定期间拒写原键与 Keychain，恢复默认后解除锁定")
+    @MainActor
+    func testCorruptBackupPendingLocksWritesAndKeychainUntilReset() throws {
+        let defaults = makeIsolatedDefaults()
+        let now = Date()
+        let maxUsableSuffix = Int.max - 1
+        // 预先占满当前与下一 UTC 秒的 Int.max - 1 序号，确定性触发备份失败且无跨秒抖动。
+        for delta in 0...1 {
+            let ts = SafeFileStore.formatUTCTimestamp(now.addingTimeInterval(TimeInterval(delta)))
+            defaults.set(Data("{\"cap\":true}".utf8), forKey: "\(SettingsStore.CORRUPT_BACKUP_PREFIX)\(ts)-\(maxUsableSuffix)")
+        }
+        let corruptPayload = Data("{locked-broken".utf8)
+        defaults.set(corruptPayload, forKey: SettingsStore.SETTINGS_KEY)
+
+        let pluginID = "test.canopydeck.lock.\(UUID().uuidString)"
+        let fieldID = "apiKey"
+        let store = SettingsStore(userDefaults: defaults)
+        defer { _ = store.removeSecureValue(forPluginID: pluginID, fieldID: fieldID) }
+
+        let errorMessage = try #require(store.lastLoadError)
+        #expect(errorMessage.contains("备份失败"))
+
+        store.set(\.launchAtLogin, to: true)
+        var manual = UserSettings()
+        manual.showMenuBarMetric = false
+        store.save(manual)
+        #expect(defaults.data(forKey: SettingsStore.SETTINGS_KEY) == corruptPayload)
+        #expect(store.lastLoadError != nil)
+
+        store.setPluginPreference(value: .secure("secret-should-not-persist"), forPluginID: pluginID, fieldID: fieldID)
+        #expect(store.settings.pluginPreferences[pluginID]?[fieldID] == nil)
+        #expect(store.getSecureValue(forPluginID: pluginID, fieldID: fieldID) == nil)
+
+        store.resetToDefaults()
+        #expect(store.lastLoadError == nil)
+        let resetData = try #require(defaults.data(forKey: SettingsStore.SETTINGS_KEY))
+        #expect(resetData != corruptPayload)
+
+        store.set(\.launchAtLogin, to: true)
+        #expect(store.settings.launchAtLogin == true)
+    }
 }

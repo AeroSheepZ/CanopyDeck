@@ -145,7 +145,13 @@ public enum ProjectScanner {
         }
 
         guard depth < MAX_SCAN_DEPTH else { return }
-        guard let entries = try? fileManager.contentsOfDirectory(atPath: directory) else { return }
+        let entries: [String]
+        do {
+            entries = try fileManager.contentsOfDirectory(atPath: directory)
+        } catch {
+            SafeFileStore.logError("扫描目录失败 \(directory)：\(error.localizedDescription)", tag: "ProjectScanner")
+            return
+        }
         for entry in entries.sorted() {
             if entry.hasPrefix(".") || SKIP_DIRECTORY_NAMES.contains(entry) {
                 continue
@@ -275,38 +281,23 @@ public enum ProjectScanner {
         let workspaces: [String]
     }
 
-    /// 仅读取常规文件（拒绝符号链接与 FIFO/设备文件）且限制字节上限，防止挂死或内存耗尽。
+    /// 仅读取常规文件（拒绝符号链接与 FIFO/设备文件）且限制字节上限，统一复用 `SafeFileStore`。
     public static func readRegularFileData(at path: String, maxBytes: Int) -> Data? {
-        let fd = Darwin.open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-        guard fd >= 0 else { return nil }
-        defer { Darwin.close(fd) }
-
-        var info = stat()
-        guard fstat(fd, &info) == 0,
-              (info.st_mode & S_IFMT) == S_IFREG,
-              info.st_size >= 0,
-              info.st_size <= off_t(maxBytes) else {
-            return nil
-        }
-
-        var data = Data()
-        var buffer = [UInt8](repeating: 0, count: 16_384)
-        while true {
-            let count = Darwin.read(fd, &buffer, buffer.count)
-            if count < 0 {
-                if errno == EINTR { continue }
-                return nil
-            }
-            if count == 0 { break }
-            if data.count + count > maxBytes { return nil }
-            data.append(contentsOf: buffer[0..<count])
-        }
-        return data
+        SafeFileStore.readRegularFileData(at: path, maxBytes: maxBytes)
     }
 
     private static func readPackageManifest(at path: String) -> PackageManifest? {
-        guard let data = readRegularFileData(at: path, maxBytes: MAX_PACKAGE_JSON_BYTES),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        guard let data = readRegularFileData(at: path, maxBytes: MAX_PACKAGE_JSON_BYTES) else {
+            return nil
+        }
+        let object: [String: Any]
+        do {
+            guard let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                return nil
+            }
+            object = parsed
+        } catch {
+            SafeFileStore.logError("解析 package.json 失败 \(path)：\(error.localizedDescription)", tag: "ProjectScanner")
             return nil
         }
         let rawName = (object["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -621,8 +612,14 @@ public enum ProjectScanner {
                 totalVisits: &totalVisits,
                 matched: &matched
             )
-            guard depth < MAX_WORKSPACE_DEPTH,
-                  let children = try? fileManager.contentsOfDirectory(atPath: currentDir) else { return }
+            guard depth < MAX_WORKSPACE_DEPTH else { return }
+            let children: [String]
+            do {
+                children = try fileManager.contentsOfDirectory(atPath: currentDir)
+            } catch {
+                SafeFileStore.logError("遍历 workspace 目录失败 \(currentDir)：\(error.localizedDescription)", tag: "ProjectScanner")
+                return
+            }
             for child in children.sorted() where !child.hasPrefix(".") && !SKIP_DIRECTORY_NAMES.contains(child) {
                 guard totalVisits < MAX_WORKSPACE_TRAVERSAL_VISITS else { return }
                 let nextPath = (currentDir as NSString).appendingPathComponent(child)
@@ -645,8 +642,14 @@ public enum ProjectScanner {
             return
         }
         if segment.contains("*") {
-            guard depth < MAX_WORKSPACE_DEPTH,
-                  let children = try? fileManager.contentsOfDirectory(atPath: currentDir) else { return }
+            guard depth < MAX_WORKSPACE_DEPTH else { return }
+            let children: [String]
+            do {
+                children = try fileManager.contentsOfDirectory(atPath: currentDir)
+            } catch {
+                SafeFileStore.logError("匹配 workspace 目录失败 \(currentDir)：\(error.localizedDescription)", tag: "ProjectScanner")
+                return
+            }
             for child in children.sorted() where !child.hasPrefix(".") && !SKIP_DIRECTORY_NAMES.contains(child) {
                 guard totalVisits < MAX_WORKSPACE_TRAVERSAL_VISITS else { return }
                 guard wildcardMatch(pattern: segment, text: child) else { continue }

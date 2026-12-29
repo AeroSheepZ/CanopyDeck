@@ -127,7 +127,7 @@ if ! otool -l "${MAIN_BIN}" | grep -q "@executable_path/../Frameworks"; then
 fi
 
 # 生成标准 AppIcon.icns
-LOGO_SRC="${PROJECT_DIR}/Sources/CanopyDeck/Resources/AppLogo.jpg"
+LOGO_SRC="${PROJECT_DIR}/Sources/CanopyDeckKit/Resources/AppLogo.jpg"
 if [[ -f "${LOGO_SRC}" ]]; then
     ICONSET_DIR="$(mktemp -d)/CanopyDeck.iconset"
     mkdir -p "${ICONSET_DIR}"
