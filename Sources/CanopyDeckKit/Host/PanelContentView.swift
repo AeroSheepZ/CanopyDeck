@@ -1,4 +1,5 @@
 import AppKit
+import CanopyToolWire
 import Observation
 import SwiftUI
 import WebKit
@@ -306,7 +307,7 @@ private struct PanelItemList: View {
     private func itemScrollView(_ shown: [ResultItem]) -> some View {
         ScrollViewReader { scrollProxy in
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
+                LazyVStack(alignment: .leading, spacing: FluidTheme.Panel.ROW_LABEL_SUB_SPACING) {
                     ForEach(shown) { item in
                         itemRow(item)
                             .id(item.id)
@@ -924,6 +925,65 @@ private struct ItemRunButton<Label: View>: View {
     }
 }
 
+@MainActor
+final class ResultImageCache {
+    static let shared = ResultImageCache()
+    private static let MAX_COUNT = 128
+    private static let MAX_COST_BYTES = 32 * 1024 * 1024
+
+    private let cache: NSCache<NSString, NSImage>
+    private let failedCache: NSCache<NSString, NSNumber>
+    private let loader: (String) -> NSImage?
+
+    init(
+        maxCount: Int = ResultImageCache.MAX_COUNT,
+        maxCostBytes: Int = ResultImageCache.MAX_COST_BYTES,
+        loader: @escaping (String) -> NSImage? = { NSImage(contentsOfFile: $0) }
+    ) {
+        let imageCache = NSCache<NSString, NSImage>()
+        imageCache.countLimit = maxCount
+        imageCache.totalCostLimit = maxCostBytes
+        self.cache = imageCache
+
+        let failureCache = NSCache<NSString, NSNumber>()
+        failureCache.countLimit = maxCount
+        self.failedCache = failureCache
+        self.loader = loader
+    }
+
+    func image(at path: String) -> NSImage? {
+        var info = stat()
+        guard lstat(path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else {
+            return nil
+        }
+        let key = "\(path)|\(info.st_mtimespec.tv_sec).\(info.st_mtimespec.tv_nsec)|\(info.st_size)" as NSString
+        if let cached = cache.object(forKey: key) {
+            return cached
+        }
+        if failedCache.object(forKey: key) != nil {
+            return nil
+        }
+        // 缓存未命中时再校验完整祖先目录链无软链，避免悬停重绘频繁遍历路径。
+        guard SafeFileStore.isRegularFileNoFollow(at: path) else {
+            return nil
+        }
+        guard let image = loader(path) else {
+            failedCache.setObject(1, forKey: key)
+            return nil
+        }
+        let bitmapBytes: Int
+        if let rep = image.representations.first, rep.pixelsWide > 0, rep.pixelsHigh > 0 {
+            let (pixels, pOverflow) = rep.pixelsWide.multipliedReportingOverflow(by: rep.pixelsHigh)
+            let (bytes, bOverflow) = pixels.multipliedReportingOverflow(by: 4)
+            bitmapBytes = (!pOverflow && !bOverflow && bytes > 0) ? bytes : Int(clamping: max(0, info.st_size))
+        } else {
+            bitmapBytes = Int(clamping: max(0, info.st_size))
+        }
+        cache.setObject(image, forKey: key, cost: max(1, bitmapBytes))
+        return image
+    }
+}
+
 public struct ResultItemRow: View {
     let item: ResultItem
 
@@ -933,7 +993,7 @@ public struct ResultItemRow: View {
 
     public var body: some View {
         HStack(alignment: .center, spacing: FluidTheme.Panel.CARD_ROW_SPACING) {
-            if let path = item.imagePath, let image = NSImage(contentsOfFile: path) {
+            if let path = item.imagePath, let image = ResultImageCache.shared.image(at: path) {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFit()

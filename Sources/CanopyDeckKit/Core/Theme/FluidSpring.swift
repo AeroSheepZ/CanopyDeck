@@ -199,6 +199,25 @@ public enum FluidTheme {
         public static let PRESS_ACK_DURATION: TimeInterval = 0.12
         /// 拖离浮动暂存架且未放下时的延迟收起时间
         public static let SHELF_CLOSE_DELAY: TimeInterval = 0.45
+        /// 菜单栏气泡展开时长（兼顾高频呼出响应与柔顺着落）
+        public static let POPOVER_EXPAND_DURATION: TimeInterval = 0.20
+        /// 菜单栏气泡收起时长（退出略快于进入，避免拖沓遮挡）
+        public static let POPOVER_COLLAPSE_DURATION: TimeInterval = 0.14
+        /// 菜单栏气泡切换工具页时的高度伸缩时长
+        public static let POPOVER_RESIZE_DURATION: TimeInterval = 0.18
+        /// 菜单栏气泡从箭头尖端展开/收起时的缩放起点与终点
+        public static let POPOVER_OPEN_SCALE_X: CGFloat = 0.96
+        public static let POPOVER_OPEN_SCALE_Y: CGFloat = 0.92
+        public static let POPOVER_CLOSE_SCALE_X: CGFloat = 0.97
+        public static let POPOVER_CLOSE_SCALE_Y: CGFloat = 0.94
+
+        public static var popoverExpandTimingFunction: CAMediaTimingFunction {
+            CAMediaTimingFunction(controlPoints: 0.16, 1.0, 0.3, 1.0)
+        }
+
+        public static var popoverCollapseTimingFunction: CAMediaTimingFunction {
+            CAMediaTimingFunction(controlPoints: 0.4, 0.0, 1.0, 1.0)
+        }
     }
 
     /// 面板与设置页通用视觉度量

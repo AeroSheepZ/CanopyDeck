@@ -74,6 +74,8 @@ enum ClipboardToolMain {
     static let MAX_FILE_COUNT = 200
     /// 退出时等待后台线程与队列排空的超时（秒）。
     static let SHUTDOWN_DRAIN_TIMEOUT: TimeInterval = 2.0
+    /// 文件图标源路径缺失或生成失败后的重试退避（秒），避免重复派发主线程任务。
+    static let FILE_ICON_MISSING_RETRY_INTERVAL: TimeInterval = 60
     static let emptyIndicator = ProcessLocalization.string("空", bundle: .module)
 
     static func main() {
@@ -154,86 +156,97 @@ enum ClipboardToolMain {
 
         store.setActivePeer(peer)
         store.load(peer: peer)
-        store.publish(peer)
-        let seenAtStart = store.captureCurrent(peer)
 
         store.markWatcherStarting()
         let watcher = Thread {
             defer { store.markWatcherStopped() }
-            var seen = seenAtStart
+            var seen = 0
+            autoreleasepool {
+                guard !store.shouldStop() else { return }
+                seen = store.captureCurrent(peer)
+                store.publish(peer)
+            }
             var lastSweep = Date()
             while !store.shouldStop() {
                 if !store.sleepInterruptibly(POLL_INTERVAL) { break }
-                if Date().timeIntervalSince(lastSweep) >= RETENTION_SWEEP_INTERVAL {
-                    lastSweep = Date()
-                    if store.sweepExpired() {
-                        store.publish(peer)
+                autoreleasepool {
+                    if Date().timeIntervalSince(lastSweep) >= RETENTION_SWEEP_INTERVAL {
+                        lastSweep = Date()
+                        if store.sweepExpired() {
+                            store.publish(peer)
+                        }
                     }
+                    let board = NSPasteboard.general
+                    let count = board.changeCount
+                    if count == seen { return }
+                    seen = count
+                    store.capture(board, peer: peer)
                 }
-                let board = NSPasteboard.general
-                let count = board.changeCount
-                if count == seen { continue }
-                seen = count
-                store.capture(board, peer: peer)
             }
         }
         watcher.start()
 
-        // 管道读帧放后台线程，主线程交给 `dispatchMain()`，使后台捕获的文件能在主线程安全调用 `NSWorkspace.shared.icon(forFile:)`。
+        // 管道读帧放后台线程，主线程保持真实 RunLoop 运行，确保 `DispatchQueue.main` 落在主 pthread（`Thread.isMainThread == true`、Swift MainActor 匹配且自动排空 autoreleasepool）。
         let reader = Thread {
             while let message = peer.next() {
-                switch message {
-                case .preferences(let values):
-                    // 仅当宿主显式下发 retention 偏好时覆盖并清除迁移遗留标记；缺键优先尊重旧库记录的 legacy_retention。
-                    let explicit = Self.preferenceText(values[retentionPreferenceID])
-                    if store.setRetention(explicit) {
-                        store.publish(peer)
-                    }
-                case .queryPanel(let requestID, let panelID, let query, let category, let limit):
-                    guard panelID == ClipboardToolMain.panelID else {
+                autoreleasepool {
+                    switch message {
+                    case .preferences(let values):
+                        // 仅当宿主显式下发 retention 偏好时覆盖并清除迁移遗留标记；缺键优先尊重旧库记录的 legacy_retention。
+                        let explicit = Self.preferenceText(values[retentionPreferenceID])
+                        if store.setRetention(explicit) {
+                            store.publish(peer)
+                        }
+                    case .queryPanel(let requestID, let panelID, let query, let category, let limit):
+                        guard panelID == ClipboardToolMain.panelID else {
+                            peer.send(.result(
+                                requestID: requestID,
+                                message: "面板标识不匹配：\(panelID)",
+                                items: [],
+                                isFailure: true
+                            ))
+                            return
+                        }
+                        switch store.queryPanel(query: query, category: category, limit: limit) {
+                        case .success(let items):
+                            peer.send(.result(requestID: requestID, message: "", items: items))
+                        case .failure(let error):
+                            peer.send(.result(
+                                requestID: requestID,
+                                message: error.localizedDescription,
+                                items: [],
+                                isFailure: true
+                            ))
+                        }
+                    case .perform(let requestID, let commandID, let paths):
+                        let outcome = store.perform(commandID, itemID: paths.first)
+                        if !outcome.isFailure || commandID != ClipboardToolMain.restoreCommandID {
+                            store.publish(peer)
+                        }
                         peer.send(.result(
                             requestID: requestID,
-                            message: "面板标识不匹配：\(panelID)",
+                            message: outcome.message,
                             items: [],
-                            isFailure: true
+                            paste: outcome.paste,
+                            isFailure: outcome.isFailure
                         ))
-                        continue
+                    case .shutdown:
+                        store.shutdown()
+                        exit(0)
+                    default:
+                        break
                     }
-                    switch store.queryPanel(query: query, category: category, limit: limit) {
-                    case .success(let items):
-                        peer.send(.result(requestID: requestID, message: "", items: items))
-                    case .failure(let error):
-                        peer.send(.result(
-                            requestID: requestID,
-                            message: error.localizedDescription,
-                            items: [],
-                            isFailure: true
-                        ))
-                    }
-                case .perform(let requestID, let commandID, let paths):
-                    let outcome = store.perform(commandID, itemID: paths.first)
-                    if !outcome.isFailure || commandID != ClipboardToolMain.restoreCommandID {
-                        store.publish(peer)
-                    }
-                    peer.send(.result(
-                        requestID: requestID,
-                        message: outcome.message,
-                        items: [],
-                        paste: outcome.paste,
-                        isFailure: outcome.isFailure
-                    ))
-                case .shutdown:
-                    store.shutdown()
-                    exit(0)
-                default:
-                    break
                 }
             }
             store.shutdown()
             exit(0)
         }
         reader.start()
-        dispatchMain()
+        let keepAlivePort = NSMachPort()
+        RunLoop.main.add(keepAlivePort, forMode: .default)
+        withExtendedLifetime(keepAlivePort) {
+            RunLoop.main.run()
+        }
     }
 
     private static func preferenceText(_ value: ToolPref?) -> String? {
@@ -291,6 +304,9 @@ final class ClipboardStore: @unchecked Sendable {
     private var watcherStarted = false
     private var pendingImageCount = 0
     private var lastPublishedRevision: UInt64 = 0
+    private var fileIconGate = FileIconDispatchGate(
+        missingRetryInterval: ClipboardToolMain.FILE_ICON_MISSING_RETRY_INTERVAL
+    )
     private let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = ProcessLocalization.resolvedLocale()
@@ -806,7 +822,8 @@ final class ClipboardStore: @unchecked Sendable {
                 contentKey: key,
                 createdAt: Date()
             )
-            ensureFileIcon(for: outcome.record)
+            clearFileIconRetry(for: outcome.record.id)
+            _ = ensureFileIcon(for: outcome.record)
             enforceCapAfterIngest()
             return true
         } catch {
@@ -1185,7 +1202,7 @@ final class ClipboardStore: @unchecked Sendable {
             }
             return ensureThumbnail(for: imageName)
         case .file:
-            return ensureFileIcon(for: record)
+            return ensureFileIcon(for: record).path
         }
     }
 
@@ -1246,44 +1263,132 @@ final class ClipboardStore: @unchecked Sendable {
         }
     }
 
-    /// 避免在 `watcher` 后台线程调用 `NSWorkspace.shared.icon(forFile:)`；后台缺失时转派主线程生成并补发刷新。
+    /// 避免在后台线程调用 `NSWorkspace.shared.icon(forFile:)`；后台缺失时经 `FileIconDispatchGate` 去重与退避后单次派发主线程生成，仅新落盘后触发刷新。
     @discardableResult
-    private func ensureFileIcon(for record: ClipRecord) -> String? {
+    private func ensureFileIcon(
+        for record: ClipRecord,
+        allowDispatchToMain: Bool = true,
+        recordSyncMissing: Bool = true
+    ) -> (path: String?, outcome: FileIconAttemptOutcome?) {
         let url = database.cacheDirectory.appendingPathComponent(
             ClipClassification.fileIconFileName(for: record.id)
         )
         if SafeFileStore.isRegularFileNoFollow(at: url.path) {
-            return url.path
+            return (url.path, .alreadyPresent)
         }
         guard Thread.isMainThread else {
+            guard allowDispatchToMain else {
+                Self.log("ensureFileIcon invoked off main thread after dispatch; skipping retry for \(record.id)")
+                return (nil, .missingOrFailed)
+            }
+            guard let token = beginFileIconAttempt(id: record.id) else {
+                return (nil, nil)
+            }
             DispatchQueue.main.async { [self] in
-                guard !self.shouldStop(), self.isDatabaseReady() else { return }
-                if self.ensureFileIcon(for: record) != nil, let peer = self.currentActivePeer() {
-                    self.publish(peer, force: true)
+                autoreleasepool {
+                    guard !self.shouldStop(),
+                          self.isDatabaseReady(),
+                          self.isFileIconAttemptCurrent(id: record.id, token: token) else {
+                        self.finishFileIconAttempt(id: record.id, token: token, outcome: .recordGone)
+                        return
+                    }
+                    let result = self.ensureFileIcon(
+                        for: record,
+                        allowDispatchToMain: false,
+                        recordSyncMissing: false
+                    )
+                    let resolvedOutcome = result.outcome ?? .missingOrFailed
+                    self.finishFileIconAttempt(id: record.id, token: token, outcome: resolvedOutcome)
+                    guard resolvedOutcome == .created else { return }
+                    self.imageQueue.async { [self] in
+                        autoreleasepool {
+                            guard !self.shouldStop(), self.isDatabaseReady(), let peer = self.currentActivePeer() else { return }
+                            self.publish(peer, force: true)
+                        }
+                    }
                 }
             }
-            return nil
+            return (nil, nil)
         }
-        guard isRecordStillPresent(record.id) == true else { return nil }
+        let stillPresent = isRecordStillPresent(record.id)
+        guard stillPresent == true else {
+            if stillPresent == false {
+                if recordSyncMissing { clearFileIconRetry(for: record.id) }
+                return (nil, .recordGone)
+            }
+            if recordSyncMissing { recordFileIconMissing(id: record.id) }
+            return (nil, .missingOrFailed)
+        }
         guard let firstPath = record.filePaths.first,
               FileManager.default.fileExists(atPath: firstPath) else {
-            return nil
+            if recordSyncMissing { recordFileIconMissing(id: record.id) }
+            return (nil, .missingOrFailed)
         }
         guard let png = Self.fileIconPNG(for: firstPath) else {
-            return nil
+            if recordSyncMissing { recordFileIconMissing(id: record.id) }
+            return (nil, .missingOrFailed)
         }
-        guard isRecordStillPresent(record.id) == true else { return nil }
+        let stillPresentBeforeWrite = isRecordStillPresent(record.id)
+        guard stillPresentBeforeWrite == true else {
+            if stillPresentBeforeWrite == false {
+                if recordSyncMissing { clearFileIconRetry(for: record.id) }
+                return (nil, .recordGone)
+            }
+            if recordSyncMissing { recordFileIconMissing(id: record.id) }
+            return (nil, .missingOrFailed)
+        }
         do {
             try SafeFileStore.writeAtomic(png, to: url, mode: SafeFileStore.FILE_MODE)
             if isRecordStillPresent(record.id) == false {
                 removeRegularFileIfPresent(at: url.path, label: "orphaned file icon")
-                return nil
+                if recordSyncMissing { clearFileIconRetry(for: record.id) }
+                return (nil, .recordGone)
             }
-            return url.path
+            if recordSyncMissing { clearFileIconRetry(for: record.id) }
+            return (url.path, .created)
         } catch {
             Self.log("failed to write file icon \(url.path): \(error.localizedDescription)")
-            return nil
+            if recordSyncMissing { recordFileIconMissing(id: record.id) }
+            return (nil, .missingOrFailed)
         }
+    }
+
+    private func beginFileIconAttempt(id: String) -> UInt64? {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard !isShuttingDown, databaseReady else { return nil }
+        return fileIconGate.beginAttempt(id: id, now: Date())
+    }
+
+    private func isFileIconAttemptCurrent(id: String, token: UInt64) -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return fileIconGate.isCurrent(id: id, token: token)
+    }
+
+    private func finishFileIconAttempt(id: String, token: UInt64, outcome: FileIconAttemptOutcome) {
+        stateLock.lock()
+        fileIconGate.finishAttempt(id: id, token: token, outcome: outcome, now: Date())
+        stateLock.unlock()
+    }
+
+    private func recordFileIconMissing(id: String) {
+        stateLock.lock()
+        fileIconGate.recordMissing(id: id, now: Date())
+        stateLock.unlock()
+    }
+
+    private func clearFileIconRetry(for id: String) {
+        stateLock.lock()
+        fileIconGate.invalidate(id: id)
+        stateLock.unlock()
+    }
+
+    private func clearFileIconRetries(for ids: [String]) {
+        guard !ids.isEmpty else { return }
+        stateLock.lock()
+        fileIconGate.invalidate(ids: ids)
+        stateLock.unlock()
     }
 
     func setActivePeer(_ peer: ToolPeer) {
@@ -1370,6 +1475,7 @@ final class ClipboardStore: @unchecked Sendable {
             ).path
             removeRegularFileIfPresent(at: thumbPath, label: "thumbnail")
         }
+        clearFileIconRetries(for: fileIDs)
         for id in fileIDs {
             let iconPath = database.cacheDirectory.appendingPathComponent(
                 ClipClassification.fileIconFileName(for: id)

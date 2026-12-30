@@ -44,6 +44,7 @@ CanopyDeck 是 macOS **菜单栏状态控制面 + 低侵入高频小工具箱**�
 ### 并发与状态
 
 - 核心模型用 `@Observable`，高频读取留在主线程。Combine 只用于桥接系统通知，业务状态不回到 `ObservableObject` / `@Published`。
+- 引入 AppKit 或依赖 `DispatchQueue.main` / `Thread.isMainThread` 的无窗工具进程禁用 `dispatchMain()`，统一改用 `NSMachPort` + `RunLoop.main.run()`（或同步管道循环），并给长周期线程循环体包裹 `autoreleasepool`。
 - 异常在源头阻断（Fail-Fast），严禁擅自兜底、容错补丁或为已删逻辑留兼容层。
 
 ### 配置
