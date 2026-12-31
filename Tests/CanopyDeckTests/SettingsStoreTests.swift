@@ -30,7 +30,7 @@ struct SettingsStoreTests {
 
         #expect(store.settings.launchAtLogin == false)
         #expect(store.settings.hideDockIcon == UserSettings.DEFAULT_HIDE_DOCK_ICON)
-        #expect(store.settings.showMenuBarMetric == true)
+        #expect(store.settings.menuBarDisplayStyle == .iconAndMetric)
         #expect(store.settings.appLanguage == .system)
         #expect(store.settings.appAppearance == .system)
         #expect(store.settings.disabledPluginIDs.isEmpty)
@@ -71,7 +71,7 @@ struct SettingsStoreTests {
         let defaults = UserSettings()
 
         #expect(decoded.launchAtLogin == true)
-        #expect(decoded.showMenuBarMetric == defaults.showMenuBarMetric)
+        #expect(decoded.menuBarDisplayStyle == defaults.menuBarDisplayStyle)
         #expect(decoded.disabledPluginIDs == defaults.disabledPluginIDs)
         #expect(decoded.appLanguage == .system)
         #expect(decoded.appAppearance == .system)
@@ -153,7 +153,7 @@ struct SettingsStoreTests {
         let decoded = try JSONDecoder().decode(UserSettings.self, from: payload)
 
         #expect(decoded.launchAtLogin == true)
-        #expect(decoded.showMenuBarMetric == true)
+        #expect(decoded.menuBarDisplayStyle == .iconAndMetric)
 
         let reencoded = try JSONEncoder().encode(decoded)
         let json = try #require(String(data: reencoded, encoding: .utf8))
@@ -187,14 +187,14 @@ struct SettingsStoreTests {
         store.update { settings in
             settings.hideDockIcon = false
             settings.launchAtLogin = true
-            settings.showMenuBarMetric = false
+            settings.menuBarDisplayStyle = .iconOnly
         }
         store.set(\.disabledPluginIDs, to: ["com.canopydeck.core"])
 
         let reloaded = SettingsStore(userDefaults: defaults)
         #expect(reloaded.settings.hideDockIcon == false)
         #expect(reloaded.settings.launchAtLogin == true)
-        #expect(reloaded.settings.showMenuBarMetric == false)
+        #expect(reloaded.settings.menuBarDisplayStyle == .iconOnly)
         #expect(reloaded.settings.disabledPluginIDs == ["com.canopydeck.core"])
     }
 
@@ -207,7 +207,7 @@ struct SettingsStoreTests {
         store.update { settings in
             settings.hideDockIcon = false
             settings.launchAtLogin = true
-            settings.showMenuBarMetric = false
+            settings.menuBarDisplayStyle = .metricOnly
             settings.disabledPluginIDs = ["com.canopydeck.core"]
         }
 
@@ -464,7 +464,7 @@ struct SettingsStoreTests {
 
         store.set(\.launchAtLogin, to: true)
         var manual = UserSettings()
-        manual.showMenuBarMetric = false
+        manual.menuBarDisplayStyle = .iconOnly
         store.save(manual)
         #expect(defaults.data(forKey: SettingsStore.SETTINGS_KEY) == corruptPayload)
         #expect(store.lastLoadError != nil)
@@ -480,5 +480,53 @@ struct SettingsStoreTests {
 
         store.set(\.launchAtLogin, to: true)
         #expect(store.settings.launchAtLogin == true)
+    }
+
+    @Test("迁移：旧键 showMenuBarMetric 映射到 menuBarDisplayStyle，新键优先且未知枚举/错型旧键不牵连权限重置")
+    func testMigrateLegacyShowMenuBarMetric() throws {
+        let falseLegacy = try #require("{\"showMenuBarMetric\":false}".data(using: .utf8))
+        let decodedFalse = try JSONDecoder().decode(UserSettings.self, from: falseLegacy)
+        #expect(decodedFalse.menuBarDisplayStyle == .iconOnly)
+
+        let trueLegacy = try #require("{\"showMenuBarMetric\":true}".data(using: .utf8))
+        let decodedTrue = try JSONDecoder().decode(UserSettings.self, from: trueLegacy)
+        #expect(decodedTrue.menuBarDisplayStyle == .iconAndMetric)
+
+        let bothPayload = try #require("{\"showMenuBarMetric\":false,\"menuBarDisplayStyle\":\"metricOnly\"}".data(using: .utf8))
+        let decodedBoth = try JSONDecoder().decode(UserSettings.self, from: bothPayload)
+        #expect(decodedBoth.menuBarDisplayStyle == .metricOnly)
+
+        let reencoded = try JSONEncoder().encode(decodedBoth)
+        let text = try #require(String(data: reencoded, encoding: .utf8))
+        #expect(!text.contains("showMenuBarMetric"))
+        #expect(text.contains("menuBarDisplayStyle"))
+
+        // 回归：未知枚举字符串或类型异常的旧键不得抛错重置 assistantHiddenCommandIDs / disabledPluginIDs。
+        let futureEnumPayload = try #require("""
+        {
+            "menuBarDisplayStyle": "futureStyle",
+            "appLanguage": "fr-FR",
+            "appAppearance": "sepia",
+            "assistantHiddenCommandIDs": ["com.canopydeck.plugin.openinterminal.openInTerminal"],
+            "disabledPluginIDs": ["com.canopydeck.plugin.clipboard"]
+        }
+        """.data(using: .utf8))
+        let decodedFuture = try JSONDecoder().decode(UserSettings.self, from: futureEnumPayload)
+        #expect(decodedFuture.menuBarDisplayStyle == .iconAndMetric)
+        #expect(decodedFuture.appLanguage == .system)
+        #expect(decodedFuture.appAppearance == .system)
+        #expect(decodedFuture.assistantHiddenCommandIDs == ["com.canopydeck.plugin.openinterminal.openInTerminal"])
+        #expect(decodedFuture.disabledPluginIDs == ["com.canopydeck.plugin.clipboard"])
+
+        let badLegacyTypePayload = try #require("""
+        {
+            "showMenuBarMetric": "false",
+            "menuBarDisplayStyle": "iconOnly",
+            "assistantHiddenCommandIDs": ["com.canopydeck.plugin.ports.refresh"]
+        }
+        """.data(using: .utf8))
+        let decodedBadLegacy = try JSONDecoder().decode(UserSettings.self, from: badLegacyTypePayload)
+        #expect(decodedBadLegacy.menuBarDisplayStyle == .iconOnly)
+        #expect(decodedBadLegacy.assistantHiddenCommandIDs == ["com.canopydeck.plugin.ports.refresh"])
     }
 }

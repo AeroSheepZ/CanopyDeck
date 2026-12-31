@@ -65,6 +65,38 @@
         }
       }
     },
+    "%@（当前不可用）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (Unavailable)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（当前不可用）"
+          }
+        }
+      }
+    },
+    "%@（未安装）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (Not Installed)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（未安装）"
+          }
+        }
+      }
+    },
     "%lld / %lld 个项目 · %lld 个运行中 · %lld 个扫描目录": {
       "localizations": {
         "zh-Hans": {
@@ -97,22 +129,6 @@
         }
       }
     },
-    "Agent 集成": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agent 集成"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agent Integrations"
-          }
-        }
-      }
-    },
     "CanopyDeck 需要管理员权限才能写入「应用程序」。": {
       "localizations": {
         "zh-Hans": {
@@ -125,22 +141,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "CanopyDeck needs administrator access to write to Applications."
-          }
-        }
-      }
-    },
-    "Skill 以软链安装，仅移除指向当前应用的链接；MCP 仅写入 Cursor / Gemini 的合法 JSON，Claude / Codex 复制官方命令。": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skill 以软链安装，仅移除指向当前应用的链接；MCP 仅写入 Cursor / Gemini 的合法 JSON，Claude / Codex 复制官方命令。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skills install as symlinks and only remove links pointing to this app. MCP writes only valid JSON for Cursor / Gemini; Claude / Codex copy the official command."
           }
         }
       }
@@ -173,23 +173,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "~/.local/bin is not in your login PATH"
-          }
-        }
-      }
-    },
-    "「打开」和「打开页面」会打开菜单栏面板并切到这个工具。「直接执行」只做那一件事。「关闭」是不用这个快捷键，「默认」改回工具原来的按键。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open and Show Page open the menu bar popover to this tool. Run executes immediately. Off disables the shortcut; Default restores the tool shortcut."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "「打开」和「打开页面」会打开菜单栏面板并切到这个工具。「直接执行」只做那一件事。「关闭」是不用这个快捷键，「默认」改回工具原来的按键。"
           }
         }
       }
@@ -242,22 +225,6 @@
         }
       }
     },
-    "不可用": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "不可用"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unavailable"
-          }
-        }
-      }
-    },
     "临时目录": {
       "localizations": {
         "zh-Hans": {
@@ -302,6 +269,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Only while expanded. Collapses without blocking clicks below."
+          }
+        }
+      }
+    },
+    "以下操作涉及高危终止或敏感数据，默认关闭。开启后本机助手（CLI / MCP）才可调用。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These actions involve destructive stops or sensitive data and stay off by default. Enable only what local assistants (CLI / MCP) may call."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以下操作涉及高危终止或敏感数据，默认关闭。开启后本机助手（CLI / MCP）才可调用。"
           }
         }
       }
@@ -354,22 +337,6 @@
         }
       }
     },
-    "偏好": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "偏好"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Preferences"
-          }
-        }
-      }
-    },
     "停止服务": {
       "localizations": {
         "zh-Hans": {
@@ -398,6 +365,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Allow Finder Control"
+          }
+        }
+      }
+    },
+    "全局快捷键": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Global Shortcuts"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全局快捷键"
           }
         }
       }
@@ -482,23 +465,6 @@
         }
       }
     },
-    "关掉后只在菜单栏保留图标，左键仍打开下拉面板。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "When off, only the icon remains in the menu bar. Left-click still opens the popover."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "关掉后只在菜单栏保留图标，左键仍打开下拉面板。"
-          }
-        }
-      }
-    },
     "关闭": {
       "localizations": {
         "zh-Hans": {
@@ -560,22 +526,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Conflict"
-          }
-        }
-      }
-    },
-    "列出监听端口与受管服务": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "列出监听端口与受管服务"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "List listening ports and managed services"
           }
         }
       }
@@ -692,23 +642,6 @@
         }
       }
     },
-    "只展开这个工具的页面": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Opens only this tool's page"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "只展开这个工具的页面"
-          }
-        }
-      }
-    },
     "只展开这个插件的主页面": {
       "localizations": {
         "zh-Hans": {
@@ -789,18 +722,34 @@
         }
       }
     },
-    "启动与语言": {
+    "同时控制 canopy CLI 与 CanopyMCP 可见并可执行的命令。工具页停用的工具不会出现。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Startup & Language"
+            "value": "Controls commands visible and executable via both canopy CLI and CanopyMCP. Disabled tools are hidden."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "启动与语言"
+            "value": "同时控制 canopy CLI 与 CanopyMCP 可见并可执行的命令。工具页停用的工具不会出现。"
+          }
+        }
+      }
+    },
+    "启动与常驻": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch & Dock"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动与常驻"
           }
         }
       }
@@ -817,22 +766,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "CLI"
-          }
-        }
-      }
-    },
-    "命令行与 Skill": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "命令行与 Skill"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CLI & Skill"
           }
         }
       }
@@ -869,6 +802,22 @@
         }
       }
     },
+    "在终端打开": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in Terminal"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在终端打开"
+          }
+        }
+      }
+    },
     "复制": {
       "localizations": {
         "zh-Hans": {
@@ -901,6 +850,22 @@
         }
       }
     },
+    "外观与语言": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appearance & Language"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外观与语言"
+          }
+        }
+      }
+    },
     "失效": {
       "localizations": {
         "zh-Hans": {
@@ -929,22 +894,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "OK"
-          }
-        }
-      }
-    },
-    "存在其他或含自定义参数（args/env/disabled）的 canopydeck 条目，未自动覆盖": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "存在其他或含自定义参数（args/env/disabled）的 canopydeck 条目，未自动覆盖"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Existing canopydeck entry points elsewhere or includes custom args/env/disabled fields; left untouched"
           }
         }
       }
@@ -997,22 +946,6 @@
         }
       }
     },
-    "安装至已检测": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "安装至已检测"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Install for Detected"
-          }
-        }
-      }
-    },
     "安装记录还在，可以卸载。": {
       "localizations": {
         "zh-Hans": {
@@ -1061,22 +994,6 @@
         }
       }
     },
-    "尚未添加目录": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "尚未添加目录"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No folders added yet"
-          }
-        }
-      }
-    },
     "工作台": {
       "localizations": {
         "en": {
@@ -1106,6 +1023,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "工具"
+          }
+        }
+      }
+    },
+    "工具偏好": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tool Preferences"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具偏好"
+          }
+        }
+      }
+    },
+    "工具已停用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tool disabled"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具已停用"
+          }
+        }
+      }
+    },
+    "工具默认快捷键": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default tool shortcut"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具默认快捷键"
           }
         }
       }
@@ -1174,18 +1139,18 @@
         }
       }
     },
-    "已安装或确认 %lld 个已检测 Agent 的 Skill": {
+    "已开放 %lld / %lld": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已安装或确认 %lld 个已检测 Agent 的 Skill"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Installed or verified Skill for %lld detected agent(s)"
+            "value": "%lld / %lld enabled"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已开放 %lld / %lld"
           }
         }
       }
@@ -1206,22 +1171,6 @@
         }
       }
     },
-    "已拷贝 %@ MCP 添加命令": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已拷贝 %@ MCP 添加命令"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copied %@ MCP add command"
-          }
-        }
-      }
-    },
     "已拷贝 CLI 路径": {
       "localizations": {
         "zh-Hans": {
@@ -1234,22 +1183,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "CLI path copied"
-          }
-        }
-      }
-    },
-    "已拷贝 Codex TOML 配置": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已拷贝 Codex TOML 配置"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copied Codex TOML snippet"
           }
         }
       }
@@ -1318,22 +1251,6 @@
         }
       }
     },
-    "已拷贝命令": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已拷贝命令"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copied command"
-          }
-        }
-      }
-    },
     "已授权": {
       "localizations": {
         "zh-Hans": {
@@ -1382,18 +1299,34 @@
         }
       }
     },
-    "已检测到": {
+    "已有自定义快捷键": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已检测到"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Detected"
+            "value": "Has custom shortcut"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已有自定义快捷键"
+          }
+        }
+      }
+    },
+    "已清除": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleared"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已清除"
           }
         }
       }
@@ -1430,22 +1363,6 @@
         }
       }
     },
-    "已配置": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已配置"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Configured"
-          }
-        }
-      }
-    },
     "已链接": {
       "localizations": {
         "zh-Hans": {
@@ -1478,34 +1395,18 @@
         }
       }
     },
-    "常用命令": {
+    "平时不在 Dock 显示；主窗口打开时会暂时出现，方便使用顶部菜单。": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "常用命令"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quick Commands"
+            "value": "Hidden from the Dock normally; temporarily shown while the main window is open so the menu bar works."
           }
-        }
-      }
-    },
-    "幂等启动或复用开发服务": {
-      "localizations": {
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "幂等启动或复用开发服务"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Start or reuse a dev service"
+            "value": "平时不在 Dock 显示；主窗口打开时会暂时出现，方便使用顶部菜单。"
           }
         }
       }
@@ -1522,22 +1423,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "开发服务"
-          }
-        }
-      }
-    },
-    "开放命令权限": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "开放命令权限"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Command Permissions"
           }
         }
       }
@@ -1622,38 +1507,6 @@
         }
       }
     },
-    "成功 %lld 个，失败 %lld 个：%@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "成功 %lld 个，失败 %lld 个：%@"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Succeeded: %lld, failed: %lld: %@"
-          }
-        }
-      }
-    },
-    "手动配置": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "手动配置"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Manual"
-          }
-        }
-      }
-    },
     "打开": {
       "localizations": {
         "zh-Hans": {
@@ -1718,34 +1571,68 @@
         }
       }
     },
-    "打开页面": {
+    "打开面板": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "打开页面"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open page"
+            "value": "Open Panel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开面板"
           }
         }
       }
     },
-    "扫描目录": {
+    "拖动工具左侧手柄可调整顺序，排在前面的工具在菜单栏面板的切换条里也排在前面。": {
+      "extractionState": "manual",
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "扫描目录"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scan Folders"
+            "value": "Drag a tool handle to reorder. Earlier tools also appear first in the menu bar popover tabs."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖动工具左侧手柄可调整顺序，排在前面的工具在菜单栏面板的切换条里也排在前面。"
+          }
+        }
+      }
+    },
+    "拖动工具左侧手柄可调整顺序，排在前面的工具在菜单栏面板的切换条里也排在前面。工具偏好与快捷键已分别移至「通用」与「快捷键」页。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag the handle on the left to reorder tools; tools listed first appear first in the menu bar panel tab bar. Tool preferences and shortcuts have moved to General and Shortcuts."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖动工具左侧手柄可调整顺序，排在前面的工具在菜单栏面板的切换条里也排在前面。工具偏好与快捷键已分别移至「通用」与「快捷键」页。"
+          }
+        }
+      }
+    },
+    "拖动排序": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag to reorder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖动排序"
           }
         }
       }
@@ -1782,22 +1669,6 @@
         }
       }
     },
-    "拷贝 TOML": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "拷贝 TOML"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copy TOML"
-          }
-        }
-      }
-    },
     "拷贝 export": {
       "localizations": {
         "zh-Hans": {
@@ -1810,22 +1681,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Copy export"
-          }
-        }
-      }
-    },
-    "拷贝命令": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "拷贝命令"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copy Command"
           }
         }
       }
@@ -1928,38 +1783,6 @@
         }
       }
     },
-    "推荐用 claude mcp add 写入": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "推荐用 claude mcp add 写入"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Use claude mcp add to register"
-          }
-        }
-      }
-    },
-    "推荐用 codex mcp add 或 TOML 写入": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "推荐用 codex mcp add 或 TOML 写入"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Use codex mcp add or TOML snippet"
-          }
-        }
-      }
-    },
     "提交 %@": {
       "localizations": {
         "zh-Hans": {
@@ -2020,6 +1843,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "None"
+          }
+        }
+      }
+    },
+    "无效来源": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid Source"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无效来源"
           }
         }
       }
@@ -2168,19 +2007,34 @@
         }
       }
     },
-    "显示短指标": {
-      "extractionState": "manual",
+    "普通命令": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show Indicator"
+            "value": "Standard Commands"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "显示短指标"
+            "value": "普通命令"
+          }
+        }
+      }
+    },
+    "暂无可作指标的已启用工具；开启「开发服务」后可按所选样式展示。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No enabled tools provide a status metric. Enable Services to show it in the selected style."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无可作指标的已启用工具；开启「开发服务」后可按所选样式展示。"
           }
         }
       }
@@ -2197,6 +2051,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Could not check for updates"
+          }
+        }
+      }
+    },
+    "更多操作": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More Actions"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更多操作"
           }
         }
       }
@@ -2426,22 +2296,6 @@
         }
       }
     },
-    "未配置": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未配置"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not Configured"
-          }
-        }
-      }
-    },
     "未链接": {
       "localizations": {
         "zh-Hans": {
@@ -2454,6 +2308,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Not Linked"
+          }
+        }
+      }
+    },
+    "权限": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permissions"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "权限"
           }
         }
       }
@@ -2502,22 +2372,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Source"
-          }
-        }
-      }
-    },
-    "标准 mcpServers JSON": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "标准 mcpServers JSON"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Standard mcpServers JSON"
           }
         }
       }
@@ -2877,18 +2731,18 @@
         }
       }
     },
-    "添加目录…": {
+    "清除": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "添加目录…"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add Folder…"
+            "value": "Clear"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除"
           }
         }
       }
@@ -2905,6 +2759,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tap below and macOS will ask to control Finder."
+          }
+        }
+      }
+    },
+    "点击键帽即可重新录制，按 Esc 取消。清除后不触发该操作，恢复默认仅在自定义覆盖后出现。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click keycaps to re-record, press Esc to cancel. Clear disables the shortcut; Default appears only when overridden."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击键帽即可重新录制，按 Esc 取消。清除后不触发该操作，恢复默认仅在自定义覆盖后出现。"
           }
         }
       }
@@ -3085,6 +2955,38 @@
         }
       }
     },
+    "空闲时仅保留图标；存在活跃指标时按所选样式展示。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows only the icon when idle; uses the selected style when an active metric is available."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空闲时仅保留图标；存在活跃指标时按所选样式展示。"
+          }
+        }
+      }
+    },
+    "空闲时仅保留图标；有运行中的开发服务时按所选样式展示。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows only the icon when idle; uses the selected style when development services are running."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空闲时仅保留图标；有运行中的开发服务时按所选样式展示。"
+          }
+        }
+      }
+    },
     "窗口": {
       "localizations": {
         "zh-Hans": {
@@ -3145,22 +3047,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Simplified Chinese"
-          }
-        }
-      }
-    },
-    "管理随应用分发的 CLI、MCP 与内置 SKILL.md，不改动 shell 启动文件。": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "管理随应用分发的 CLI、MCP 与内置 SKILL.md，不改动 shell 启动文件。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Manage the bundled CLI, MCP binary, and SKILL.md without editing shell startup files."
           }
         }
       }
@@ -3229,6 +3115,22 @@
         }
       }
     },
+    "终端": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminal"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "终端"
+          }
+        }
+      }
+    },
     "给别的工具提供能力。关掉后，依赖它的工具会一起停。": {
       "localizations": {
         "zh-Hans": {
@@ -3257,6 +3159,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Edit"
+          }
+        }
+      }
+    },
+    "编辑器": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑器"
           }
         }
       }
@@ -3310,6 +3228,22 @@
         }
       }
     },
+    "自动检测本机已安装应用，也可手动选择其他应用。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatically detects installed apps on this Mac; you can also choose another app manually."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动检测本机已安装应用，也可手动选择其他应用。"
+          }
+        }
+      }
+    },
     "菜单栏": {
       "extractionState": "manual",
       "localizations": {
@@ -3323,6 +3257,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "菜单栏"
+          }
+        }
+      }
+    },
+    "菜单栏样式": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menu Bar Style"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "菜单栏样式"
           }
         }
       }
@@ -3456,6 +3406,22 @@
         }
       }
     },
+    "设置读取异常：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置读取异常：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to load settings: %@"
+          }
+        }
+      }
+    },
     "访达": {
       "localizations": {
         "zh-Hans": {
@@ -3521,6 +3487,22 @@
         }
       }
     },
+    "请先将 CanopyDeck 移入「应用程序」后再使用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move CanopyDeck to Applications before using this"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先将 CanopyDeck 移入「应用程序」后再使用"
+          }
+        }
+      }
+    },
     "请先将 CanopyDeck 移入「应用程序」后再安装": {
       "localizations": {
         "zh-Hans": {
@@ -3553,22 +3535,6 @@
         }
       }
     },
-    "读取当前状态摘要": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "读取当前状态摘要"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Read current status summary"
-          }
-        }
-      }
-    },
     "跟随系统": {
       "localizations": {
         "zh-Hans": {
@@ -3585,22 +3551,6 @@
         }
       }
     },
-    "软链只读": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "软链只读"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Symlink (RO)"
-          }
-        }
-      }
-    },
     "辅助功能": {
       "localizations": {
         "zh-Hans": {
@@ -3613,6 +3563,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Accessibility"
+          }
+        }
+      }
+    },
+    "运行时组件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runtime Components"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行时组件"
           }
         }
       }
@@ -3649,6 +3615,22 @@
         }
       }
     },
+    "选择其他应用…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Other App…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择其他应用…"
+          }
+        }
+      }
+    },
     "通用": {
       "localizations": {
         "zh-Hans": {
@@ -3677,38 +3659,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Invalid Config"
-          }
-        }
-      }
-    },
-    "配置文件不是合法 JSON（或含注释/过大/无权限），请检查后重试": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "配置文件不是合法 JSON（或含注释/过大/无权限），请检查后重试"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Config file is not valid JSON (or has comments, is too large, or is unreadable)"
-          }
-        }
-      }
-    },
-    "配置文件是软链（如 dotfiles 托管），请手动合并 JSON": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "配置文件是软链（如 dotfiles 托管），请手动合并 JSON"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Config file is a symlink (e.g. dotfiles); merge the JSON manually"
           }
         }
       }
@@ -3793,6 +3743,22 @@
         }
       }
     },
+    "随应用分发的 CLI、MCP 与内置 SKILL.md，可直接填入 Magpie 等统一工具托管；不改动 shell 启动文件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bundled CLI, MCP, and SKILL.md ready for unified managers such as Magpie. Shell startup files are never modified."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "随应用分发的 CLI、MCP 与内置 SKILL.md，可直接填入 Magpie 等统一工具托管；不改动 shell 启动文件。"
+          }
+        }
+      }
+    },
     "隐藏 CanopyDeck": {
       "localizations": {
         "zh-Hans": {
@@ -3825,23 +3791,6 @@
         }
       }
     },
-    "隐藏 Dock 图标打开后，平时不在 Dock 显示。主窗口打开时会暂时出现，方便使用顶部菜单。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "When enabled, CanopyDeck stays hidden from the Dock except while the main window is open."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "隐藏 Dock 图标打开后，平时不在 Dock 显示。主窗口打开时会暂时出现，方便使用顶部菜单。"
-          }
-        }
-      }
-    },
     "隐藏其他": {
       "localizations": {
         "zh-Hans": {
@@ -3854,6 +3803,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hide Others"
+          }
+        }
+      }
+    },
+    "集成": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integrations"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "集成"
           }
         }
       }
@@ -3874,6 +3839,22 @@
         }
       }
     },
+    "需显式授权": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explicit Opt-In Required"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需显式授权"
+          }
+        }
+      }
+    },
     "默认": {
       "localizations": {
         "zh-Hans": {
@@ -3886,105 +3867,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Default"
-          }
-        }
-      }
-    },
-    "默认不自动扫描任何目录。添加后自动识别 package.json、Workspace 与包管理器。": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "默认不自动扫描任何目录。添加后自动识别 package.json、Workspace 与包管理器。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No folders are scanned by default. Add folders to detect package.json, Workspaces, and package managers."
-          }
-        }
-      }
-    },
-    "默认关闭，开启后允许本机助手调用": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "默认关闭，开启后允许本机助手调用"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Off by default; enable to allow local assistants"
-          }
-        }
-      }
-    },
-    "拖动工具左侧手柄可调整顺序，排在前面的工具在菜单栏面板的切换条里也排在前面。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drag a tool handle to reorder. Earlier tools also appear first in the menu bar popover tabs."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "拖动工具左侧手柄可调整顺序，排在前面的工具在菜单栏面板的切换条里也排在前面。"
-          }
-        }
-      }
-    },
-    "拖动排序": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drag to reorder"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "拖动排序"
-          }
-        }
-      }
-    },
-    "设置读取异常：%@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "设置读取异常：%@"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Failed to load settings: %@"
-          }
-        }
-      }
-    },
-    "已停用。打开开关后，上面的偏好才会生效。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Disabled. Turn this tool on for the preferences above to take effect."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已停用。打开开关后，上面的偏好才会生效。"
           }
         }
       }

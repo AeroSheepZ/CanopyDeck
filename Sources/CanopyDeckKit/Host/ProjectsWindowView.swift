@@ -50,7 +50,11 @@ public struct ProjectsWindowView: View {
     @State private var activeLogInstanceKey: String?
     @State private var hoveredRunningBarID: String?
 
-    public init(kernel: Kernel = .shared, settingsStore: SettingsStore = .shared, embedded: Bool = false) {
+    public init(
+        kernel: Kernel = .shared,
+        settingsStore: SettingsStore = .shared,
+        embedded: Bool = false
+    ) {
         self.kernel = kernel
         self.settingsStore = settingsStore
         self.embedded = embedded

@@ -480,4 +480,104 @@ struct ClipboardDatabaseTests {
         let rev6 = try db.publishSnapshot().revision
         #expect(rev6 > rev5)
     }
+
+    @Test("setPin 幂等：重复 pin 不递增 revision，unpin/pin 精确落位")
+    func testSetPinIdempotent() throws {
+        let dir = try makeTempRoot("setpin")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let db = ClipboardDatabase(directory: dir)
+        _ = try db.open()
+        defer { db.close() }
+
+        _ = try db.upsert(
+            id: "p1",
+            kind: .text,
+            title: "pin-me",
+            body: "pin-me",
+            filePaths: [],
+            imageName: nil,
+            contentKey: ClipClassification.textKey("pin-me"),
+            createdAt: Date(timeIntervalSince1970: 200)
+        )
+        let rev0 = try db.publishSnapshot().revision
+        let firstPinResult = try db.setPin(id: "p1", pinned: true, at: Date(timeIntervalSince1970: 201))
+        guard case .pinned(let firstPin) = firstPinResult.outcome else {
+            Issue.record("expected pinned")
+            return
+        }
+        #expect(firstPin.pinned)
+        #expect(firstPinResult.didChange)
+        let rev1 = try db.publishSnapshot().revision
+        #expect(rev1 > rev0)
+
+        let secondPinResult = try db.setPin(id: "p1", pinned: true, at: Date(timeIntervalSince1970: 202))
+        guard case .pinned(let secondPin) = secondPinResult.outcome else {
+            Issue.record("expected idempotent pinned")
+            return
+        }
+        #expect(secondPin.pinned)
+        #expect(!secondPinResult.didChange)
+        #expect(try db.publishSnapshot().revision == rev1)
+
+        let unpinResult = try db.setPin(id: "p1", pinned: false, at: Date(timeIntervalSince1970: 203))
+        guard case .unpinned(let unpinned) = unpinResult.outcome else {
+            Issue.record("expected unpinned")
+            return
+        }
+        #expect(!unpinned.pinned)
+        #expect(unpinResult.didChange)
+        let rev2 = try db.publishSnapshot().revision
+        #expect(rev2 > rev1)
+
+        let secondUnpinResult = try db.setPin(id: "p1", pinned: false, at: Date(timeIntervalSince1970: 204))
+        guard case .unpinned = secondUnpinResult.outcome else {
+            Issue.record("expected idempotent unpinned")
+            return
+        }
+        #expect(!secondUnpinResult.didChange)
+        #expect(try db.publishSnapshot().revision == rev2)
+
+        let missingResult = try db.setPin(id: "missing", pinned: true, at: Date(timeIntervalSince1970: 205))
+        guard case .notFound = missingResult.outcome else {
+            Issue.record("expected notFound")
+            return
+        }
+        #expect(!missingResult.didChange)
+        #expect(try db.publishSnapshot().revision == rev2)
+
+        // 达到 PIN_LIMIT 后再固定未固定项返回 limitReached 且 didChange == false；重复固定已固定项仍幂等成功。
+        for i in 0..<ClipboardDatabase.PIN_LIMIT {
+            let id = "cap-\(i)"
+            _ = try db.upsert(
+                id: id,
+                kind: .text,
+                title: id,
+                body: id,
+                filePaths: [],
+                imageName: nil,
+                contentKey: ClipClassification.textKey(id),
+                createdAt: Date(timeIntervalSince1970: TimeInterval(300 + i))
+            )
+            guard case .pinned = try db.setPin(id: id, pinned: true, at: Date(timeIntervalSince1970: TimeInterval(400 + i))).outcome else {
+                Issue.record("expected pin success for \(id)")
+                return
+            }
+        }
+        let revAtCap = try db.publishSnapshot().revision
+        let cappedResult = try db.setPin(id: "p1", pinned: true, at: Date(timeIntervalSince1970: 999))
+        guard case .limitReached = cappedResult.outcome else {
+            Issue.record("expected limitReached")
+            return
+        }
+        #expect(!cappedResult.didChange)
+        #expect(try db.publishSnapshot().revision == revAtCap)
+
+        let alreadyPinnedAtCap = try db.setPin(id: "cap-0", pinned: true, at: Date(timeIntervalSince1970: 1000))
+        guard case .pinned = alreadyPinnedAtCap.outcome else {
+            Issue.record("expected idempotent pinned when already pinned at PIN_LIMIT")
+            return
+        }
+        #expect(!alreadyPinnedAtCap.didChange)
+        #expect(try db.publishSnapshot().revision == revAtCap)
+    }
 }

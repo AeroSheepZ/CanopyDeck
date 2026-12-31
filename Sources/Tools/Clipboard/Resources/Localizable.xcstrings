@@ -17,22 +17,6 @@
         }
       }
     },
-    "复制后会出现在这里": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "复制后会出现在这里"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copied items appear here"
-          }
-        }
-      }
-    },
     "%lld 条记录": {
       "localizations": {
         "zh-Hans": {
@@ -145,6 +129,22 @@
         }
       }
     },
+    "写回剪贴板": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore to Clipboard"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写回剪贴板"
+          }
+        }
+      }
+    },
     "删除": {
       "localizations": {
         "zh-Hans": {
@@ -157,6 +157,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Delete"
+          }
+        }
+      }
+    },
+    "删除剪贴板记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Clipboard Item"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除剪贴板记录"
           }
         }
       }
@@ -225,6 +241,38 @@
         }
       }
     },
+    "参数无效": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid parameters"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "参数无效"
+          }
+        }
+      }
+    },
+    "原图文件已不存在，已保留该记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original image file no longer exists; entry kept"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原图文件已不存在，已保留该记录"
+          }
+        }
+      }
+    },
     "固定": {
       "localizations": {
         "zh-Hans": {
@@ -257,6 +305,22 @@
         }
       }
     },
+    "固定或取消固定剪贴板项": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pin or Unpin Clipboard Item"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定或取消固定剪贴板项"
+          }
+        }
+      }
+    },
     "图片": {
       "localizations": {
         "zh-Hans": {
@@ -285,6 +349,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Image %lld×%lld"
+          }
+        }
+      }
+    },
+    "复制后会出现在这里": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制后会出现在这里"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied items appear here"
           }
         }
       }
@@ -401,6 +481,54 @@
         }
       }
     },
+    "文件已不存在，已保留该记录：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File no longer exists; entry kept: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件已不存在，已保留该记录：%@"
+          }
+        }
+      }
+    },
+    "文件已不存在，已保留该记录：%@ 等 %lld 个文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files no longer exist; entry kept: %@ (%lld files total)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件已不存在，已保留该记录：%@ 等 %lld 个文件"
+          }
+        }
+      }
+    },
+    "文件路径为空，已保留该记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File path is empty; entry kept"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件路径为空，已保留该记录"
+          }
+        }
+      }
+    },
     "文件": {
       "localizations": {
         "zh-Hans": {
@@ -429,6 +557,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Text"
+          }
+        }
+      }
+    },
+    "无效分类，可选：text、link、color、image、file": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid category; choose one of: text, link, color, image, file"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无效分类，可选：text、link、color、image、file"
           }
         }
       }
@@ -557,6 +701,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "Paste"
+          }
+        }
+      }
+    },
+    "结果超出传输上限，无法返回": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Result exceeds transport limit and could not be returned"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "结果超出传输上限，无法返回"
+          }
+        }
+      }
+    },
+    "读取剪贴板原文": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read Clipboard Content"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取剪贴板原文"
+          }
+        }
+      }
+    },
+    "读取剪贴板摘要": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List Clipboard Summaries"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取剪贴板摘要"
           }
         }
       }

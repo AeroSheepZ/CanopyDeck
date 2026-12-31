@@ -118,6 +118,97 @@ struct ServiceSupervisorTests {
         #expect(!outcome.isOK)
         #expect(supervisor.currentSnapshotVersioned().snapshot.recentExits.contains { $0.serviceID == exitID })
     }
+
+    @Test("sweepOrphanLogs 仅清理超期孤立日志，保留退出记录、近期文件、非标准名与异常 state 场景")
+    func sweepOrphanLogsRespectsRetentionAndGuards() throws {
+        let root = try makeTempRoot("orphan-logs")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let logsDir = root.appendingPathComponent("logs", isDirectory: true)
+        try SafeFileStore.ensureDirectory(logsDir, excludeFromBackup: true)
+
+        let staleID = "1111111111111111"
+        let freshID = "2222222222222222"
+        let exitedID = "3333333333333333"
+        let staleLog = logsDir.appendingPathComponent("\(staleID).log")
+        let freshLog = logsDir.appendingPathComponent("\(freshID).log")
+        let exitedLog = logsDir.appendingPathComponent("\(exitedID).log")
+        let nonStandardLog = logsDir.appendingPathComponent("manual.log")
+        let symlinkTarget = root.appendingPathComponent("keep.txt")
+        let symlinkLog = logsDir.appendingPathComponent("4444444444444444.log")
+
+        let now = Date()
+        let oldDate = now.addingTimeInterval(-(ServiceSupervisor.ORPHAN_LOG_RETENTION_SECONDS + 3_600))
+        for file in [staleLog, freshLog, exitedLog, nonStandardLog, symlinkTarget] {
+            try Data("log".utf8).write(to: file)
+        }
+        try FileManager.default.createSymbolicLink(at: symlinkLog, withDestinationURL: symlinkTarget)
+        for file in [staleLog, exitedLog, nonStandardLog] {
+            try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: file.path)
+        }
+
+        let stateURL = root.appendingPathComponent("state.json")
+        let exitRecord = makeExitRecord(serviceID: exitedID, projectPath: root.path, exitedAt: 1_700_000_000)
+        let payload: [String: Any] = [
+            "services": [],
+            "lastUsedByProject": [:],
+            "recentExits": [try JSONSerialization.jsonObject(with: JSONEncoder().encode(exitRecord))]
+        ]
+        try SafeFileStore.writeAtomic(
+            try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
+            to: stateURL
+        )
+
+        _ = ServiceSupervisor(rootURL: root)
+        #expect(!FileManager.default.fileExists(atPath: staleLog.path))
+        #expect(FileManager.default.fileExists(atPath: freshLog.path))
+        #expect(FileManager.default.fileExists(atPath: exitedLog.path))
+        #expect(FileManager.default.fileExists(atPath: nonStandardLog.path))
+        #expect(FileManager.default.fileExists(atPath: symlinkLog.path))
+        #expect(FileManager.default.fileExists(atPath: symlinkTarget.path))
+
+        // state.json 异常时必须跳过清扫。
+        let rootBlocked = try makeTempRoot("orphan-logs-blocked")
+        defer { try? FileManager.default.removeItem(at: rootBlocked) }
+        let blockedLogsDir = rootBlocked.appendingPathComponent("logs", isDirectory: true)
+        try SafeFileStore.ensureDirectory(blockedLogsDir, excludeFromBackup: true)
+        let blockedStale = blockedLogsDir.appendingPathComponent("\(staleID).log")
+        try Data("log".utf8).write(to: blockedStale)
+        try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: blockedStale.path)
+        let dummy = rootBlocked.appendingPathComponent("dummy.json")
+        try Data("{}".utf8).write(to: dummy)
+        try FileManager.default.createSymbolicLink(at: rootBlocked.appendingPathComponent("state.json"), withDestinationURL: dummy)
+
+        _ = ServiceSupervisor(rootURL: rootBlocked)
+        #expect(FileManager.default.fileExists(atPath: blockedStale.path))
+
+        // state.json 损坏并成功隔离后，同样必须跳过启动期清扫以防误删待恢复服务日志。
+        let rootQuarantined = try makeTempRoot("orphan-logs-quarantined")
+        defer { try? FileManager.default.removeItem(at: rootQuarantined) }
+        let qLogsDir = rootQuarantined.appendingPathComponent("logs", isDirectory: true)
+        try SafeFileStore.ensureDirectory(qLogsDir, excludeFromBackup: true)
+        let qStale = qLogsDir.appendingPathComponent("\(staleID).log")
+        try Data("log".utf8).write(to: qStale)
+        try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: qStale.path)
+        try Data("{corrupt json".utf8).write(to: rootQuarantined.appendingPathComponent("state.json"))
+
+        _ = ServiceSupervisor(rootURL: rootQuarantined)
+        #expect(FileManager.default.fileExists(atPath: qStale.path))
+
+        // 硬链接（st_nlink > 1）的过期孤立日志必须保留，避免影响外部硬链引用。
+        let rootHardlink = try makeTempRoot("orphan-logs-hardlink")
+        defer { try? FileManager.default.removeItem(at: rootHardlink) }
+        let hLogsDir = rootHardlink.appendingPathComponent("logs", isDirectory: true)
+        try SafeFileStore.ensureDirectory(hLogsDir, excludeFromBackup: true)
+        let hTarget = rootHardlink.appendingPathComponent("shared.log")
+        let hStale = hLogsDir.appendingPathComponent("\(staleID).log")
+        try Data("shared".utf8).write(to: hTarget)
+        try FileManager.default.linkItem(at: hTarget, to: hStale)
+        try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: hStale.path)
+
+        _ = ServiceSupervisor(rootURL: rootHardlink)
+        #expect(FileManager.default.fileExists(atPath: hStale.path))
+    }
 }
 
 private extension ServiceSupervisor.StopOutcome {

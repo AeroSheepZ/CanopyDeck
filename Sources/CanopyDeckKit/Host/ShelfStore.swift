@@ -5,6 +5,12 @@ import Foundation
 import Observation
 import UniformTypeIdentifiers
 
+/// 供控制面与隔离测试使用的强类型暂存架操作错误。
+struct ShelfAssistantError: Error, LocalizedError, Equatable {
+    let message: String
+    var errorDescription: String? { message }
+}
+
 /// 暂存架上的一条。文件用书签重新打开，文本和链接直接留下。
 struct ShelfItem: Identifiable, Equatable {
     enum Kind: Equatable {
@@ -38,7 +44,7 @@ final class ShelfStore {
     static let shared = ShelfStore()
     static let MAX_ITEMS = 200
     static let MAX_TEMPORARY_IMAGE_BYTES = 32 * 1024 * 1024
-    private static let MAX_ITEMS_FILE_BYTES = 4_194_304
+    private static let MAX_ITEMS_FILE_BYTES = AssistantPayloadLimits.MAX_SHELF_ITEMS_FILE_BYTES
     private static let MAX_TEMPORARY_IMAGE_MB = MAX_TEMPORARY_IMAGE_BYTES / (1024 * 1024)
     private static let LOG_TAG = "ShelfStore"
 
@@ -54,6 +60,31 @@ final class ShelfStore {
     private var mutationGeneration = 0
     private var activeAddTasks: [UUID: Task<Void, Never>] = [:]
     private var loadFailed = false
+
+    /// 仅供隔离测试或宿主构造指定目录实例，默认走 `shared`。
+    init(directory: URL, temporaryDirectory: URL? = nil, forceLoadFailed: Bool = false) {
+        self.directory = directory
+        self.temporaryDirectory = temporaryDirectory ?? directory.appendingPathComponent("Temporary", isDirectory: true)
+        self.fileURL = directory.appendingPathComponent("items.json")
+        ensureDirectories()
+        SafeFileStore.tightenPermissions(directory: directory, filesRecursive: true)
+        if forceLoadFailed {
+            items = []
+            loadFailed = true
+            loadWarning = "load failed"
+        } else {
+            let loaded = load()
+            items = loaded.items
+            loadFailed = loaded.loadFailed
+            loadWarning = loaded.warning
+            if loaded.shouldSave {
+                save()
+            }
+            if !loaded.skipSweep {
+                sweepOrphanTemporaryFiles()
+            }
+        }
+    }
 
     private init() {
         directory = CanopySupportPaths.shelfDirectory()
@@ -124,22 +155,40 @@ final class ShelfStore {
     }
 
     func remove(_ item: ShelfItem) {
+        let remaining = items.filter { $0.id != item.id }
+        if case .failure(let error) = persistItems(remaining) {
+            notifyWarning(error.localizedDescription)
+            return
+        }
         if case .file(let bookmark, true) = item.kind, let resolved = resolve(bookmark) {
             removeTemporaryFile(at: resolved.url)
         }
-        items.removeAll { $0.id == item.id }
-        save()
+        items = remaining
     }
 
     @discardableResult
-    func clearAll() -> Int {
+    func clearAll(alreadyPersisted: Bool = false) -> Int {
+        guard !items.isEmpty else {
+            mutationGeneration &+= 1
+            let pendingTasks = activeAddTasks.values
+            activeAddTasks.removeAll()
+            for task in pendingTasks {
+                task.cancel()
+            }
+            return 0
+        }
+        if !alreadyPersisted {
+            if case .failure(let error) = persistItems([]) {
+                notifyWarning(error.localizedDescription)
+                return 0
+            }
+        }
         mutationGeneration &+= 1
         let pendingTasks = activeAddTasks.values
         activeAddTasks.removeAll()
         for task in pendingTasks {
             task.cancel()
         }
-        guard !items.isEmpty else { return 0 }
         let removedCount = items.count
         for item in items {
             if case .file(let bookmark, true) = item.kind, let resolved = resolve(bookmark) {
@@ -147,8 +196,233 @@ final class ShelfStore {
             }
         }
         items.removeAll()
-        save()
         return removedCount
+    }
+
+    /// 供控制面调用的暂存架摘要列表（不暴露安全书签二进制，`loadFailed` 时显式报错）。
+    func assistantList() -> Result<[ShelfItemSummary], ShelfAssistantError> {
+        if loadFailed {
+            return .failure(ShelfAssistantError(message: String(localized: "暂存架记录异常，无法读取列表", bundle: .module)))
+        }
+        return .success(assistantSummaries())
+    }
+
+    func assistantSummaries() -> [ShelfItemSummary] {
+        items.map { item in
+            let safeName = AssistantPayloadLimits.truncateUTF8(item.name, maxBytes: AssistantPayloadLimits.MAX_SHELF_PREVIEW_BYTES).text
+            switch item.kind {
+            case .file(let bookmark, let temporary):
+                let resolvedPath = resolve(bookmark)?.url.path
+                return ShelfItemSummary(
+                    id: item.id,
+                    name: safeName,
+                    type: "file",
+                    temporary: temporary,
+                    preview: safeName,
+                    path: resolvedPath
+                )
+            case .link(let url):
+                let text = url.absoluteString
+                let preview = AssistantPayloadLimits.truncateUTF8(text, maxBytes: AssistantPayloadLimits.MAX_SHELF_PREVIEW_BYTES).text
+                return ShelfItemSummary(
+                    id: item.id,
+                    name: safeName,
+                    type: "link",
+                    temporary: false,
+                    preview: preview,
+                    url: text
+                )
+            case .text(let string):
+                let compact = string.replacingOccurrences(of: "\n", with: " ")
+                let preview = AssistantPayloadLimits.truncateUTF8(compact, maxBytes: AssistantPayloadLimits.MAX_SHELF_PREVIEW_BYTES).text
+                return ShelfItemSummary(
+                    id: item.id,
+                    name: safeName,
+                    type: "text",
+                    temporary: false,
+                    preview: preview
+                )
+            }
+        }
+    }
+
+    /// 供测试与控制面使用的受保护添加入口：按 UTF-8 字节与 JSON 总大小限流，持 FD 校验防 TOCTOU，先落盘再提交内存。
+    func assistantAdd(files: [String], texts: [String], links: [String]) -> Result<ShelfMutationResult, ShelfAssistantError> {
+        if loadFailed {
+            return .failure(ShelfAssistantError(message: String(localized: "暂存架记录异常，拒绝写入磁盘", bundle: .module)))
+        }
+        let totalRequested = files.count + texts.count + links.count
+        guard totalRequested > 0 else {
+            return .failure(ShelfAssistantError(message: String(localized: "至少提供一项文件、文本或链接", bundle: .module)))
+        }
+        guard totalRequested <= AssistantPayloadLimits.MAX_SHELF_BATCH_ITEMS else {
+            return .failure(ShelfAssistantError(message: String(localized: "单次最多添加 \(AssistantPayloadLimits.MAX_SHELF_BATCH_ITEMS) 项", bundle: .module)))
+        }
+
+        var seen = Set(items.map(\.identity))
+        var merged = items
+        var addedCount = 0
+        var skippedCount = 0
+        var rejectedReasons: [String] = []
+
+        func appendCandidate(_ candidate: ShelfItem) {
+            guard seen.insert(candidate.identity).inserted else {
+                skippedCount += 1
+                return
+            }
+            guard merged.count < Self.MAX_ITEMS else {
+                rejectedReasons.append("limit reached (\(Self.MAX_ITEMS))")
+                return
+            }
+            merged.append(candidate)
+            addedCount += 1
+        }
+
+        for rawPath in files {
+            // 不裁掉首尾空格，防止篡改合法文件名或匹配到错误文件。
+            guard !rawPath.isEmpty,
+                  rawPath.hasPrefix("/"),
+                  !rawPath.contains("\0"),
+                  rawPath.utf8.count <= AssistantPayloadLimits.MAX_SHELF_PATH_BYTES else {
+                rejectedReasons.append("invalid file path")
+                continue
+            }
+            guard let created = verifiedFileItem(at: rawPath) else {
+                let safePath = AssistantPayloadLimits.truncateUTF8(
+                    TerminalTextSanitizer.sanitizeTSVField(rawPath),
+                    maxBytes: 256
+                ).text
+                rejectedReasons.append("not a regular file, symlink, or bookmark failed: \(safePath)")
+                continue
+            }
+            appendCandidate(created)
+        }
+
+        for rawText in texts {
+            let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                rejectedReasons.append("empty text")
+                continue
+            }
+            guard trimmed.utf8.count <= AssistantPayloadLimits.MAX_SHELF_TEXT_BYTES else {
+                rejectedReasons.append("text exceeds \(AssistantPayloadLimits.MAX_SHELF_TEXT_BYTES) bytes")
+                continue
+            }
+            let firstLine = trimmed.split(whereSeparator: \.isNewline).first.map(String.init) ?? trimmed
+            let name = AssistantPayloadLimits.truncateUTF8(firstLine, maxBytes: AssistantPayloadLimits.MAX_SHELF_PREVIEW_BYTES).text
+            appendCandidate(ShelfItem(
+                id: UUID().uuidString,
+                name: name,
+                kind: .text(trimmed),
+                identity: "text://\(trimmed)"
+            ))
+        }
+
+        for rawLink in links {
+            let trimmed = rawLink.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                rejectedReasons.append("empty link")
+                continue
+            }
+            guard trimmed.utf8.count <= AssistantPayloadLimits.MAX_SHELF_LINK_BYTES else {
+                rejectedReasons.append("link exceeds \(AssistantPayloadLimits.MAX_SHELF_LINK_BYTES) bytes")
+                continue
+            }
+            guard !Self.containsForbiddenURLScalar(trimmed) else {
+                rejectedReasons.append("link contains forbidden control or whitespace characters")
+                continue
+            }
+            guard let url = URL(string: trimmed) else {
+                rejectedReasons.append("malformed link")
+                continue
+            }
+            guard url.absoluteString.utf8.count <= AssistantPayloadLimits.MAX_SHELF_LINK_BYTES else {
+                rejectedReasons.append("link exceeds \(AssistantPayloadLimits.MAX_SHELF_LINK_BYTES) bytes")
+                continue
+            }
+            guard url.user == nil, url.password == nil else {
+                rejectedReasons.append("link with embedded credentials is not allowed")
+                continue
+            }
+            guard let scheme = url.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https",
+                  let host = url.host,
+                  !host.isEmpty else {
+                let safeSnippet = AssistantPayloadLimits.truncateUTF8(
+                    TerminalTextSanitizer.sanitizeTSVField(trimmed),
+                    maxBytes: 128
+                ).text
+                rejectedReasons.append("invalid http/https link: \(safeSnippet)")
+                continue
+            }
+            let safeName = AssistantPayloadLimits.truncateUTF8(host, maxBytes: AssistantPayloadLimits.MAX_SHELF_PREVIEW_BYTES).text
+            appendCandidate(ShelfItem(
+                id: UUID().uuidString,
+                name: safeName,
+                kind: .link(url),
+                identity: "link://\(url.absoluteString)"
+            ))
+        }
+
+        if addedCount > 0 {
+            if case .failure(let error) = persistItems(merged) {
+                return .failure(ShelfAssistantError(message: error.localizedDescription))
+            }
+            items = merged
+        }
+        if addedCount == 0 && skippedCount == 0 && !rejectedReasons.isEmpty {
+            return .failure(ShelfAssistantError(message: rejectedReasons.joined(separator: "; ")))
+        }
+        return .success(ShelfMutationResult(
+            addedCount: addedCount,
+            skippedCount: skippedCount,
+            removedCount: 0,
+            rejectedReasons: rejectedReasons,
+            items: assistantSummaries()
+        ))
+    }
+
+    func assistantRemove(id: String) -> Result<ShelfMutationResult, ShelfAssistantError> {
+        if loadFailed {
+            return .failure(ShelfAssistantError(message: String(localized: "暂存架记录异常，拒绝写入磁盘", bundle: .module)))
+        }
+        guard let target = items.first(where: { $0.id == id }) else {
+            return .failure(ShelfAssistantError(message: String(localized: "未找到暂存架条目：\(id)", bundle: .module)))
+        }
+        let remaining = items.filter { $0.id != id }
+        if case .failure(let error) = persistItems(remaining) {
+            return .failure(ShelfAssistantError(message: error.localizedDescription))
+        }
+        if case .file(let bookmark, true) = target.kind, let resolved = resolve(bookmark) {
+            removeTemporaryFile(at: resolved.url)
+        }
+        items = remaining
+        return .success(ShelfMutationResult(
+            addedCount: 0,
+            skippedCount: 0,
+            removedCount: 1,
+            rejectedReasons: [],
+            items: assistantSummaries()
+        ))
+    }
+
+    func assistantClear() -> Result<ShelfMutationResult, ShelfAssistantError> {
+        if loadFailed {
+            return .failure(ShelfAssistantError(message: String(localized: "暂存架记录异常，拒绝写入磁盘", bundle: .module)))
+        }
+        if !items.isEmpty {
+            if case .failure(let error) = persistItems([]) {
+                return .failure(ShelfAssistantError(message: error.localizedDescription))
+            }
+        }
+        let removed = clearAll(alreadyPersisted: true)
+        return .success(ShelfMutationResult(
+            addedCount: 0,
+            skippedCount: 0,
+            removedCount: removed,
+            rejectedReasons: [],
+            items: []
+        ))
     }
 
     func url(for item: ShelfItem) -> URL? {
@@ -245,6 +519,7 @@ final class ShelfStore {
         }
         var seen = Set(items.map(\.identity))
         var merged = items
+        var acceptedTempItems: [ShelfItem] = []
         var rejectedCount = preRejectedCount
         for item in incoming {
             guard seen.insert(item.identity).inserted else {
@@ -261,10 +536,17 @@ final class ShelfStore {
                 continue
             }
             merged.append(item)
+            if case .file(_, true) = item.kind {
+                acceptedTempItems.append(item)
+            }
         }
         if merged.count != items.count {
+            if case .failure(let error) = persistItems(merged) {
+                cleanupTemporaryItems(acceptedTempItems)
+                notifyWarning(error.localizedDescription)
+                return
+            }
             items = merged
-            save()
         }
         if rejectedCount > 0 {
             let message = String(
@@ -303,9 +585,13 @@ final class ShelfStore {
             if url.isFileURL {
                 return item(forFile: url, temporary: false).map(ProviderResolution.item) ?? .none
             }
+            let safeLinkName = AssistantPayloadLimits.truncateUTF8(
+                url.host ?? url.absoluteString,
+                maxBytes: AssistantPayloadLimits.MAX_SHELF_PREVIEW_BYTES
+            ).text
             return .item(ShelfItem(
                 id: UUID().uuidString,
-                name: url.host ?? url.absoluteString,
+                name: safeLinkName,
                 kind: .link(url),
                 identity: "link://\(url.absoluteString)"
             ))
@@ -315,7 +601,11 @@ final class ShelfStore {
             guard !Task.isCancelled, expectedGeneration == mutationGeneration else { return .none }
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             let line = trimmed.split(whereSeparator: \.isNewline).first.map(String.init) ?? trimmed
-            return .item(ShelfItem(id: UUID().uuidString, name: line, kind: .text(trimmed), identity: "text://\(trimmed)"))
+            let safeTextName = AssistantPayloadLimits.truncateUTF8(
+                line,
+                maxBytes: AssistantPayloadLimits.MAX_SHELF_PREVIEW_BYTES
+            ).text
+            return .item(ShelfItem(id: UUID().uuidString, name: safeTextName, kind: .text(trimmed), identity: "text://\(trimmed)"))
         }
         if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
             // 写入临时图片前先基于实时条目集合拦截上限，避免无谓读取或落盘大文件。
@@ -333,14 +623,71 @@ final class ShelfStore {
         return .none
     }
 
+    /// 持 `O_NOFOLLOW` 文件描述符验证普通文件并核对书签解析后的 `(st_dev, st_ino)` 一致，消除 TOCTOU；同时规范化系统根软链防重复入架。
+    private func verifiedFileItem(at path: String) -> ShelfItem? {
+        guard SafeFileStore.isRegularFileNoFollow(at: path) else { return nil }
+        let fd = Darwin.open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        defer { _ = Darwin.close(fd) }
+
+        var openedStat = stat()
+        guard fstat(fd, &openedStat) == 0,
+              (openedStat.st_mode & S_IFMT) == S_IFREG else {
+            return nil
+        }
+
+        let url = URL(fileURLWithPath: path)
+        guard let bookmark = makeBookmark(for: url),
+              let resolved = resolve(bookmark) else {
+            return nil
+        }
+        let scoped = resolved.url.startAccessingSecurityScopedResource()
+        defer { if scoped { resolved.url.stopAccessingSecurityScopedResource() } }
+        var resolvedStat = stat()
+        guard lstat(resolved.url.path, &resolvedStat) == 0,
+              (resolvedStat.st_mode & S_IFMT) == S_IFREG,
+              resolvedStat.st_dev == openedStat.st_dev,
+              resolvedStat.st_ino == openedStat.st_ino else {
+            return nil
+        }
+        let canonicalPath = resolved.url.resolvingSymlinksInPath().standardizedFileURL.path
+        let safeFileName = AssistantPayloadLimits.truncateUTF8(
+            resolved.url.lastPathComponent,
+            maxBytes: AssistantPayloadLimits.MAX_SHELF_PREVIEW_BYTES
+        ).text
+        return ShelfItem(
+            id: UUID().uuidString,
+            name: safeFileName,
+            kind: .file(bookmark: bookmark, temporary: false),
+            identity: "file://\(canonicalPath)"
+        )
+    }
+
+    private static func containsForbiddenURLScalar(_ text: String) -> Bool {
+        let bidiFormatScalars: Set<UInt32> = [0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069]
+        return text.unicodeScalars.contains { scalar in
+            scalar.value <= 0x20
+                || scalar.value == 0x7F
+                || (scalar.value >= 0x80 && scalar.value <= 0x9F)
+                || scalar.value == 0x2028
+                || scalar.value == 0x2029
+                || bidiFormatScalars.contains(scalar.value)
+                || CharacterSet.whitespacesAndNewlines.contains(scalar)
+        }
+    }
+
     private func item(forFile url: URL, temporary: Bool) -> ShelfItem? {
         guard let bookmark = makeBookmark(for: url) else {
             return nil
         }
-        let path = url.standardizedFileURL.path
+        let path = url.resolvingSymlinksInPath().standardizedFileURL.path
+        let safeFileName = AssistantPayloadLimits.truncateUTF8(
+            url.lastPathComponent,
+            maxBytes: AssistantPayloadLimits.MAX_SHELF_PREVIEW_BYTES
+        ).text
         return ShelfItem(
             id: UUID().uuidString,
-            name: url.lastPathComponent,
+            name: safeFileName,
             kind: .file(bookmark: bookmark, temporary: temporary),
             identity: "file://\(path)"
         )
@@ -364,7 +711,7 @@ final class ShelfStore {
         }
         let url = temporaryDirectory.appendingPathComponent("\(UUID().uuidString).\(ext)")
         do {
-            try SafeFileStore.ensureDirectory(temporaryDirectory)
+            try SafeFileStore.ensureDirectory(temporaryDirectory, excludeFromBackup: true)
             try SafeFileStore.writeAtomic(data, to: url)
         } catch {
             SafeFileStore.logError("写入临时图片失败（\(url.path)）：\(error)", tag: Self.LOG_TAG)
@@ -431,20 +778,23 @@ final class ShelfStore {
               let index = items.firstIndex(where: { $0.id == itemID }) else {
             return
         }
-        let nextIdentity = "file://\(url.standardizedFileURL.path)"
-        let hasIdentityConflict = items.enumerated().contains { offset, existing in
+        let nextIdentity = "file://\(url.resolvingSymlinksInPath().standardizedFileURL.path)"
+        var updated = items
+        let hasIdentityConflict = updated.enumerated().contains { offset, existing in
             offset != index && existing.identity == nextIdentity
         }
-        items[index].kind = .file(bookmark: freshBookmark, temporary: temporary)
+        updated[index].kind = .file(bookmark: freshBookmark, temporary: temporary)
         if hasIdentityConflict {
             SafeFileStore.logError(
                 "续签书签时发现 identity 冲突，仅更新书签（itemID=\(itemID), identity=\(nextIdentity)）",
                 tag: Self.LOG_TAG
             )
         } else {
-            items[index].identity = nextIdentity
+            updated[index].identity = nextIdentity
         }
-        save()
+        if case .success = persistItems(updated) {
+            items = updated
+        }
     }
 
     private func load() -> (items: [ShelfItem], skipSweep: Bool, loadFailed: Bool, warning: String?, shouldSave: Bool) {
@@ -501,7 +851,7 @@ final class ShelfStore {
                 }
                 if resolved.isStale, let freshBookmark = makeBookmark(for: resolved.url) {
                     let oldIdentity = item.identity
-                    let nextIdentity = "file://\(resolved.url.standardizedFileURL.path)"
+                    let nextIdentity = "file://\(resolved.url.resolvingSymlinksInPath().standardizedFileURL.path)"
                     item.kind = .file(bookmark: freshBookmark, temporary: temporary)
                     if nextIdentity == oldIdentity || !occupiedIdentities.contains(nextIdentity) {
                         occupiedIdentities.remove(oldIdentity)
@@ -521,25 +871,37 @@ final class ShelfStore {
         return (loadedItems, false, false, nil, shouldSave)
     }
 
-    private func save() {
+    @discardableResult
+    private func persistItems(_ candidate: [ShelfItem]) -> Result<Void, Error> {
         guard !loadFailed else {
             SafeFileStore.logError("items.json 读取曾发生异常，拒绝覆写以保护原数据", tag: Self.LOG_TAG)
-            return
+            return .failure(ShelfAssistantError(message: String(localized: "暂存架记录异常，拒绝写入磁盘", bundle: .module)))
         }
-        let stored = items.map(StoredShelfItem.init)
+        let stored = candidate.map(StoredShelfItem.init)
         do {
             let data = try encoder.encode(stored)
+            guard data.count <= Self.MAX_ITEMS_FILE_BYTES else {
+                let message = String(localized: "暂存架总大小超过 \(Self.MAX_ITEMS_FILE_BYTES / (1024 * 1024)) MB 上限，未写入", bundle: .module)
+                SafeFileStore.logError("items.json 待写入体积超限（\(data.count) > \(Self.MAX_ITEMS_FILE_BYTES)）", tag: Self.LOG_TAG)
+                return .failure(ShelfAssistantError(message: message))
+            }
             try SafeFileStore.ensureDirectory(directory)
             try SafeFileStore.writeAtomic(data, to: fileURL)
+            return .success(())
         } catch {
             SafeFileStore.logError("保存 items.json 失败（\(fileURL.path)）：\(error)", tag: Self.LOG_TAG)
+            return .failure(error)
         }
+    }
+
+    private func save() {
+        _ = persistItems(items)
     }
 
     private func ensureDirectories() {
         do {
             try SafeFileStore.ensureDirectory(directory)
-            try SafeFileStore.ensureDirectory(temporaryDirectory)
+            try SafeFileStore.ensureDirectory(temporaryDirectory, excludeFromBackup: true)
         } catch {
             SafeFileStore.logError("初始化暂存架目录失败：\(error)", tag: Self.LOG_TAG)
         }

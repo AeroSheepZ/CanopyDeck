@@ -206,7 +206,9 @@ public final class ExternalToolPlugin: CanopyPlugin {
                         message: response.message,
                         isFailure: response.isFailure,
                         serviceEnsure: response.serviceEnsure,
-                        serviceLogs: response.serviceLogs
+                        serviceLogs: response.serviceLogs,
+                        clipboardItems: response.clipboardItems,
+                        clipboardItem: response.clipboardItem
                     )
                 }
             })
@@ -287,6 +289,7 @@ public final class ExternalToolPlugin: CanopyPlugin {
                 readings: line.readings.map { ($0.label, $0.value) },
                 samples: line.samples,
                 indicator: line.indicator,
+                indicatorLabel: line.indicatorLabel,
                 figures: line.figures.map(Self.registryFigure),
                 alertOnly: line.alertOnly,
                 detail: line.detail,
@@ -447,7 +450,7 @@ final class ToolSession: @unchecked Sendable {
                         onEvent(.servicesSnapshot(snapshot, version: version))
                     case .log(let line):
                         onEvent(.log(line))
-                    case .result(let requestID, let message, let items, let paste, let share, let isFailure, let ports, let servicesSnapshot, let serviceEnsure, let serviceLogs, let status):
+                    case .result(let requestID, let message, let items, let paste, let share, let isFailure, let ports, let servicesSnapshot, let serviceEnsure, let serviceLogs, let status, let clipboardItems, let clipboardItem):
                         let portsVersion = ports == nil ? 0 : (self?.nextPortsVersion() ?? 0)
                         let servicesVersion = servicesSnapshot == nil ? 0 : (self?.nextServicesVersion() ?? 0)
                         let statusVersion = status == nil ? 0 : (self?.nextStatusVersion() ?? 0)
@@ -464,7 +467,9 @@ final class ToolSession: @unchecked Sendable {
                             serviceEnsure: serviceEnsure,
                             serviceLogs: serviceLogs,
                             status: status,
-                            statusVersion: statusVersion
+                            statusVersion: statusVersion,
+                            clipboardItems: clipboardItems,
+                            clipboardItem: clipboardItem
                         ))
                     case .perform, .queryPanel, .dropFiles, .preferences, .scanDirectories, .customServices, .shutdown:
                         break
@@ -643,6 +648,8 @@ struct ToolCallResult: Sendable {
     var serviceLogs: ServiceLogTail? = nil
     var status: ToolStatusLine? = nil
     var statusVersion: UInt64 = 0
+    var clipboardItems: [ClipboardItemSummary]? = nil
+    var clipboardItem: ClipboardItemDetail? = nil
 }
 
 enum ToolExecutableLocator {

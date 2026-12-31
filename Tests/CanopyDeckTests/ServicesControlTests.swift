@@ -1454,7 +1454,7 @@ struct ServicesControlTests {
 
         let encoded = try JSONEncoder().encode(ControlResponse.success(id: "done-1", payload: .serviceExits([completed])))
         let decoded = try JSONDecoder().decode(ControlResponse.self, from: encoded)
-        #expect(decoded.protocolVersion == 7)
+        #expect(decoded.protocolVersion == CONTROL_PROTOCOL_VERSION)
         if case .serviceExits(let items)? = decoded.payload {
             #expect(items == [completed])
         } else {

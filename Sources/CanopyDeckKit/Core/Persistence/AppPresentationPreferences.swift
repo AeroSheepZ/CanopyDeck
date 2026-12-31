@@ -77,3 +77,23 @@ public enum AppAppearancePreference: String, Codable, Sendable, CaseIterable, Id
         }
     }
 }
+
+/// 菜单栏状态项显示样式：仅图标、图标与指标并存，或仅显示当前指标。
+public enum MenuBarDisplayStyle: String, Codable, Sendable, CaseIterable, Identifiable {
+    case iconOnly
+    case iconAndMetric
+    case metricOnly
+
+    public var id: String { rawValue }
+
+    public var menuTitle: String {
+        switch self {
+        case .iconOnly:
+            return String(localized: "仅图标", bundle: .module)
+        case .iconAndMetric:
+            return String(localized: "图标 + 指标", bundle: .module)
+        case .metricOnly:
+            return String(localized: "仅指标", bundle: .module)
+        }
+    }
+}

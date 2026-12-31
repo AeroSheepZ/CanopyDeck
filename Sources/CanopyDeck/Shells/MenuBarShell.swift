@@ -98,7 +98,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
     private var refreshTimer: Timer?
     private var isObservingMetricPreference = false
     private var metricObservationGeneration: UInt64 = 0
-    private var lastObservedShowMetric: Bool?
+    private var lastObservedMetricSignature: String?
     private var mainWindow: NSWindow?
     private let mainWindowModel = MainWindowModel()
     private var languageDraft: SettingsLanguageDraft?
@@ -187,7 +187,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         Kernel.shared.hooks.chooseDirectory = nil
         isObservingMetricPreference = false
         metricObservationGeneration &+= 1
-        lastObservedShowMetric = nil
+        lastObservedMetricSignature = nil
         stopRefreshTimer()
         if let appearanceObserver {
             NotificationCenter.default.removeObserver(appearanceObserver)
@@ -197,6 +197,7 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
             NSStatusBar.system.removeStatusItem(statusItem)
             self.statusItem = nil
         }
+        statusIconKey = ""
     }
 
     func ensureItem() {
@@ -221,11 +222,16 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         CFRunLoopWakeUp(CFRunLoopGetMain())
     }
 
+    private func currentMetricSignature() -> String {
+        let settings = SettingsStore.shared.settings
+        return "\(settings.menuBarDisplayStyle.rawValue)|\(settings.leadingStatusID ?? "")"
+    }
+
     private func startRefresh() {
         guard !isObservingMetricPreference else { return }
         isObservingMetricPreference = true
         metricObservationGeneration &+= 1
-        lastObservedShowMetric = nil
+        lastObservedMetricSignature = nil
         observeMetricPreference()
         syncMetricRefresh()
     }
@@ -234,33 +240,33 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
         guard isObservingMetricPreference else { return }
         let generation = metricObservationGeneration
         let current = withObservationTracking {
-            SettingsStore.shared.settings.showMenuBarMetric
+            currentMetricSignature()
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self,
                       self.isObservingMetricPreference,
                       self.metricObservationGeneration == generation else { return }
-                let next = SettingsStore.shared.settings.showMenuBarMetric
-                if self.lastObservedShowMetric != next {
+                let next = self.currentMetricSignature()
+                if self.lastObservedMetricSignature != next {
                     self.syncMetricRefresh()
                 }
                 self.observeMetricPreference()
             }
         }
-        lastObservedShowMetric = current
+        lastObservedMetricSignature = current
     }
 
     private func syncMetricRefresh() {
-        let enabled = SettingsStore.shared.settings.showMenuBarMetric
-        lastObservedShowMetric = enabled
-        if enabled {
-            ensureRefreshTimer()
-            refreshIndicator()
-        } else {
+        let style = SettingsStore.shared.settings.menuBarDisplayStyle
+        lastObservedMetricSignature = currentMetricSignature()
+        if style == .iconOnly {
             stopRefreshTimer()
             if !presentingChromeMenu, statusItem?.button != nil {
-                showMetric(systemImage: nil, indicator: "")
+                showMetric(style: .iconOnly, systemImage: nil, indicatorLabel: "", indicator: "")
             }
+        } else {
+            ensureRefreshTimer()
+            refreshIndicator()
         }
     }
 
@@ -283,29 +289,52 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
     private func refreshIndicator() {
         guard !presentingChromeMenu else { return }
         guard statusItem?.button != nil else { return }
-        guard SettingsStore.shared.settings.showMenuBarMetric else {
+        let style = SettingsStore.shared.settings.menuBarDisplayStyle
+        guard style != .iconOnly else {
             stopRefreshTimer()
-            showMetric(systemImage: nil, indicator: "")
+            showMetric(style: .iconOnly, systemImage: nil, indicatorLabel: "", indicator: "")
             return
         }
         let status = Kernel.shared.leadingStatus()
         let indicator = status?.indicator ?? ""
+        let indicatorLabel = indicator.isEmpty ? "" : (status?.indicatorLabel ?? "")
         showMetric(
+            style: style,
             systemImage: indicator.isEmpty ? nil : status?.systemImage,
+            indicatorLabel: indicatorLabel,
             indicator: indicator
         )
     }
 
-    private func showMetric(systemImage: String?, indicator: String) {
-        let key = "\(systemImage ?? "")\n\(indicator)"
+    private func showMetric(style: MenuBarDisplayStyle, systemImage: String?, indicatorLabel: String, indicator: String) {
+        let key = "\(style.rawValue)\n\(systemImage ?? "")\n\(indicatorLabel)\n\(indicator)"
         guard key != statusIconKey else { return }
         statusIconKey = key
-        let image = indicator.isEmpty
-            ? StatusItemIcon.statusImage
-            : StatusItemIcon.metricImage(systemName: systemImage, text: indicator)
+        let image: NSImage?
+        switch style {
+        case .iconOnly:
+            image = StatusItemIcon.statusImage
+        case .iconAndMetric:
+            image = indicator.isEmpty
+                ? StatusItemIcon.statusImage
+                : StatusItemIcon.brandedMetricImage(prefix: indicatorLabel, text: indicator)
+        case .metricOnly:
+            image = indicator.isEmpty
+                ? StatusItemIcon.statusImage
+                : StatusItemIcon.metricImage(systemName: systemImage, text: indicator)
+        }
         statusItem?.button?.image = image
-        let spoken = indicator.replacingOccurrences(of: "\n", with: " ")
-        statusItem?.button?.image?.accessibilityDescription = spoken.isEmpty ? "CanopyDeck" : spoken
+        let spokenValue = indicator.replacingOccurrences(of: "\n", with: " ")
+        let cleanLabel = indicatorLabel.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        let spoken: String
+        if style == .iconOnly || spokenValue.isEmpty {
+            spoken = "CanopyDeck"
+        } else if style == .iconAndMetric && !cleanLabel.isEmpty {
+            spoken = "\(cleanLabel) \(spokenValue)"
+        } else {
+            spoken = spokenValue
+        }
+        statusItem?.button?.image?.accessibilityDescription = spoken
     }
 
     @objc private func statusClicked(_ sender: Any?) {
@@ -330,7 +359,6 @@ final class MenuBarShell: NSObject, CanopyPlugin, NSWindowDelegate, NSMenuDelega
             MenuBarPopoverView(
                 model: popoverModel,
                 onOpenSettings: { [weak self] in self?.presentSettings() },
-                onQuit: { NSApp.terminate(nil) },
                 onHeightChange: { [weak self] height in self?.updatePopoverHeight(height) },
                 onSelectTab: { [weak self] ownerID in self?.selectToolTab(ownerID: ownerID) }
             )
@@ -1442,12 +1470,11 @@ private struct PopoverBubbleShape: Shape {
     }
 }
 
-/// 贴着菜单栏图标下拉的紧凑面板。单行顶栏集成工具切换与设置/退出，高度随当前页真实内容贴合。
+/// 贴着菜单栏图标下拉的紧凑面板。单行顶栏集成工具切换与设置入口，高度随当前页真实内容贴合。
 @MainActor
 private struct MenuBarPopoverView: View {
     @Bindable var model: MenuBarPopoverModel
     var onOpenSettings: () -> Void
-    var onQuit: () -> Void
     var onHeightChange: (CGFloat) -> Void
     var onSelectTab: (String) -> Void
 
@@ -1524,7 +1551,7 @@ private struct MenuBarPopoverView: View {
                 Spacer(minLength: 0)
             }
             if toolTabs.count <= 1,
-               settings.settings.showMenuBarMetric,
+               settings.settings.menuBarDisplayStyle != .iconOnly,
                let status = kernel.leadingStatus(),
                !status.indicator.isEmpty {
                 HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
@@ -1537,18 +1564,11 @@ private struct MenuBarPopoverView: View {
                         .lineLimit(1)
                 }
             }
-            HStack(spacing: FluidTheme.Panel.KEYCAP_SPACING) {
-                headerIconButton(
-                    systemImage: "slider.horizontal.3",
-                    help: String(localized: "设置…", bundle: .module),
-                    action: onOpenSettings
-                )
-                headerIconButton(
-                    systemImage: "power",
-                    help: String(localized: "退出 CanopyDeck", bundle: .module),
-                    action: onQuit
-                )
-            }
+            PopoverHeaderIconButton(
+                systemImage: "slider.horizontal.3",
+                help: String(localized: "设置…", bundle: .module),
+                action: onOpenSettings
+            )
         }
         .padding(.horizontal, FluidTheme.Chrome.FACE_CARD_PADDING)
         .padding(.vertical, FluidTheme.Panel.SECTION_SPACING)
@@ -1567,10 +1587,6 @@ private struct MenuBarPopoverView: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func headerIconButton(systemImage: String, help: String, action: @escaping () -> Void) -> some View {
-        PopoverHeaderIconButton(systemImage: systemImage, help: help, action: action)
     }
 
     @ViewBuilder
@@ -1606,6 +1622,7 @@ private struct MenuBarPopoverView: View {
     }
 }
 
+/// 顶栏高频图标按钮（悬停态独立隔离，避免划过时重绘整栏）。
 private struct PopoverHeaderIconButton: View {
     let systemImage: String
     let help: String

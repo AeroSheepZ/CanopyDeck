@@ -9,13 +9,15 @@ private let SHORTCUT_CANCEL_KEY_CODE: UInt16 = 53
 struct ShortcutCaptureControl: View {
     let shortcut: String
     var placeholder: String = String(localized: "未设置", bundle: .module)
+    @Binding var isRecording: Bool
     let onCommit: (String) -> Void
 
-    @State private var recording = false
     @State private var monitor: Any?
 
     var body: some View {
-        Button(action: begin) {
+        Button {
+            isRecording.toggle()
+        } label: {
             // 录制文案和键帽叠在一起量宽。点按切换时，行尾控件的外沿不动。
             ZStack {
                 Text("请按快捷键", bundle: .module)
@@ -29,8 +31,8 @@ struct ShortcutCaptureControl: View {
                         RoundedRectangle(cornerRadius: FluidTheme.Panel.CONTROL_CORNER_RADIUS, style: .continuous)
                             .strokeBorder(FluidTheme.ColorPalette.RUNNING_STRONG, lineWidth: 1.5)
                     )
-                    .opacity(recording ? 1 : 0)
-                    .accessibilityHidden(!recording)
+                    .opacity(isRecording ? 1 : 0)
+                    .accessibilityHidden(!isRecording)
                 Group {
                     if symbols.isEmpty {
                         Text(placeholder)
@@ -40,15 +42,26 @@ struct ShortcutCaptureControl: View {
                         SettingsKeycaps(symbols: symbols)
                     }
                 }
-                .opacity(recording ? 0 : 1)
-                .accessibilityHidden(recording)
+                .opacity(isRecording ? 0 : 1)
+                .accessibilityHidden(isRecording)
             }
         }
         .buttonStyle(PressButtonStyle())
-        .accessibilityLabel(recording
+        .accessibilityLabel(isRecording
             ? String(localized: "请按快捷键", bundle: .module)
             : (symbols.isEmpty ? placeholder : symbols.joined(separator: " ")))
-        .onDisappear { end() }
+        .onAppear {
+            syncMonitor(active: isRecording)
+        }
+        .onChange(of: isRecording) { _, active in
+            syncMonitor(active: active)
+        }
+        .onDisappear {
+            removeMonitor()
+            if isRecording {
+                isRecording = false
+            }
+        }
     }
 
     private var symbols: [String] {
@@ -56,28 +69,34 @@ struct ShortcutCaptureControl: View {
         return hotKey.keycapSymbols
     }
 
-    private func begin() {
-        end()
-        recording = true
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            if event.keyCode == SHORTCUT_CANCEL_KEY_CODE {
-                MainActor.assumeIsolated { end() }
-                return nil
-            }
-            if let hotKey = GlobalHotKey(event: event) {
-                let raw = hotKey.rawRepresentation
-                MainActor.assumeIsolated {
-                    onCommit(raw)
-                    end()
+    private func syncMonitor(active: Bool) {
+        if active {
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                if event.keyCode == SHORTCUT_CANCEL_KEY_CODE {
+                    MainActor.assumeIsolated {
+                        removeMonitor()
+                        isRecording = false
+                    }
+                    return nil
+                }
+                if let hotKey = GlobalHotKey(event: event) {
+                    let raw = hotKey.rawRepresentation
+                    MainActor.assumeIsolated {
+                        removeMonitor()
+                        isRecording = false
+                        onCommit(raw)
+                    }
+                    return nil
                 }
                 return nil
             }
-            return nil
+        } else {
+            removeMonitor()
         }
     }
 
-    private func end() {
-        recording = false
+    private func removeMonitor() {
         if let monitor {
             NSEvent.removeMonitor(monitor)
             self.monitor = nil

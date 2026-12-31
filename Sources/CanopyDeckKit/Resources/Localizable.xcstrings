@@ -98,6 +98,125 @@
         }
       }
     },
+    "%@（默认）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (default)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（默认）"
+          }
+        }
+      }
+    },
+    "%lld / %lld 个项目": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld / %lld projects"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld / %lld 个项目"
+          }
+        }
+      }
+    },
+    "%lld 个已完成": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld completed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 个已完成"
+          }
+        }
+      }
+    },
+    "%lld 个异常": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld exited"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 个异常"
+          }
+        }
+      }
+    },
+    "%lld 个扫描目录": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld folders"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 个扫描目录"
+          }
+        }
+      }
+    },
+    "%lld 个自定义": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld custom"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 个自定义"
+          }
+        }
+      }
+    },
+    "%lld 个运行中": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld running"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 个运行中"
+          }
+        }
+      }
+    },
     "/path/to/project": {
       "localizations": {
         "zh-Hans": {
@@ -222,6 +341,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Critical"
+          }
+        }
+      }
+    },
+    "仅图标": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Icon Only"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅图标"
+          }
+        }
+      }
+    },
+    "仅指标": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metric Only"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅指标"
           }
         }
       }
@@ -434,6 +585,38 @@
         }
       }
     },
+    "再确认一次删除": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再确认一次删除"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm again to delete"
+          }
+        }
+      }
+    },
+    "再确认一次：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再确认一次：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm again: %@"
+          }
+        }
+      }
+    },
     "写入临时配置文件失败": {
       "localizations": {
         "zh-Hans": {
@@ -546,6 +729,22 @@
         }
       }
     },
+    "单次最多添加 %lld 项": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At most %lld items per call"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "单次最多添加 %lld 项"
+          }
+        }
+      }
+    },
     "取消": {
       "localizations": {
         "zh-Hans": {
@@ -590,6 +789,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "取消置顶"
+          }
+        }
+      }
+    },
+    "受管": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "受管"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Managed"
           }
         }
       }
@@ -814,6 +1029,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pin"
+          }
+        }
+      }
+    },
+    "图标 + 指标": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Icon + Metric"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图标 + 指标"
+          }
+        }
+      }
+    },
+    "图片超过 %lld MB 上限，未加入暂存架": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图片超过 %lld MB 上限，未加入暂存架"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Image exceeds the %lld MB limit and was not added to Shelf"
           }
         }
       }
@@ -1138,38 +1385,6 @@
         }
       }
     },
-    "再确认一次删除": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "再确认一次删除"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Confirm again to delete"
-          }
-        }
-      }
-    },
-    "再确认一次：%@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "再确认一次：%@"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Confirm again: %@"
-          }
-        }
-      }
-    },
     "工具无响应": {
       "localizations": {
         "zh-Hans": {
@@ -1182,6 +1397,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tool did not respond"
+          }
+        }
+      }
+    },
+    "工具请求发送失败": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具请求发送失败"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to send tool request"
           }
         }
       }
@@ -1218,22 +1449,6 @@
         }
       }
     },
-    "已从 %@ 移除 CanopyDeck MCP": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已从 %@ 移除 CanopyDeck MCP"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Removed CanopyDeck MCP from %@"
-          }
-        }
-      }
-    },
     "已保存自定义服务 %@": {
       "localizations": {
         "zh-Hans": {
@@ -1250,22 +1465,6 @@
         }
       }
     },
-    "已修复失效 Skill 软链：%@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已修复失效 Skill 软链：%@"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Repaired broken Skill symlink: %@"
-          }
-        }
-      }
-    },
     "已停止": {
       "localizations": {
         "zh-Hans": {
@@ -1278,38 +1477,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Stopped"
-          }
-        }
-      }
-    },
-    "已写入 %@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已写入 %@"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Updated %@"
-          }
-        }
-      }
-    },
-    "已卸载 %@ 的 Skill": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已卸载 %@ 的 Skill"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Removed Skill for %@"
           }
         }
       }
@@ -1346,18 +1513,53 @@
         }
       }
     },
-    "已安装 Skill 至 %@": {
+    "已完成": {
+      "extractionState": "manual",
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已安装 Skill 至 %@"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Installed Skill to %@"
+            "value": "Completed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已完成"
+          }
+        }
+      }
+    },
+    "已完成 (%lld)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completed (%lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已完成 (%lld)"
+          }
+        }
+      }
+    },
+    "已完成 · %llds": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completed · %llds"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已完成 · %llds"
           }
         }
       }
@@ -1474,22 +1676,6 @@
         }
       }
     },
-    "已配置 %@ MCP": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已配置 %@ MCP"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ MCP is configured"
-          }
-        }
-      }
-    },
     "常用与最近": {
       "localizations": {
         "en": {
@@ -1502,22 +1688,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "常用与最近"
-          }
-        }
-      }
-    },
-    "应用正在 App Translocation 临时目录运行，请先移入「应用程序」后再安装": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "应用正在 App Translocation 临时目录运行，请先移入「应用程序」后再安装"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "App is running from App Translocation; move it to Applications before installing"
           }
         }
       }
@@ -1666,22 +1836,6 @@
         }
       }
     },
-    "当前未从包含内置 SKILL.md 的应用包运行，无法安装 Skill": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前未从包含内置 SKILL.md 的应用包运行，无法安装 Skill"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not running from an app bundle containing SKILL.md; cannot install Skill"
-          }
-        }
-      }
-    },
     "当前版本尚无截图类能力，仅保留状态探针，不会索取授权。": {
       "localizations": {
         "zh-Hans": {
@@ -1810,6 +1964,23 @@
         }
       }
     },
+    "忽略退出记录": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dismiss exit record"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "忽略退出记录"
+          }
+        }
+      }
+    },
     "打包命令": {
       "localizations": {
         "en": {
@@ -1890,6 +2061,23 @@
         }
       }
     },
+    "执行中": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Running"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "执行中"
+          }
+        }
+      }
+    },
     "扫描目录": {
       "localizations": {
         "zh-Hans": {
@@ -1902,22 +2090,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Scan Folders"
-          }
-        }
-      }
-    },
-    "工具请求发送失败": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "工具请求发送失败"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Failed to send tool request"
           }
         }
       }
@@ -1950,6 +2122,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Repository or file not found"
+          }
+        }
+      }
+    },
+    "找不到面板": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到面板"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panel not found"
           }
         }
       }
@@ -2370,6 +2558,134 @@
         }
       }
     },
+    "暂存架已满（最多 %lld 项），部分内容未加入": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂存架已满（最多 %lld 项），部分内容未加入"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shelf is full (max %lld items); some items were not added"
+          }
+        }
+      }
+    },
+    "暂存架总大小超过 %lld MB 上限，未写入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shelf store exceeds %lld MB limit; changes not written"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂存架总大小超过 %lld MB 上限，未写入"
+          }
+        }
+      }
+    },
+    "暂存架记录异常（非普通文件），本轮改动不会写入磁盘": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂存架记录异常（非普通文件），本轮改动不会写入磁盘"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shelf data is not a regular file; changes this session will not be saved"
+          }
+        }
+      }
+    },
+    "暂存架记录异常，拒绝写入磁盘": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shelf store failed to load; refusing to write to disk"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂存架记录异常，拒绝写入磁盘"
+          }
+        }
+      }
+    },
+    "暂存架记录异常，无法读取列表": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shelf store failed to load; cannot read list"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂存架记录异常，无法读取列表"
+          }
+        }
+      }
+    },
+    "暂存架记录损坏且备份失败，本轮改动不会写入磁盘": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂存架记录损坏且备份失败，本轮改动不会写入磁盘"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shelf data is corrupted and could not be backed up; changes this session will not be saved"
+          }
+        }
+      }
+    },
+    "暂存架记录读取失败，本轮改动不会写入磁盘": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂存架记录读取失败，本轮改动不会写入磁盘"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to read Shelf data; changes this session will not be saved"
+          }
+        }
+      }
+    },
+    "暂存架记录超过大小上限，本轮改动不会写入磁盘": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂存架记录超过大小上限，本轮改动不会写入磁盘"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shelf data exceeds the size limit; changes this session will not be saved"
+          }
+        }
+      }
+    },
     "暂无日志输出": {
       "localizations": {
         "zh-Hans": {
@@ -2562,6 +2878,22 @@
         }
       }
     },
+    "未找到暂存架条目：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shelf item not found: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到暂存架条目：%@"
+          }
+        }
+      }
+    },
     "未找到有效自定义服务，请在全部项目中清理": {
       "localizations": {
         "zh-Hans": {
@@ -2574,22 +2906,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "No valid custom services found; clean them up in All Projects"
-          }
-        }
-      }
-    },
-    "未找到随应用分发的 CanopyMCP 可执行文件：%@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未找到随应用分发的 CanopyMCP 可执行文件：%@"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bundled CanopyMCP executable not found: %@"
           }
         }
       }
@@ -2610,22 +2926,6 @@
         }
       }
     },
-    "找不到面板": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "找不到面板"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Panel not found"
-          }
-        }
-      }
-    },
     "未知操作": {
       "localizations": {
         "zh-Hans": {
@@ -2642,18 +2942,18 @@
         }
       }
     },
-    "未配置 %@ MCP": {
+    "未知错误": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未配置 %@ MCP"
+            "value": "未知错误"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ MCP is not configured"
+            "value": "Unknown error"
           }
         }
       }
@@ -2686,6 +2986,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "View log tail"
+          }
+        }
+      }
+    },
+    "查询失败：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查询失败：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search failed: %@"
           }
         }
       }
@@ -3171,54 +3487,6 @@
         }
       }
     },
-    "未知错误": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未知错误"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unknown error"
-          }
-        }
-      }
-    },
-    "查询失败：%@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "查询失败：%@"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Search failed: %@"
-          }
-        }
-      }
-    },
-    "该工具不支持远程搜索": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "该工具不支持远程搜索"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This tool does not support remote search"
-          }
-        }
-      }
-    },
     "点击两次停止服务": {
       "localizations": {
         "zh-Hans": {
@@ -3328,22 +3596,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Folders"
-          }
-        }
-      }
-    },
-    "目标已存在非当前 CanopyDeck 的配置或软链（或含自定义参数），已取消操作：%@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "目标已存在非当前 CanopyDeck 的配置或软链（或含自定义参数），已取消操作：%@"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Target already contains a non-CanopyDeck entry/link or custom arguments; cancelled: %@"
           }
         }
       }
@@ -3556,6 +3808,22 @@
         }
       }
     },
+    "至少提供一项文件、文本或链接": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provide at least one file, text, or link"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "至少提供一项文件、文本或链接"
+          }
+        }
+      }
+    },
     "设为默认命令": {
       "localizations": {
         "en": {
@@ -3652,34 +3920,18 @@
         }
       }
     },
-    "该 Agent 不支持直接写入 JSON MCP 配置": {
+    "该工具不支持远程搜索": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "该 Agent 不支持直接写入 JSON MCP 配置"
+            "value": "该工具不支持远程搜索"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This agent does not support direct JSON MCP configuration"
-          }
-        }
-      }
-    },
-    "该 Agent 不支持直接移除 JSON MCP 配置": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "该 Agent 不支持直接移除 JSON MCP 配置"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This agent does not support direct JSON MCP removal"
+            "value": "This tool does not support remote search"
           }
         }
       }
@@ -3760,22 +4012,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Choose a working directory"
-          }
-        }
-      }
-    },
-    "读写失败：%@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "读写失败：%@"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Read/write failed: %@"
           }
         }
       }
@@ -4164,22 +4400,6 @@
         }
       }
     },
-    "通用 Agent Skills": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "通用 Agent Skills"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Universal Agent Skills"
-          }
-        }
-      }
-    },
     "通用命令": {
       "localizations": {
         "en": {
@@ -4208,70 +4428,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "通用命令 (%lld)"
-          }
-        }
-      }
-    },
-    "配置文件不是合法的 JSON 对象，已取消覆盖：%@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "配置文件不是合法的 JSON 对象，已取消覆盖：%@"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Config file is not a valid JSON object; left untouched: %@"
-          }
-        }
-      }
-    },
-    "配置文件在写入前已被修改，请刷新后重试": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "配置文件在写入前已被修改，请刷新后重试"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Config file was modified before write; refresh and try again"
-          }
-        }
-      }
-    },
-    "配置文件已存在，请刷新后重试": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "配置文件已存在，请刷新后重试"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Config file already exists; refresh and try again"
-          }
-        }
-      }
-    },
-    "配置文件是软链（如 dotfiles 托管），未自动覆盖：%@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "配置文件是软链（如 dotfiles 托管），未自动覆盖：%@"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Config file is a symlink (e.g. dotfiles); left untouched: %@"
           }
         }
       }
@@ -4308,6 +4464,23 @@
         }
       }
     },
+    "重启 %@（右键可设为默认命令）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restart %@ (right-click to set default)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重启 %@（右键可设为默认命令）"
+          }
+        }
+      }
+    },
     "重启服务": {
       "localizations": {
         "zh-Hans": {
@@ -4320,6 +4493,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Restart Service"
+          }
+        }
+      }
+    },
+    "重新运行": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run again"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新运行"
           }
         }
       }
@@ -4384,340 +4574,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quiet"
-          }
-        }
-      }
-    },
-    "已完成": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Completed"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已完成"
-          }
-        }
-      }
-    },
-    "已完成 (%lld)": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Completed (%lld)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已完成 (%lld)"
-          }
-        }
-      }
-    },
-    "已完成 · %llds": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Completed · %llds"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已完成 · %llds"
-          }
-        }
-      }
-    },
-    "执行中": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Running"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "执行中"
-          }
-        }
-      }
-    },
-    "重新运行": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Run again"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重新运行"
-          }
-        }
-      }
-    },
-    "%lld / %lld 个项目": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld / %lld projects"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld / %lld 个项目"
-          }
-        }
-      }
-    },
-    "%lld 个运行中": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld running"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 个运行中"
-          }
-        }
-      }
-    },
-    "%lld 个异常": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld exited"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 个异常"
-          }
-        }
-      }
-    },
-    "%lld 个已完成": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld completed"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 个已完成"
-          }
-        }
-      }
-    },
-    "%lld 个扫描目录": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld folders"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 个扫描目录"
-          }
-        }
-      }
-    },
-    "%lld 个自定义": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld custom"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 个自定义"
-          }
-        }
-      }
-    },
-    "重启 %@（右键可设为默认命令）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Restart %@ (right-click to set default)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重启 %@（右键可设为默认命令）"
-          }
-        }
-      }
-    },
-    "忽略退出记录": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dismiss exit record"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "忽略退出记录"
-          }
-        }
-      }
-    },
-    "图片超过 %lld MB 上限，未加入暂存架": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "图片超过 %lld MB 上限，未加入暂存架"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Image exceeds the %lld MB limit and was not added to Shelf"
-          }
-        }
-      }
-    },
-    "暂存架已满（最多 %lld 项），部分内容未加入": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暂存架已满（最多 %lld 项），部分内容未加入"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shelf is full (max %lld items); some items were not added"
-          }
-        }
-      }
-    },
-    "暂存架记录异常（非普通文件），本轮改动不会写入磁盘": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暂存架记录异常（非普通文件），本轮改动不会写入磁盘"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shelf data is not a regular file; changes this session will not be saved"
-          }
-        }
-      }
-    },
-    "暂存架记录超过大小上限，本轮改动不会写入磁盘": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暂存架记录超过大小上限，本轮改动不会写入磁盘"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shelf data exceeds the size limit; changes this session will not be saved"
-          }
-        }
-      }
-    },
-    "暂存架记录读取失败，本轮改动不会写入磁盘": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暂存架记录读取失败，本轮改动不会写入磁盘"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Failed to read Shelf data; changes this session will not be saved"
-          }
-        }
-      }
-    },
-    "暂存架记录损坏且备份失败，本轮改动不会写入磁盘": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暂存架记录损坏且备份失败，本轮改动不会写入磁盘"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shelf data is corrupted and could not be backed up; changes this session will not be saved"
-          }
-        }
-      }
-    },
-    "%@（默认）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ (default)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@（默认）"
           }
         }
       }

@@ -1,6 +1,22 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "%@ 缺少参数值": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is missing a value"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 缺少参数值"
+          }
+        }
+      }
+    },
     "--grep 缺少关键词": {
       "localizations": {
         "en": {
@@ -13,6 +29,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "--grep 缺少关键词"
+          }
+        }
+      }
+    },
+    "--limit 必须是 1 到 %lld 的整数": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "--limit must be an integer between 1 and %lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "--limit 必须是 1 到 %lld 的整数"
           }
         }
       }
@@ -241,6 +273,70 @@
         }
       }
     },
+    "shelf clear 不接受额外参数": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "shelf clear accepts no extra arguments"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "shelf clear 不接受额外参数"
+          }
+        }
+      }
+    },
+    "shelf list 不接受额外参数": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "shelf list accepts no extra arguments"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "shelf list 不接受额外参数"
+          }
+        }
+      }
+    },
+    "暂存架为空": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shelf is empty"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂存架为空"
+          }
+        }
+      }
+    },
+    "未知 clipboard 子命令：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown clipboard subcommand: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知 clipboard 子命令：%@"
+          }
+        }
+      }
+    },
     "未知 services 子命令：%@": {
       "localizations": {
         "zh-Hans": {
@@ -253,6 +349,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unknown services subcommand: %@"
+          }
+        }
+      }
+    },
+    "未知 shelf 子命令：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown shelf subcommand: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知 shelf 子命令：%@"
           }
         }
       }
@@ -289,6 +401,22 @@
         }
       }
     },
+    "未知或无效参数：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown or invalid argument: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知或无效参数：%@"
+          }
+        }
+      }
+    },
     "未知错误": {
       "localizations": {
         "zh-Hans": {
@@ -301,6 +429,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unknown error"
+          }
+        }
+      }
+    },
+    "没有匹配的剪贴板记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching clipboard entries"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有匹配的剪贴板记录"
           }
         }
       }
@@ -417,6 +561,39 @@
         }
       }
     },
+    "没有退出记录": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No exit records"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有退出记录"
+          }
+        }
+      }
+    },
+    "用法：canopy <ping|plugins|commands|call|status|logs|ports|port-stop|services|clipboard|shelf> [--json]\n  ping                                                                      检查运行状态与协议版本\n  plugins                                                                   列出插件与启用状态\n  commands                                                                  列出对本机助手开放的命令\n  call <commandID> [--path p]                                               执行已开放命令\n  status [--no-alerts]                                                      读取状态摘要\n  logs [--limit n]                                                          读取最近日志\n  ports [--loopback]                                                        列出监听 TCP 端口（含 cat:<managed|dev|app|system>）\n  port-stop <pid> <port> [--force] [--start-sec n --start-usec n]           停止监听进程（需在助手页显式开启）\n  services list                                                             列出运行中的受管开发服务\n  services exits                                                            列出最近异常退出或已完成的一次性任务记录\n  services exit-dismiss <serviceID>                                         忽略指定退出记录\n  services projects [--query q]                                             列出已扫描项目与自定义服务\n  services ensure <project> <script>                                        幂等启动或复用开发服务\n  services restart <serviceID>                                              原子重启运行中的受管服务\n  services stop <serviceID> [--force]                                       停止受管服务（--force 需在助手页开启）\n  services logs <serviceID> [--lines n] [--grep text] [--since-offset n]    读取受管服务日志尾或增量（支持 --since-token）\n  clipboard list [--query q] [--category c] [--limit n]                     检索剪贴板摘要（默认关闭，需显式授权）\n  clipboard get <id>                                                        读取剪贴板原文（默认关闭，需显式授权）\n  clipboard pin <id> --on|--off                                             固定或取消固定剪贴板项（默认关闭，需显式授权）\n  clipboard delete <id>                                                     删除剪贴板记录（默认关闭，需显式授权）\n  clipboard restore <id>                                                    写回剪贴板但不自动粘贴（默认关闭，需显式授权）\n  shelf list                                                                列出暂存架条目\n  shelf add [--file p] [--text t] [--link u]                                加入常规文件、文本或 http(s) 链接\n  shelf remove <id>                                                         移除暂存架条目\n  shelf clear                                                               清空暂存架（默认关闭，需显式授权）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usage: canopy <ping|plugins|commands|call|status|logs|ports|port-stop|services|clipboard|shelf> [--json]\n  ping                                                                      Check status and protocol version\n  plugins                                                                   List plugins and enabled state\n  commands                                                                  List commands open to local assistants\n  call <commandID> [--path p]                                               Invoke an open command\n  status [--no-alerts]                                                      Read status summaries\n  logs [--limit n]                                                          Read recent logs\n  ports [--loopback]                                                        List listening TCP ports (with cat:<managed|dev|app|system>)\n  port-stop <pid> <port> [--force] [--start-sec n --start-usec n]           Stop listening process (opt-in in Assistant settings)\n  services list                                                             List running managed services\n  services exits                                                            List recent failed or completed one-shot exits\n  services exit-dismiss <serviceID>                                         Dismiss an exit record\n  services projects [--query q]                                             List scanned projects and custom services\n  services ensure <project> <script>                                        Ensure or reuse a dev service\n  services restart <serviceID>                                              Atomically restart a running service\n  services stop <serviceID> [--force]                                       Stop a managed service (--force requires opt-in)\n  services logs <serviceID> [--lines n] [--grep text] [--since-offset n]    Read service log tail or delta (supports --since-token)\n  clipboard list [--query q] [--category c] [--limit n]                     Search clipboard summaries (opt-in required)\n  clipboard get <id>                                                        Read full clipboard entry (opt-in required)\n  clipboard pin <id> --on|--off                                             Pin or unpin a clipboard item (opt-in required)\n  clipboard delete <id>                                                     Delete a clipboard entry (opt-in required)\n  clipboard restore <id>                                                    Restore entry to clipboard without pasting (opt-in required)\n  shelf list                                                                List shelf items\n  shelf add [--file p] [--text t] [--link u]                                Add regular files, text, or http(s) links\n  shelf remove <id>                                                         Remove a shelf item\n  shelf clear                                                               Clear shelf (opt-in required)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用法：canopy <ping|plugins|commands|call|status|logs|ports|port-stop|services|clipboard|shelf> [--json]\n  ping                                                                      检查运行状态与协议版本\n  plugins                                                                   列出插件与启用状态\n  commands                                                                  列出对本机助手开放的命令\n  call <commandID> [--path p]                                               执行已开放命令\n  status [--no-alerts]                                                      读取状态摘要\n  logs [--limit n]                                                          读取最近日志\n  ports [--loopback]                                                        列出监听 TCP 端口（含 cat:<managed|dev|app|system>）\n  port-stop <pid> <port> [--force] [--start-sec n --start-usec n]           停止监听进程（需在助手页显式开启）\n  services list                                                             列出运行中的受管开发服务\n  services exits                                                            列出最近异常退出或已完成的一次性任务记录\n  services exit-dismiss <serviceID>                                         忽略指定退出记录\n  services projects [--query q]                                             列出已扫描项目与自定义服务\n  services ensure <project> <script>                                        幂等启动或复用开发服务\n  services restart <serviceID>                                              原子重启运行中的受管服务\n  services stop <serviceID> [--force]                                       停止受管服务（--force 需在助手页开启）\n  services logs <serviceID> [--lines n] [--grep text] [--since-offset n]    读取受管服务日志尾或增量（支持 --since-token）\n  clipboard list [--query q] [--category c] [--limit n]                     检索剪贴板摘要（默认关闭，需显式授权）\n  clipboard get <id>                                                        读取剪贴板原文（默认关闭，需显式授权）\n  clipboard pin <id> --on|--off                                             固定或取消固定剪贴板项（默认关闭，需显式授权）\n  clipboard delete <id>                                                     删除剪贴板记录（默认关闭，需显式授权）\n  clipboard restore <id>                                                    写回剪贴板但不自动粘贴（默认关闭，需显式授权）\n  shelf list                                                                列出暂存架条目\n  shelf add [--file p] [--text t] [--link u]                                加入常规文件、文本或 http(s) 链接\n  shelf remove <id>                                                         移除暂存架条目\n  shelf clear                                                               清空暂存架（默认关闭，需显式授权）"
+          }
+        }
+      }
+    },
     "用法：canopy call <commandID> [--path <path> ...]": {
       "localizations": {
         "zh-Hans": {
@@ -429,6 +606,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "Usage: canopy call <commandID> [--path <path> ...]"
+          }
+        }
+      }
+    },
+    "用法：canopy clipboard <list|get|pin|delete|restore>": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usage: canopy clipboard <list|get|pin|delete|restore>"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用法：canopy clipboard <list|get|pin|delete|restore>"
+          }
+        }
+      }
+    },
+    "用法：canopy clipboard delete <id>": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usage: canopy clipboard delete <id>"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用法：canopy clipboard delete <id>"
+          }
+        }
+      }
+    },
+    "用法：canopy clipboard get <id>": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usage: canopy clipboard get <id>"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用法：canopy clipboard get <id>"
+          }
+        }
+      }
+    },
+    "用法：canopy clipboard pin <id> --on|--off": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usage: canopy clipboard pin <id> --on|--off"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用法：canopy clipboard pin <id> --on|--off"
+          }
+        }
+      }
+    },
+    "用法：canopy clipboard restore <id>": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usage: canopy clipboard restore <id>"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用法：canopy clipboard restore <id>"
           }
         }
       }
@@ -545,36 +802,50 @@
         }
       }
     },
-    "没有退出记录": {
-      "extractionState": "manual",
+    "用法：canopy shelf <list|add|remove|clear>": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No exit records"
+            "value": "Usage: canopy shelf <list|add|remove|clear>"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没有退出记录"
+            "value": "用法：canopy shelf <list|add|remove|clear>"
           }
         }
       }
     },
-    "用法：canopy <ping|plugins|commands|call|status|logs|ports|port-stop|services> [--json]\n  ping                                                                      检查运行状态与协议版本\n  plugins                                                                   列出插件与启用状态\n  commands                                                                  列出对本机助手开放的命令\n  call <commandID> [--path p]                                               执行已开放命令\n  status [--no-alerts]                                                      读取状态摘要\n  logs [--limit n]                                                          读取最近日志\n  ports [--loopback]                                                        列出监听 TCP 端口\n  port-stop <pid> <port> [--force] [--start-sec n --start-usec n]           停止监听进程（需在助手页显式开启）\n  services list                                                             列出运行中的受管开发服务\n  services exits                                                            列出最近异常退出或已完成的一次性任务记录\n  services exit-dismiss <serviceID>                                         忽略指定退出记录\n  services projects [--query q]                                             列出已扫描项目与自定义服务\n  services ensure <project> <script>                                        幂等启动或复用开发服务\n  services restart <serviceID>                                              原子重启运行中的受管服务\n  services stop <serviceID> [--force]                                       停止受管服务（--force 需在助手页开启）\n  services logs <serviceID> [--lines n] [--grep text] [--since-offset n]    读取受管服务日志尾或增量（支持 --since-token）": {
-      "extractionState": "manual",
+    "用法：canopy shelf add [--file <p>] [--text <t>] [--link <u>]": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Usage: canopy <ping|plugins|commands|call|status|logs|ports|port-stop|services> [--json]\n  ping                                                                      Check host status and protocol version\n  plugins                                                                   List plugins and enabled state\n  commands                                                                  List commands exposed to local assistants\n  call <commandID> [--path p]                                               Run an exposed command\n  status [--no-alerts]                                                      Read status summary\n  logs [--limit n]                                                          Read recent logs\n  ports [--loopback]                                                        List listening TCP ports\n  port-stop <pid> <port> [--force] [--start-sec n --start-usec n]           Stop a listening process (opt-in required)\n  services list                                                             List running managed dev services\n  services exits                                                            List recent failed exits or completed one-shot tasks\n  services exit-dismiss <serviceID>                                         Dismiss an exit record\n  services projects [--query q]                                             List discovered projects and custom services\n  services ensure <project> <script>                                        Idempotently start or reuse a dev service\n  services restart <serviceID>                                              Atomically restart a running managed service\n  services stop <serviceID> [--force]                                       Stop a managed service (--force requires opt-in)\n  services logs <serviceID> [--lines n] [--grep text] [--since-offset n]    Read log tail or incremental output (--since-token)"
+            "value": "Usage: canopy shelf add [--file <p>] [--text <t>] [--link <u>]"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "用法：canopy <ping|plugins|commands|call|status|logs|ports|port-stop|services> [--json]\n  ping                                                                      检查运行状态与协议版本\n  plugins                                                                   列出插件与启用状态\n  commands                                                                  列出对本机助手开放的命令\n  call <commandID> [--path p]                                               执行已开放命令\n  status [--no-alerts]                                                      读取状态摘要\n  logs [--limit n]                                                          读取最近日志\n  ports [--loopback]                                                        列出监听 TCP 端口\n  port-stop <pid> <port> [--force] [--start-sec n --start-usec n]           停止监听进程（需在助手页显式开启）\n  services list                                                             列出运行中的受管开发服务\n  services exits                                                            列出最近异常退出或已完成的一次性任务记录\n  services exit-dismiss <serviceID>                                         忽略指定退出记录\n  services projects [--query q]                                             列出已扫描项目与自定义服务\n  services ensure <project> <script>                                        幂等启动或复用开发服务\n  services restart <serviceID>                                              原子重启运行中的受管服务\n  services stop <serviceID> [--force]                                       停止受管服务（--force 需在助手页开启）\n  services logs <serviceID> [--lines n] [--grep text] [--since-offset n]    读取受管服务日志尾或增量（支持 --since-token）"
+            "value": "用法：canopy shelf add [--file <p>] [--text <t>] [--link <u>]"
+          }
+        }
+      }
+    },
+    "用法：canopy shelf remove <id>": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usage: canopy shelf remove <id>"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用法：canopy shelf remove <id>"
           }
         }
       }

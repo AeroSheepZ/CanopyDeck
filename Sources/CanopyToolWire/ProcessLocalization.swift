@@ -57,8 +57,19 @@ public enum ProcessLocalization {
         return raw
     }
 
+    /// 当前应使用的语言偏好链：宿主强制项优先；跟随系统时保留完整 `Locale.preferredLanguages` 与宿主对齐。
+    private static func preferredLanguageCodes() -> [String] {
+        if let raw = ProcessInfo.processInfo.environment[environmentKey],
+           raw != systemToken,
+           !raw.isEmpty {
+            return [normalize(raw)]
+        }
+        let preferred = Locale.preferredLanguages
+        return preferred.isEmpty ? ["zh-Hans"] : preferred
+    }
+
     private static func lookup(_ key: String, bundle: Bundle, table: String) -> String {
-        let preferences = [resolvedLanguageCode()]
+        let preferences = preferredLanguageCodes()
         let available = bundle.localizations.filter { $0 != "Base" }
         let ordered = Bundle.preferredLocalizations(from: available, forPreferences: preferences)
         let candidates = ordered

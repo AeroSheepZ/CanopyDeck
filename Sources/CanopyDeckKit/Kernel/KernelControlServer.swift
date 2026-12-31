@@ -102,6 +102,20 @@ public enum KernelControlServer {
                     message: "use dedicated services commands (canopy services / MCP *_service tools) for \(commandID)"
                 )
             }
+            if AssistantCommandPolicy.typedClipboardCommands.contains(commandID) {
+                return .failure(
+                    id: request.id,
+                    code: .invalidRequest,
+                    message: "use dedicated clipboard commands (canopy clipboard / MCP *_clipboard* tools) for \(commandID)"
+                )
+            }
+            if AssistantCommandPolicy.typedShelfCommands.contains(commandID) {
+                return .failure(
+                    id: request.id,
+                    code: .invalidRequest,
+                    message: "use dedicated shelf commands (canopy shelf / MCP *_shelf* tools) for \(commandID)"
+                )
+            }
             switch checkAssistantCommand(commandID, requestID: request.id, kernel: kernel) {
             case .failure(let errorResponse):
                 return errorResponse
@@ -139,11 +153,19 @@ public enum KernelControlServer {
 
         case .readStatus(let includeAlertsOnly):
             let allowServices = isServiceRefreshAllowed(kernel: kernel)
+            let allowClipboardList = isClipboardListAllowed(kernel: kernel)
+            let allowClipboardGet = isClipboardGetAllowed(kernel: kernel)
+            let allowClipboard = allowClipboardList || allowClipboardGet
             let summaries = kernel.statuses
                 .filter { includeAlertsOnly || !$0.alertOnly }
                 .filter { allowServices || $0.ownerID != BuiltInPluginIDs.services }
+                .filter { allowClipboard || $0.ownerID != BuiltInPluginIDs.clipboard }
                 .map { status in
-                    statusSummary(status, kernel: kernel)
+                    statusSummary(
+                        status,
+                        kernel: kernel,
+                        redactDetail: status.ownerID == BuiltInPluginIDs.clipboard && !allowClipboardGet
+                    )
                 }
             return .success(id: request.id, payload: .status(summaries))
 
@@ -404,6 +426,198 @@ public enum KernelControlServer {
                 }
                 return .success(id: request.id, payload: .commandResult(payload))
             }
+
+        case .listClipboard(let query, let category, let limit):
+            switch checkAssistantCommand(AssistantCommandPolicy.clipboardList, requestID: request.id, kernel: kernel) {
+            case .failure(let errorResponse):
+                return errorResponse
+            case .success:
+                if let query, query.utf8.count > AssistantPayloadLimits.MAX_CLIPBOARD_QUERY_BYTES {
+                    return .failure(
+                        id: request.id,
+                        code: .invalidRequest,
+                        message: "query must be <= \(AssistantPayloadLimits.MAX_CLIPBOARD_QUERY_BYTES) bytes"
+                    )
+                }
+                let resolvedLimit = limit ?? AssistantPayloadLimits.DEFAULT_CLIPBOARD_LIST_LIMIT
+                guard (1...AssistantPayloadLimits.MAX_CLIPBOARD_LIST_LIMIT).contains(resolvedLimit) else {
+                    return .failure(
+                        id: request.id,
+                        code: .invalidRequest,
+                        message: "limit must be 1...\(AssistantPayloadLimits.MAX_CLIPBOARD_LIST_LIMIT)"
+                    )
+                }
+                let result = await kernel.performCommand(
+                    AssistantCommandPolicy.clipboardList,
+                    paths: [query ?? "", category ?? "", String(resolvedLimit)],
+                    silent: true
+                )
+                if result.isFailure {
+                    return .failure(id: request.id, code: .commandFailed, message: result.message)
+                }
+                return .success(id: request.id, payload: .clipboardItems(Array((result.clipboardItems ?? []).prefix(resolvedLimit))))
+            }
+
+        case .getClipboardItem(let itemID):
+            let trimmedID = itemID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedID.isEmpty else {
+                return .failure(id: request.id, code: .invalidRequest, message: "id must not be empty")
+            }
+            switch checkAssistantCommand(AssistantCommandPolicy.clipboardGet, requestID: request.id, kernel: kernel) {
+            case .failure(let errorResponse):
+                return errorResponse
+            case .success:
+                let result = await kernel.performCommand(
+                    AssistantCommandPolicy.clipboardGet,
+                    paths: [trimmedID],
+                    silent: true
+                )
+                if result.isFailure {
+                    return .failure(id: request.id, code: .commandFailed, message: result.message)
+                }
+                guard let detail = result.clipboardItem else {
+                    return .failure(id: request.id, code: .commandFailed, message: "missing clipboard item payload")
+                }
+                return .success(id: request.id, payload: .clipboardItem(detail))
+            }
+
+        case .pinClipboardItem(let itemID, let pinned):
+            let trimmedID = itemID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedID.isEmpty else {
+                return .failure(id: request.id, code: .invalidRequest, message: "id must not be empty")
+            }
+            switch checkAssistantCommand(AssistantCommandPolicy.clipboardPin, requestID: request.id, kernel: kernel) {
+            case .failure(let errorResponse):
+                return errorResponse
+            case .success(let command):
+                let result = await kernel.performCommand(
+                    AssistantCommandPolicy.clipboardPin,
+                    paths: [trimmedID, pinned ? "1" : "0"],
+                    silent: true
+                )
+                let payload = ControlCommandResult(
+                    commandID: command.id,
+                    title: command.title,
+                    message: result.message,
+                    isFailure: result.isFailure
+                )
+                if result.isFailure {
+                    return .failure(id: request.id, code: .commandFailed, message: result.message, payload: .commandResult(payload))
+                }
+                return .success(id: request.id, payload: .commandResult(payload))
+            }
+
+        case .deleteClipboardItem(let itemID):
+            let trimmedID = itemID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedID.isEmpty else {
+                return .failure(id: request.id, code: .invalidRequest, message: "id must not be empty")
+            }
+            switch checkAssistantCommand(AssistantCommandPolicy.clipboardDelete, requestID: request.id, kernel: kernel) {
+            case .failure(let errorResponse):
+                return errorResponse
+            case .success(let command):
+                let result = await kernel.performCommand(
+                    AssistantCommandPolicy.clipboardDelete,
+                    paths: [trimmedID],
+                    silent: true
+                )
+                let payload = ControlCommandResult(
+                    commandID: command.id,
+                    title: command.title,
+                    message: result.message,
+                    isFailure: result.isFailure
+                )
+                if result.isFailure {
+                    return .failure(id: request.id, code: .commandFailed, message: result.message, payload: .commandResult(payload))
+                }
+                return .success(id: request.id, payload: .commandResult(payload))
+            }
+
+        case .restoreClipboardItem(let itemID):
+            let trimmedID = itemID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedID.isEmpty else {
+                return .failure(id: request.id, code: .invalidRequest, message: "id must not be empty")
+            }
+            switch checkAssistantCommand(AssistantCommandPolicy.clipboardRestore, requestID: request.id, kernel: kernel) {
+            case .failure(let errorResponse):
+                return errorResponse
+            case .success(let command):
+                let result = await kernel.performCommand(
+                    AssistantCommandPolicy.clipboardRestore,
+                    paths: [trimmedID],
+                    silent: true
+                )
+                let payload = ControlCommandResult(
+                    commandID: command.id,
+                    title: command.title,
+                    message: result.message,
+                    isFailure: result.isFailure
+                )
+                if result.isFailure {
+                    return .failure(id: request.id, code: .commandFailed, message: result.message, payload: .commandResult(payload))
+                }
+                return .success(id: request.id, payload: .commandResult(payload))
+            }
+
+        case .listShelf:
+            switch checkAssistantCommand(AssistantCommandPolicy.shelfList, requestID: request.id, kernel: kernel) {
+            case .failure(let errorResponse):
+                return errorResponse
+            case .success:
+                switch ShelfStore.shared.assistantList() {
+                case .success(let items):
+                    return .success(id: request.id, payload: .shelfItems(items))
+                case .failure(let error):
+                    return .failure(id: request.id, code: .commandFailed, message: error.message)
+                }
+            }
+
+        case .addShelfItems(let files, let texts, let links):
+            switch checkAssistantCommand(AssistantCommandPolicy.shelfAdd, requestID: request.id, kernel: kernel) {
+            case .failure(let errorResponse):
+                return errorResponse
+            case .success:
+                switch ShelfStore.shared.assistantAdd(
+                    files: files ?? [],
+                    texts: texts ?? [],
+                    links: links ?? []
+                ) {
+                case .success(let mutation):
+                    return .success(id: request.id, payload: .shelfMutation(mutation))
+                case .failure(let error):
+                    return .failure(id: request.id, code: .commandFailed, message: error.message)
+                }
+            }
+
+        case .removeShelfItem(let itemID):
+            let trimmedID = itemID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedID.isEmpty else {
+                return .failure(id: request.id, code: .invalidRequest, message: "id must not be empty")
+            }
+            switch checkAssistantCommand(AssistantCommandPolicy.shelfRemove, requestID: request.id, kernel: kernel) {
+            case .failure(let errorResponse):
+                return errorResponse
+            case .success:
+                switch ShelfStore.shared.assistantRemove(id: trimmedID) {
+                case .success(let mutation):
+                    return .success(id: request.id, payload: .shelfMutation(mutation))
+                case .failure(let error):
+                    return .failure(id: request.id, code: .commandFailed, message: error.message)
+                }
+            }
+
+        case .clearShelf:
+            switch checkAssistantCommand(AssistantCommandPolicy.shelfClear, requestID: request.id, kernel: kernel) {
+            case .failure(let errorResponse):
+                return errorResponse
+            case .success:
+                switch ShelfStore.shared.assistantClear() {
+                case .success(let mutation):
+                    return .success(id: request.id, payload: .shelfMutation(mutation))
+                case .failure(let error):
+                    return .failure(id: request.id, code: .commandFailed, message: error.message)
+                }
+            }
         }
     }
 
@@ -421,6 +635,20 @@ public enum KernelControlServer {
 
     private static func isServiceRefreshAllowed(kernel: Kernel) -> Bool {
         if case .allowed = kernel.agentCommandAccess(for: AssistantCommandPolicy.servicesRefresh) {
+            return true
+        }
+        return false
+    }
+
+    private static func isClipboardListAllowed(kernel: Kernel) -> Bool {
+        if case .allowed = kernel.agentCommandAccess(for: AssistantCommandPolicy.clipboardList) {
+            return true
+        }
+        return false
+    }
+
+    private static func isClipboardGetAllowed(kernel: Kernel) -> Bool {
+        if case .allowed = kernel.agentCommandAccess(for: AssistantCommandPolicy.clipboardGet) {
             return true
         }
         return false
@@ -474,7 +702,11 @@ public enum KernelControlServer {
         }
     }
 
-    private static func statusSummary(_ status: StatusContribution, kernel: Kernel) -> ControlStatusSummary {
+    private static func statusSummary(
+        _ status: StatusContribution,
+        kernel: Kernel,
+        redactDetail: Bool = false
+    ) -> ControlStatusSummary {
         let ownerName = kernel.plugins.first { $0.id == status.ownerID }?.displayName ?? status.ownerID
         return ControlStatusSummary(
             id: status.id,
@@ -484,7 +716,7 @@ public enum KernelControlServer {
             indicator: status.indicator,
             level: wireLevel(status.level),
             alertOnly: status.alertOnly,
-            detail: status.detail,
+            detail: redactDetail ? "" : status.detail,
             readings: status.readings.map { ToolReading(label: $0.label, value: $0.value) },
             figures: status.figures.map(figureSummary)
         )

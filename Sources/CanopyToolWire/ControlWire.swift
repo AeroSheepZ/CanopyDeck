@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 /// 控制面协议版本号。宿主、CLI 与 MCP 严格校验一致。
-public let CONTROL_PROTOCOL_VERSION = 7
+public let CONTROL_PROTOCOL_VERSION = 8
 
 /// 内置控制面插件与复合命令授权的唯一真源，避免宿主、MCP 与设置页各自硬编码规则。
 public enum BuiltInPluginIDs {
@@ -10,6 +10,9 @@ public enum BuiltInPluginIDs {
     public static let portsPanel = "com.canopydeck.plugin.ports.panel"
     public static let services = "com.canopydeck.plugin.services"
     public static let servicesPanel = "com.canopydeck.plugin.services.panel"
+    public static let clipboard = "com.canopydeck.plugin.clipboard"
+    public static let clipboardPanel = "com.canopydeck.plugin.clipboard.panel"
+    public static let shelf = "com.canopydeck.plugin.airdrop"
     public static let openInTerminal = "com.canopydeck.plugin.openinterminal"
 }
 
@@ -25,6 +28,15 @@ public enum AssistantCommandPolicy {
     public static let servicesLogs = "com.canopydeck.plugin.services.logs"
     public static let servicesExitDismiss = "com.canopydeck.plugin.services.exit-dismiss"
     public static let servicesOpen = "com.canopydeck.plugin.services.open"
+    public static let clipboardList = "com.canopydeck.plugin.clipboard.assistant-list"
+    public static let clipboardGet = "com.canopydeck.plugin.clipboard.assistant-get"
+    public static let clipboardPin = "com.canopydeck.plugin.clipboard.assistant-pin"
+    public static let clipboardDelete = "com.canopydeck.plugin.clipboard.assistant-delete"
+    public static let clipboardRestore = "com.canopydeck.plugin.clipboard.assistant-restore"
+    public static let shelfList = "com.canopydeck.plugin.airdrop.assistant-list"
+    public static let shelfAdd = "com.canopydeck.plugin.airdrop.assistant-add"
+    public static let shelfRemove = "com.canopydeck.plugin.airdrop.assistant-remove"
+    public static let shelfClear = "com.canopydeck.plugin.airdrop.assistant-clear"
     public static let openInTerminal = "com.canopydeck.plugin.openinterminal.openInTerminal"
     public static let openInEditor = "com.canopydeck.plugin.openinterminal.openInEditor"
 
@@ -35,6 +47,21 @@ public enum AssistantCommandPolicy {
         servicesKill,
         servicesLogs,
         servicesExitDismiss
+    ]
+
+    public static let typedClipboardCommands: Set<String> = [
+        clipboardList,
+        clipboardGet,
+        clipboardPin,
+        clipboardDelete,
+        clipboardRestore
+    ]
+
+    public static let typedShelfCommands: Set<String> = [
+        shelfList,
+        shelfAdd,
+        shelfRemove,
+        shelfClear
     ]
 
     /// 复合命令需同时满足全部前置授权，防止关闭 `stop` 或 `ensure` 后经 `restart` 绕过。
@@ -83,6 +110,15 @@ public enum ControlOperation: Codable, Sendable, Equatable {
     case readServiceLogs(serviceID: String, lines: Int?, grep: String? = nil, sinceOffset: UInt64? = nil, sinceToken: String? = nil)
     case listServiceExits
     case dismissServiceExit(serviceID: String)
+    case listClipboard(query: String?, category: String?, limit: Int?)
+    case getClipboardItem(id: String)
+    case pinClipboardItem(id: String, pinned: Bool)
+    case deleteClipboardItem(id: String)
+    case restoreClipboardItem(id: String)
+    case listShelf
+    case addShelfItems(files: [String]?, texts: [String]?, links: [String]?)
+    case removeShelfItem(id: String)
+    case clearShelf
 }
 
 /// 控制面请求信封。
@@ -288,6 +324,41 @@ public struct ControlLogsSummary: Codable, Sendable, Equatable {
     }
 }
 
+/// 监听端口单轴语义分类（UI 与 CLI/MCP 唯一真源）。
+public enum PortCategory: String, Codable, Sendable, Equatable, CaseIterable {
+    case managed
+    case dev
+    case app
+    case system
+
+    /// 位于桌面应用 Bundle 内的主程序、Helper 与内嵌后端归为应用类；仅按最内层 `.app/Contents/` 排除 Xcode 工具链 CLI。
+    public static func isDesktopAppBundlePath(_ executablePath: String) -> Bool {
+        let lower = executablePath.lowercased()
+        if let lastContents = lower.range(of: ".app/contents/", options: .backwards) {
+            let suffix = lower[lastContents.upperBound...]
+            return !suffix.hasPrefix("developer/")
+        }
+        return lower.contains(".app/wrapper/")
+    }
+
+    public static func classify(
+        isSystemProcess: Bool,
+        executablePath: String,
+        managedServiceID: String?
+    ) -> PortCategory {
+        if let managedServiceID, !managedServiceID.isEmpty {
+            return .managed
+        }
+        if isSystemProcess {
+            return .system
+        }
+        if isDesktopAppBundlePath(executablePath) {
+            return .app
+        }
+        return .dev
+    }
+}
+
 /// 一条按 `(pid, port)` 合并双栈后的监听 TCP 端口记录。工具进程与控制面共用。
 public struct ListeningPort: Codable, Sendable, Equatable, Identifiable {
     public var id: String
@@ -307,6 +378,75 @@ public struct ListeningPort: Codable, Sendable, Equatable, Identifiable {
     /// 若该端口归属某个 `CanopyServices` 受管开发服务，由宿主在对齐快照后回填。
     public var managedServiceID: String?
     public var managedServiceLabel: String?
+
+    /// 按 `managedServiceID > isSystemProcess > .app/Contents/ > dev` 单轴派生分类。
+    public var category: PortCategory {
+        PortCategory.classify(
+            isSystemProcess: isSystemProcess,
+            executablePath: executablePath,
+            managedServiceID: managedServiceID
+        )
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case pid
+        case port
+        case bindAddresses
+        case families
+        case isLoopback
+        case isSystemProcess
+        case processName
+        case executablePath
+        case workingDirectory
+        case openURL
+        case startTimeSec
+        case startTimeUsec
+        case managedServiceID
+        case managedServiceLabel
+        case category
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        pid = try container.decode(Int32.self, forKey: .pid)
+        port = try container.decode(Int.self, forKey: .port)
+        bindAddresses = try container.decode([String].self, forKey: .bindAddresses)
+        families = try container.decode([String].self, forKey: .families)
+        isLoopback = try container.decode(Bool.self, forKey: .isLoopback)
+        isSystemProcess = try container.decode(Bool.self, forKey: .isSystemProcess)
+        processName = try container.decode(String.self, forKey: .processName)
+        executablePath = try container.decode(String.self, forKey: .executablePath)
+        workingDirectory = try container.decode(String.self, forKey: .workingDirectory)
+        openURL = try container.decode(String.self, forKey: .openURL)
+        startTimeSec = try container.decode(UInt64.self, forKey: .startTimeSec)
+        startTimeUsec = try container.decode(UInt64.self, forKey: .startTimeUsec)
+        managedServiceID = try container.decodeIfPresent(String.self, forKey: .managedServiceID)
+        managedServiceLabel = try container.decodeIfPresent(String.self, forKey: .managedServiceLabel)
+        // category 为严格派生值，解码时忽略冗余字段以防止载荷与真实属性失配。
+        _ = try container.decodeIfPresent(PortCategory.self, forKey: .category)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(pid, forKey: .pid)
+        try container.encode(port, forKey: .port)
+        try container.encode(bindAddresses, forKey: .bindAddresses)
+        try container.encode(families, forKey: .families)
+        try container.encode(isLoopback, forKey: .isLoopback)
+        try container.encode(isSystemProcess, forKey: .isSystemProcess)
+        try container.encode(processName, forKey: .processName)
+        try container.encode(executablePath, forKey: .executablePath)
+        try container.encode(workingDirectory, forKey: .workingDirectory)
+        try container.encode(openURL, forKey: .openURL)
+        try container.encode(startTimeSec, forKey: .startTimeSec)
+        try container.encode(startTimeUsec, forKey: .startTimeUsec)
+        try container.encodeIfPresent(managedServiceID, forKey: .managedServiceID)
+        try container.encodeIfPresent(managedServiceLabel, forKey: .managedServiceLabel)
+        try container.encode(category, forKey: .category)
+    }
 
     public init(
         pid: Int32,
@@ -817,6 +957,164 @@ public struct ServicesSnapshot: Codable, Sendable, Equatable {
     }
 }
 
+/// 剪贴板与暂存架控制面共享上限常量，防止单帧超限与上下文污染。
+public enum AssistantPayloadLimits {
+    public static let DEFAULT_CLIPBOARD_LIST_LIMIT = 20
+    public static let MAX_CLIPBOARD_LIST_LIMIT = 100
+    public static let MAX_CLIPBOARD_QUERY_BYTES = 4_096
+    public static let MAX_CLIPBOARD_PREVIEW_BYTES = 512
+    public static let MAX_CLIPBOARD_DETAIL_BYTES = 65_536
+    public static let MAX_CLIPBOARD_LIST_BYTES = 512_000
+    public static let MAX_CLIPBOARD_FILE_PATHS = 200
+    public static let MAX_SHELF_PREVIEW_BYTES = 512
+    public static let MAX_SHELF_TEXT_BYTES = 32_000
+    public static let MAX_SHELF_LINK_BYTES = 4_096
+    public static let MAX_SHELF_PATH_BYTES = 1_024
+    public static let MAX_SHELF_BATCH_ITEMS = 50
+    public static let MAX_SHELF_ITEMS_FILE_BYTES = 4_194_304
+
+    /// 按完整字形簇（`Character`）与 UTF-8 字节预算安全截断文本，避免劈开多字节字符或 ZWJ emoji。
+    public static func truncateUTF8(_ text: String, maxBytes: Int) -> (text: String, truncated: Bool) {
+        guard maxBytes > 0 else { return ("", !text.isEmpty) }
+        if text.utf8.count <= maxBytes {
+            return (text, false)
+        }
+        var used = 0
+        var end = text.startIndex
+        for character in text {
+            let step = character.utf8.count
+            if used + step > maxBytes { break }
+            used += step
+            end = text.index(after: end)
+        }
+        return (String(text[..<end]), true)
+    }
+}
+
+/// 剪贴板列表摘要（不含原文与图片字节，降低敏感内容意外暴露与上下文开销）。
+public struct ClipboardItemSummary: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var kind: String
+    public var category: String
+    public var preview: String
+    public var pinned: Bool
+    public var createdAt: TimeInterval
+    public var charCount: Int
+    public var fileCount: Int
+    public var hasImage: Bool
+
+    public init(
+        id: String,
+        kind: String,
+        category: String,
+        preview: String,
+        pinned: Bool,
+        createdAt: TimeInterval,
+        charCount: Int = 0,
+        fileCount: Int = 0,
+        hasImage: Bool = false
+    ) {
+        self.id = id
+        self.kind = kind
+        self.category = category
+        self.preview = preview
+        self.pinned = pinned
+        self.createdAt = createdAt
+        self.charCount = charCount
+        self.fileCount = fileCount
+        self.hasImage = hasImage
+    }
+}
+
+/// 按 ID 显式读取的剪贴板单条详情。
+public struct ClipboardItemDetail: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var kind: String
+    public var category: String
+    public var preview: String
+    public var body: String
+    public var truncated: Bool
+    public var pinned: Bool
+    public var createdAt: TimeInterval
+    public var filePaths: [String]
+    public var imagePath: String?
+
+    public init(
+        id: String,
+        kind: String,
+        category: String,
+        preview: String,
+        body: String,
+        truncated: Bool = false,
+        pinned: Bool,
+        createdAt: TimeInterval,
+        filePaths: [String] = [],
+        imagePath: String? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.category = category
+        self.preview = preview
+        self.body = body
+        self.truncated = truncated
+        self.pinned = pinned
+        self.createdAt = createdAt
+        self.filePaths = filePaths
+        self.imagePath = imagePath
+    }
+}
+
+/// 暂存架条目摘要（不携带安全书签二进制数据）。
+public struct ShelfItemSummary: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var name: String
+    public var type: String
+    public var temporary: Bool
+    public var preview: String
+    public var path: String?
+    public var url: String?
+
+    public init(
+        id: String,
+        name: String,
+        type: String,
+        temporary: Bool = false,
+        preview: String,
+        path: String? = nil,
+        url: String? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.type = type
+        self.temporary = temporary
+        self.preview = preview
+        self.path = path
+        self.url = url
+    }
+}
+
+public struct ShelfMutationResult: Codable, Sendable, Equatable {
+    public var addedCount: Int
+    public var skippedCount: Int
+    public var removedCount: Int
+    public var rejectedReasons: [String]
+    public var items: [ShelfItemSummary]
+
+    public init(
+        addedCount: Int = 0,
+        skippedCount: Int = 0,
+        removedCount: Int = 0,
+        rejectedReasons: [String] = [],
+        items: [ShelfItemSummary] = []
+    ) {
+        self.addedCount = addedCount
+        self.skippedCount = skippedCount
+        self.removedCount = removedCount
+        self.rejectedReasons = rejectedReasons
+        self.items = items
+    }
+}
+
 public enum ControlPayload: Codable, Sendable, Equatable {
     case ping(ControlPingInfo)
     case plugins([ControlPluginSummary])
@@ -830,6 +1128,10 @@ public enum ControlPayload: Codable, Sendable, Equatable {
     case serviceEnsure(ServiceEnsureResult)
     case serviceLogs(ServiceLogTail)
     case serviceExits([ExitedServiceRecord])
+    case clipboardItems([ClipboardItemSummary])
+    case clipboardItem(ClipboardItemDetail)
+    case shelfItems([ShelfItemSummary])
+    case shelfMutation(ShelfMutationResult)
 
     private enum CodingKeys: String, CodingKey {
         case ping
@@ -844,6 +1146,10 @@ public enum ControlPayload: Codable, Sendable, Equatable {
         case serviceEnsure
         case serviceLogs
         case serviceExits
+        case clipboardItems
+        case clipboardItem
+        case shelfItems
+        case shelfMutation
     }
 
     public init(from decoder: Decoder) throws {
@@ -878,6 +1184,14 @@ public enum ControlPayload: Codable, Sendable, Equatable {
             self = .serviceLogs(try container.decode(ServiceLogTail.self, forKey: .serviceLogs))
         case .serviceExits:
             self = .serviceExits(try container.decode([ExitedServiceRecord].self, forKey: .serviceExits))
+        case .clipboardItems:
+            self = .clipboardItems(try container.decode([ClipboardItemSummary].self, forKey: .clipboardItems))
+        case .clipboardItem:
+            self = .clipboardItem(try container.decode(ClipboardItemDetail.self, forKey: .clipboardItem))
+        case .shelfItems:
+            self = .shelfItems(try container.decode([ShelfItemSummary].self, forKey: .shelfItems))
+        case .shelfMutation:
+            self = .shelfMutation(try container.decode(ShelfMutationResult.self, forKey: .shelfMutation))
         }
     }
 
@@ -908,6 +1222,14 @@ public enum ControlPayload: Codable, Sendable, Equatable {
             try container.encode(value, forKey: .serviceLogs)
         case .serviceExits(let value):
             try container.encode(value, forKey: .serviceExits)
+        case .clipboardItems(let value):
+            try container.encode(value, forKey: .clipboardItems)
+        case .clipboardItem(let value):
+            try container.encode(value, forKey: .clipboardItem)
+        case .shelfItems(let value):
+            try container.encode(value, forKey: .shelfItems)
+        case .shelfMutation(let value):
+            try container.encode(value, forKey: .shelfMutation)
         }
     }
 }

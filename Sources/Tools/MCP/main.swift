@@ -527,6 +527,136 @@ enum CanopyMCPMain {
             }
             operation = .readServiceLogs(serviceID: serviceID, lines: lines, grep: grep, sinceOffset: sinceOffset, sinceToken: sinceToken)
 
+        case "list_clipboard":
+            let query = arguments["query"] as? String
+            if arguments["query"] != nil && query == nil {
+                return errorObject(id: id, code: -32602, message: ProcessLocalization.string("query 必须是字符串", bundle: .module))
+            }
+            if let query, query.utf8.count > AssistantPayloadLimits.MAX_CLIPBOARD_QUERY_BYTES {
+                return errorObject(
+                    id: id,
+                    code: -32602,
+                    message: ProcessLocalization.string("query 长度超出上限（%lld 字节）", bundle: .module, AssistantPayloadLimits.MAX_CLIPBOARD_QUERY_BYTES)
+                )
+            }
+            let category = arguments["category"] as? String
+            if arguments["category"] != nil && category == nil {
+                return errorObject(id: id, code: -32602, message: ProcessLocalization.string("category 必须是字符串", bundle: .module))
+            }
+            let limit: Int?
+            if let raw = arguments["limit"] {
+                guard let value = parseNonNegativeInt(raw), (1...AssistantPayloadLimits.MAX_CLIPBOARD_LIST_LIMIT).contains(value) else {
+                    return errorObject(
+                        id: id,
+                        code: -32602,
+                        message: ProcessLocalization.string("limit 必须是 1 到 %lld 的整数", bundle: .module, AssistantPayloadLimits.MAX_CLIPBOARD_LIST_LIMIT)
+                    )
+                }
+                limit = value
+            } else {
+                limit = nil
+            }
+            operation = .listClipboard(query: query, category: category, limit: limit)
+
+        case "get_clipboard_item":
+            guard let rawID = arguments["id"] as? String else {
+                return errorObject(id: id, code: -32602, message: ProcessLocalization.string("id 必须是非空字符串", bundle: .module))
+            }
+            let itemID = rawID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !itemID.isEmpty else {
+                return errorObject(id: id, code: -32602, message: ProcessLocalization.string("id 必须是非空字符串", bundle: .module))
+            }
+            operation = .getClipboardItem(id: itemID)
+
+        case "pin_clipboard_item":
+            guard let rawID = arguments["id"] as? String else {
+                return errorObject(id: id, code: -32602, message: ProcessLocalization.string("id 必须是非空字符串", bundle: .module))
+            }
+            let itemID = rawID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !itemID.isEmpty else {
+                return errorObject(id: id, code: -32602, message: ProcessLocalization.string("id 必须是非空字符串", bundle: .module))
+            }
+            guard let rawPinned = arguments["pinned"],
+                  CFGetTypeID(rawPinned as CFTypeRef) == CFBooleanGetTypeID(),
+                  let pinned = rawPinned as? Bool else {
+                return errorObject(id: id, code: -32602, message: ProcessLocalization.string("pinned 必须是布尔值", bundle: .module))
+            }
+            operation = .pinClipboardItem(id: itemID, pinned: pinned)
+
+        case "delete_clipboard_item":
+            guard let rawID = arguments["id"] as? String else {
+                return errorObject(id: id, code: -32602, message: ProcessLocalization.string("id 必须是非空字符串", bundle: .module))
+            }
+            let itemID = rawID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !itemID.isEmpty else {
+                return errorObject(id: id, code: -32602, message: ProcessLocalization.string("id 必须是非空字符串", bundle: .module))
+            }
+            operation = .deleteClipboardItem(id: itemID)
+
+        case "restore_clipboard_item":
+            guard let rawID = arguments["id"] as? String else {
+                return errorObject(id: id, code: -32602, message: ProcessLocalization.string("id 必须是非空字符串", bundle: .module))
+            }
+            let itemID = rawID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !itemID.isEmpty else {
+                return errorObject(id: id, code: -32602, message: ProcessLocalization.string("id 必须是非空字符串", bundle: .module))
+            }
+            operation = .restoreClipboardItem(id: itemID)
+
+        case "list_shelf":
+            operation = .listShelf
+
+        case "add_shelf_items":
+            let files: [String]?
+            if let raw = arguments["files"] {
+                guard let parsed = parseStringArray(raw, maxCount: AssistantPayloadLimits.MAX_SHELF_BATCH_ITEMS) else {
+                    return errorObject(id: id, code: -32602, message: ProcessLocalization.string("files 必须是字符串数组且单次最多 %lld 项", bundle: .module, AssistantPayloadLimits.MAX_SHELF_BATCH_ITEMS))
+                }
+                files = parsed
+            } else {
+                files = nil
+            }
+            let texts: [String]?
+            if let raw = arguments["texts"] {
+                guard let parsed = parseStringArray(raw, maxCount: AssistantPayloadLimits.MAX_SHELF_BATCH_ITEMS) else {
+                    return errorObject(id: id, code: -32602, message: ProcessLocalization.string("texts 必须是字符串数组且单次最多 %lld 项", bundle: .module, AssistantPayloadLimits.MAX_SHELF_BATCH_ITEMS))
+                }
+                texts = parsed
+            } else {
+                texts = nil
+            }
+            let links: [String]?
+            if let raw = arguments["links"] {
+                guard let parsed = parseStringArray(raw, maxCount: AssistantPayloadLimits.MAX_SHELF_BATCH_ITEMS) else {
+                    return errorObject(id: id, code: -32602, message: ProcessLocalization.string("links 必须是字符串数组且单次最多 %lld 项", bundle: .module, AssistantPayloadLimits.MAX_SHELF_BATCH_ITEMS))
+                }
+                links = parsed
+            } else {
+                links = nil
+            }
+            let totalCount = (files?.count ?? 0) + (texts?.count ?? 0) + (links?.count ?? 0)
+            guard totalCount > 0, totalCount <= AssistantPayloadLimits.MAX_SHELF_BATCH_ITEMS else {
+                return errorObject(
+                    id: id,
+                    code: -32602,
+                    message: ProcessLocalization.string("至少提供 1 项且单次最多 %lld 项", bundle: .module, AssistantPayloadLimits.MAX_SHELF_BATCH_ITEMS)
+                )
+            }
+            operation = .addShelfItems(files: files, texts: texts, links: links)
+
+        case "remove_shelf_item":
+            guard let rawID = arguments["id"] as? String else {
+                return errorObject(id: id, code: -32602, message: ProcessLocalization.string("id 必须是非空字符串", bundle: .module))
+            }
+            let itemID = rawID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !itemID.isEmpty else {
+                return errorObject(id: id, code: -32602, message: ProcessLocalization.string("id 必须是非空字符串", bundle: .module))
+            }
+            operation = .removeShelfItem(id: itemID)
+
+        case "clear_shelf":
+            operation = .clearShelf
+
         default:
             return errorObject(
                 id: id,
@@ -650,7 +780,64 @@ enum CanopyMCPMain {
                 "sinceToken": ["type": "string"]
             ], required: ["serviceID"]))
         }
+        if openIDs.contains(AssistantCommandPolicy.clipboardList) {
+            tools.append(tool("list_clipboard", ProcessLocalization.string("检索剪贴板历史摘要（不含正文；需在助手页显式开启）", bundle: .module), [
+                "query": ["type": "string"],
+                "category": ["type": "string"],
+                "limit": ["type": "integer", "minimum": 1, "maximum": AssistantPayloadLimits.MAX_CLIPBOARD_LIST_LIMIT]
+            ]))
+        }
+        if openIDs.contains(AssistantCommandPolicy.clipboardGet) {
+            tools.append(tool("get_clipboard_item", ProcessLocalization.string("按 ID 读取单条剪贴板原文（需在助手页显式开启）", bundle: .module), [
+                "id": ["type": "string"]
+            ], required: ["id"]))
+        }
+        if openIDs.contains(AssistantCommandPolicy.clipboardPin) {
+            tools.append(tool("pin_clipboard_item", ProcessLocalization.string("幂等固定或取消固定剪贴板项（需在助手页显式开启）", bundle: .module), [
+                "id": ["type": "string"],
+                "pinned": ["type": "boolean"]
+            ], required: ["id", "pinned"]))
+        }
+        if openIDs.contains(AssistantCommandPolicy.clipboardDelete) {
+            tools.append(tool("delete_clipboard_item", ProcessLocalization.string("删除指定剪贴板记录（需在助手页显式开启）", bundle: .module), [
+                "id": ["type": "string"]
+            ], required: ["id"]))
+        }
+        if openIDs.contains(AssistantCommandPolicy.clipboardRestore) {
+            tools.append(tool("restore_clipboard_item", ProcessLocalization.string("将记录写回剪贴板但不自动粘贴（需在助手页显式开启）", bundle: .module), [
+                "id": ["type": "string"]
+            ], required: ["id"]))
+        }
+        if openIDs.contains(AssistantCommandPolicy.shelfList) {
+            tools.append(tool("list_shelf", ProcessLocalization.string("列出暂存架中的文件、文本与链接摘要", bundle: .module), [:]))
+        }
+        if openIDs.contains(AssistantCommandPolicy.shelfAdd) {
+            tools.append(tool("add_shelf_items", ProcessLocalization.string("向暂存架加入常规文件、文本或 http(s) 链接（拒绝符号链接）", bundle: .module), [
+                "files": ["type": "array", "items": ["type": "string"]],
+                "texts": ["type": "array", "items": ["type": "string"]],
+                "links": ["type": "array", "items": ["type": "string"]]
+            ]))
+        }
+        if openIDs.contains(AssistantCommandPolicy.shelfRemove) {
+            tools.append(tool("remove_shelf_item", ProcessLocalization.string("移除指定暂存架条目", bundle: .module), [
+                "id": ["type": "string"]
+            ], required: ["id"]))
+        }
+        if openIDs.contains(AssistantCommandPolicy.shelfClear) {
+            tools.append(tool("clear_shelf", ProcessLocalization.string("清空暂存架全部条目（需在助手页显式开启）", bundle: .module), [:]))
+        }
         return tools
+    }
+
+    private static func parseStringArray(_ raw: Any, maxCount: Int) -> [String]? {
+        guard let values = raw as? [Any], values.count <= maxCount else { return nil }
+        var output: [String] = []
+        output.reserveCapacity(values.count)
+        for item in values {
+            guard let text = item as? String else { return nil }
+            output.append(text)
+        }
+        return output
     }
 
     private static func parseUInt64(_ raw: Any) -> UInt64? {

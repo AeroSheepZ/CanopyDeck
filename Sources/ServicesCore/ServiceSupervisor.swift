@@ -24,6 +24,8 @@ public final class ServiceSupervisor: @unchecked Sendable {
     static let SHELL_PATH_RETRY_COOLDOWN: TimeInterval = 30.0
     static let PROJECT_RESCAN_INTERVAL: TimeInterval = 15.0
     static let UNKNOWN_PROJECT_RESCAN_COOLDOWN: TimeInterval = 3.0
+    /// 既无活跃服务也不在退出记录里的孤立日志保留时长（秒）。
+    static let ORPHAN_LOG_RETENTION_SECONDS: TimeInterval = 14 * 86_400
     private static let LOGIN_SHELL_FALLBACK = "/bin/zsh"
 
     struct PersistedServiceRecord: Codable, Sendable, Equatable {
@@ -132,6 +134,8 @@ public final class ServiceSupervisor: @unchecked Sendable {
     private var lastPATHProbeFailureAt: Date?
     /// 仅在 `init` 的 `loadStateAndAdopt()` 或 `persistLock` 内读写，防止瞬时读失败后覆写既有状态文件，并支持恢复复核。
     private var stateLoadFailedReason: String?
+    /// 任一启动加载失败或损坏隔离发生时置真，确保启动期不执行孤立日志清扫。
+    private var skipStartupOrphanLogSweep = false
 
     public struct VersionedSnapshot: Sendable {
         public let sequence: UInt64
@@ -148,6 +152,7 @@ public final class ServiceSupervisor: @unchecked Sendable {
             exit(2)
         }
         loadStateAndAdopt()
+        sweepOrphanLogs()
     }
 
     static func serviceID(canonicalProjectPath: String, script: String, customServiceID: String? = nil) -> String {
@@ -1496,16 +1501,19 @@ public final class ServiceSupervisor: @unchecked Sendable {
             let reason = ProcessLocalization.string("state.json 是符号链接或非普通文件", bundle: localizationBundle)
             SafeFileStore.logError("\(reason), refusing to overwrite: \(stateURL.path)", tag: "Services")
             stateLoadFailedReason = reason
+            skipStartupOrphanLogSweep = true
             return
         case .failure(.tooLarge(let actual, let max)):
             let reason = ProcessLocalization.string("state.json 超出大小上限（%lld > %lld）", bundle: localizationBundle, Int64(actual), Int64(max))
             SafeFileStore.logError("\(reason), refusing to overwrite: \(stateURL.path)", tag: "Services")
             stateLoadFailedReason = reason
+            skipStartupOrphanLogSweep = true
             return
         case .failure(.ioFailed(let code, let message)):
             let reason = ProcessLocalization.string("无法读取 state.json（errno=%lld：%@）", bundle: localizationBundle, Int64(code), message)
             SafeFileStore.logError("\(reason), refusing to overwrite: \(stateURL.path)", tag: "Services")
             stateLoadFailedReason = reason
+            skipStartupOrphanLogSweep = true
             return
         }
         let state: PersistedState
@@ -1515,6 +1523,8 @@ public final class ServiceSupervisor: @unchecked Sendable {
             let backup = SafeFileStore.quarantineCorruptFile(at: stateURL)
             let backupNote = backup.map { ", quarantined to \($0.path)" } ?? ", quarantine failed"
             SafeFileStore.logError("state.json corrupted (\(error))\(backupNote): \(stateURL.path)", tag: "Services")
+            // 无论隔离备份是否成功，本轮内存记录均为空，必须跳过孤立日志清扫以防误删待恢复服务日志。
+            skipStartupOrphanLogSweep = true
             if backup == nil {
                 stateLoadFailedReason = ProcessLocalization.string("state.json 损坏且隔离备份失败", bundle: localizationBundle)
             }
@@ -1543,6 +1553,58 @@ public final class ServiceSupervisor: @unchecked Sendable {
         stateLock.unlock()
         if dropped {
             _ = saveState()
+        }
+    }
+
+    /// 清理既不在运行也不在退出记录中、且超过保留时长的孤立 `<serviceID>.log` 文件；
+    /// 锚定目录 FD 执行 `fstatat`/`unlinkat`，且 `state.json` 读取失败或损坏隔离时跳过清扫。
+    private func sweepOrphanLogs(now: Date = Date()) {
+        persistLock.lock()
+        let shouldSkip = stateLoadFailedReason != nil || skipStartupOrphanLogSweep
+        persistLock.unlock()
+        guard !shouldSkip else { return }
+
+        let rawFD = Darwin.open(logsDirURL.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard rawFD >= 0 else { return }
+        var dirStat = stat()
+        guard fstat(rawFD, &dirStat) == 0,
+              (dirStat.st_mode & S_IFMT) == S_IFDIR,
+              let dirStream = fdopendir(rawFD) else {
+            _ = Darwin.close(rawFD)
+            return
+        }
+        defer { closedir(dirStream) }
+        let dirFD = dirfd(dirStream)
+
+        stateLock.lock()
+        var protectedIDs = Set(recordsByID.keys)
+        protectedIDs.formUnion(exitStore.records.map(\.serviceID))
+        protectedIDs.formUnion(launchingIDs)
+        protectedIDs.formUnion(inFlightServiceIDs)
+        stateLock.unlock()
+
+        let cutoff = now.timeIntervalSince1970 - Self.ORPHAN_LOG_RETENTION_SECONDS
+        while let entry = readdir(dirStream) {
+            let name = withUnsafePointer(to: entry.pointee.d_name) { ptr in
+                ptr.withMemoryRebound(to: CChar.self, capacity: MemoryLayout.size(ofValue: entry.pointee.d_name)) {
+                    String(cString: $0)
+                }
+            }
+            guard name != ".", name != "..", name.hasSuffix(".log") else { continue }
+            let stem = String(name.dropLast(4))
+            guard Self.isValidServiceID(stem), !protectedIDs.contains(stem) else { continue }
+
+            var info = stat()
+            guard fstatat(dirFD, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                  (info.st_mode & S_IFMT) == S_IFREG,
+                  info.st_nlink == 1 else {
+                continue
+            }
+            let modifiedAt = TimeInterval(info.st_mtimespec.tv_sec)
+            guard modifiedAt < cutoff else { continue }
+            if unlinkat(dirFD, name, 0) != 0 && errno != ENOENT {
+                SafeFileStore.logError("failed to unlink orphan log \(logsDirURL.path)/\(name): errno=\(errno)", tag: "Services")
+            }
         }
     }
 

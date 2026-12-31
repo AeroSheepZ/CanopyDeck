@@ -25,7 +25,7 @@ enum ServicesToolMain {
 
     static func main() {
         let rootURL = parseStateDirArgument(CommandLine.arguments)
-            ?? CanopySupportPaths.root().appendingPathComponent("Services", isDirectory: true)
+            ?? CanopySupportPaths.servicesDirectory()
 
         let peer = ToolPeer.stdio()
         // 快慢分离：元信息读取/打开与 3s 定时器走 fastQueue，日志 grep/增量读走独立 logQueue，启停阻塞走 actionQueue。
@@ -643,7 +643,8 @@ private final class PublishedState: @unchecked Sendable {
             level: hasWarning ? .warning : .quiet,
             readings: readings,
             // L1 仅显示真实运行中服务数；空闲无运行时保持安静，异常退出与已完成任务在 Popover 与 canopy status 中提示。
-            indicator: services.isEmpty ? "" : "\(services.count)"
+            indicator: services.isEmpty ? "" : "\(services.count)",
+            indicatorLabel: services.isEmpty ? "" : ProcessLocalization.string("服务", bundle: .module)
         )
     }
 

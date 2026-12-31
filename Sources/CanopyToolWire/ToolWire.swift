@@ -21,7 +21,9 @@ public enum ToolEnvelope: Codable, Sendable, Equatable {
         servicesSnapshot: ServicesSnapshot? = nil,
         serviceEnsure: ServiceEnsureResult? = nil,
         serviceLogs: ServiceLogTail? = nil,
-        status: ToolStatusLine? = nil
+        status: ToolStatusLine? = nil,
+        clipboardItems: [ClipboardItemSummary]? = nil,
+        clipboardItem: ClipboardItemDetail? = nil
     )
     case ports([ListeningPort])
     case servicesSnapshot(ServicesSnapshot)
@@ -416,6 +418,8 @@ public struct ToolStatusLine: Codable, Sendable, Equatable {
     public var figures: [StatusFigure]
     /// 为真时只参与提醒，不当菜单栏图标和左耳翼的指标。旧帧缺这个字段时仍可作指标。
     public var alertOnly: Bool
+    /// 菜单栏「图标 + 指标」模式下置于指标数值前的语义短前缀（如「服务」/「SVC」）；空串表示不显示前缀。
+    public var indicatorLabel: String
     /// 提示卡片正文。空则外壳改用短指标。
     public var detail: String
     /// 提示卡片里的预览图。没有图时为 nil。
@@ -429,6 +433,7 @@ public struct ToolStatusLine: Codable, Sendable, Equatable {
         readings: [ToolReading] = [],
         samples: [Double] = [],
         indicator: String = "",
+        indicatorLabel: String = "",
         figures: [StatusFigure] = [],
         alertOnly: Bool = false,
         detail: String = "",
@@ -437,6 +442,7 @@ public struct ToolStatusLine: Codable, Sendable, Equatable {
         self.id = id
         self.text = text
         self.indicator = indicator
+        self.indicatorLabel = indicatorLabel
         self.systemImage = systemImage
         self.level = level
         self.readings = readings
@@ -451,6 +457,7 @@ public struct ToolStatusLine: Codable, Sendable, Equatable {
         case id
         case text
         case indicator
+        case indicatorLabel
         case systemImage
         case level
         case readings
@@ -472,6 +479,7 @@ public struct ToolStatusLine: Codable, Sendable, Equatable {
         id = try container.decode(String.self, forKey: .id)
         text = try container.decode(String.self, forKey: .text)
         indicator = try container.decodeIfPresent(String.self, forKey: .indicator) ?? ""
+        indicatorLabel = try container.decodeIfPresent(String.self, forKey: .indicatorLabel) ?? ""
         systemImage = try container.decode(String.self, forKey: .systemImage)
         readings = try container.decodeIfPresent([ToolReading].self, forKey: .readings) ?? []
         samples = try container.decodeIfPresent([Double].self, forKey: .samples) ?? []
@@ -492,6 +500,9 @@ public struct ToolStatusLine: Codable, Sendable, Equatable {
         try container.encode(id, forKey: .id)
         try container.encode(text, forKey: .text)
         try container.encode(indicator, forKey: .indicator)
+        if !indicatorLabel.isEmpty {
+            try container.encode(indicatorLabel, forKey: .indicatorLabel)
+        }
         try container.encode(systemImage, forKey: .systemImage)
         try container.encode(level, forKey: .level)
         try container.encode(readings, forKey: .readings)

@@ -13,12 +13,11 @@ private struct ToolRowFramePreferenceKey: PreferenceKey {
     }
 }
 
-/// 工具页：内置工具的拖拽排序（仅限左侧手柄）、启停、偏好与快捷键。
+/// 工具页：内置工具的拖拽排序（仅限左侧手柄）与启停开关。
 @MainActor
 struct SettingsToolsForm: View {
     var kernel = Kernel.shared
     var settingsStore = SettingsStore.shared
-    @State private var expandedPluginID: String?
     @State private var draggingPluginID: String?
     @State private var insertionIndex: Int?
     @State private var rowFrames: [String: CGRect] = [:]
@@ -32,7 +31,7 @@ struct SettingsToolsForm: View {
     var body: some View {
         SettingsPage(title: String(localized: "工具", bundle: .module)) {
             SettingsCard(String(localized: "内置工具", bundle: .module)) {
-                SettingsFootnote(text: String(localized: "拖动工具左侧手柄可调整顺序，排在前面的工具在菜单栏面板的切换条里也排在前面。", bundle: .module))
+                SettingsFootnote(text: String(localized: "拖动工具左侧手柄可调整顺序，排在前面的工具在菜单栏面板的切换条里也排在前面。工具偏好与快捷键已分别移至「通用」与「快捷键」页。", bundle: .module))
                 if tools.isEmpty {
                     SettingsFootnote(text: String(localized: "没有工具", bundle: .module))
                 } else {
@@ -49,14 +48,10 @@ struct SettingsToolsForm: View {
                                 }
                                 PluginSettingsCard(
                                     plugin: plugin,
-                                    isExpanded: expandedPluginID == plugin.id,
                                     isDragging: isDragging,
                                     canMoveUp: index > 0,
                                     canMoveDown: index < tools.count - 1,
-                                    dragHandleGesture: makeDragGesture(for: plugin.id),
-                                    toggleExpanded: {
-                                        expandedPluginID = expandedPluginID == plugin.id ? nil : plugin.id
-                                    }
+                                    dragHandleGesture: makeDragGesture(for: plugin.id)
                                 )
                                 .padding(.vertical, FluidTheme.Panel.CARD_ROW_SPACING / 2)
                             }
@@ -120,7 +115,6 @@ struct SettingsToolsForm: View {
                 state = true
             }
             .onChanged { value in
-                // 拖拽期间不折叠已展开卡片，避免上方行高突变导致坐标系上跳与 rowFrames 失配。
                 if draggingPluginID == nil {
                     draggingPluginID = pluginID
                 }

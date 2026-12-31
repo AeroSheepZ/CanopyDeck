@@ -1038,6 +1038,68 @@ public final class ClipboardDatabase: @unchecked Sendable {
         return outcome
     }
 
+    /// 幂等设置固定状态：目标与当前一致时直接返回现有状态且 `didChange == false`，避免冗余清扫或刷新。
+    public func setPin(id: String, pinned targetPinned: Bool, at now: Date = Date()) throws -> (outcome: TogglePinOutcome, didChange: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard db != nil else { throw ClipboardDatabaseError.notOpen }
+
+        var mutated = false
+        let outcome = try withTransactionLocked { () -> TogglePinOutcome in
+            guard var record = try fetchSingleRecordLocked(
+                sql: "SELECT \(Self.SELECT_COLUMNS) FROM items WHERE id = ? LIMIT 1;",
+                value: id,
+                context: "setPin.fetch"
+            ) else {
+                return .notFound
+            }
+
+            if (record.pinnedAt != nil) == targetPinned {
+                return targetPinned ? .pinned(record) : .unpinned(record)
+            }
+
+            if !targetPinned {
+                let targetRowID = try nextRowIDLocked(currentRowID: record.rowID)
+                let stmt = try prepareLocked("UPDATE items SET rowid = ?, pinned_at = NULL, created_at = ? WHERE id = ?;")
+                defer { sqlite3_finalize(stmt) }
+                sqlite3_bind_int64(stmt, 1, targetRowID)
+                sqlite3_bind_double(stmt, 2, now.timeIntervalSince1970)
+                try bindText(stmt, index: 3, value: id, context: "setPin.unpin.id")
+                let rc = sqlite3_step(stmt)
+                guard rc == SQLITE_DONE else {
+                    throw makeError(context: "setPin.unpin", code: rc)
+                }
+                record.rowID = targetRowID
+                record.pinnedAt = nil
+                record.createdAt = now
+                mutated = true
+                return .unpinned(record)
+            }
+
+            let pinnedCount = try scalarIntLocked(sql: "SELECT COUNT(*) FROM items WHERE pinned_at IS NOT NULL;")
+            guard pinnedCount < Self.PIN_LIMIT else {
+                return .limitReached
+            }
+
+            let stmt = try prepareLocked("UPDATE items SET pinned_at = ? WHERE id = ?;")
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_double(stmt, 1, now.timeIntervalSince1970)
+            try bindText(stmt, index: 2, value: id, context: "setPin.pin.id")
+            let rc = sqlite3_step(stmt)
+            guard rc == SQLITE_DONE else {
+                throw makeError(context: "setPin.pin", code: rc)
+            }
+            record.pinnedAt = now
+            mutated = true
+            return .pinned(record)
+        }
+
+        if mutated {
+            refreshAfterMutationLocked()
+        }
+        return (outcome, mutated)
+    }
+
     public func delete(id: String) throws -> DeleteOutcome {
         lock.lock()
         defer { lock.unlock() }

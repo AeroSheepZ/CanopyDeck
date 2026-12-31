@@ -21,6 +21,31 @@ enum AirDropToolMain {
                     needsFinderTargets: true,
                     finderPathUse: .all,
                     listed: false
+                ),
+                ToolCommandSpec(
+                    id: AssistantCommandPolicy.shelfList,
+                    title: ProcessLocalization.string("读取暂存架列表", bundle: .module),
+                    systemImage: "tray",
+                    requiresParameters: true
+                ),
+                ToolCommandSpec(
+                    id: AssistantCommandPolicy.shelfAdd,
+                    title: ProcessLocalization.string("加入暂存架", bundle: .module),
+                    systemImage: "tray.and.arrow.down",
+                    requiresParameters: true
+                ),
+                ToolCommandSpec(
+                    id: AssistantCommandPolicy.shelfRemove,
+                    title: ProcessLocalization.string("移除暂存架条目", bundle: .module),
+                    systemImage: "trash",
+                    requiresParameters: true
+                ),
+                ToolCommandSpec(
+                    id: AssistantCommandPolicy.shelfClear,
+                    title: ProcessLocalization.string("清空暂存架", bundle: .module),
+                    systemImage: "trash.slash",
+                    requiresExplicitAssistantOptIn: true,
+                    requiresParameters: true
                 )
             ],
             panels: [
@@ -34,14 +59,24 @@ enum AirDropToolMain {
         )))
         while let message = peer.next() {
             switch message {
-            case .perform(let requestID, _, let paths):
-                let share = !paths.isEmpty
-                peer.send(.result(
-                    requestID: requestID,
-                    message: share ? ProcessLocalization.string("已打开分享", bundle: .module) : ProcessLocalization.string("访达里没有选中的项目", bundle: .module),
-                    items: [],
-                    share: share
-                ))
+            case .perform(let requestID, let commandID, let paths):
+                switch commandID {
+                case sendCommandID:
+                    let share = !paths.isEmpty
+                    peer.send(.result(
+                        requestID: requestID,
+                        message: share ? ProcessLocalization.string("已打开分享", bundle: .module) : ProcessLocalization.string("访达里没有选中的项目", bundle: .module),
+                        items: [],
+                        share: share
+                    ))
+                default:
+                    peer.send(.result(
+                        requestID: requestID,
+                        message: ProcessLocalization.string("未知命令", bundle: .module),
+                        items: [],
+                        isFailure: true
+                    ))
+                }
             case .shutdown:
                 exit(0)
             default:

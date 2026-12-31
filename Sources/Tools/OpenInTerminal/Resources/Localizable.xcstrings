@@ -1,22 +1,6 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
-    "%@（未安装）": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@（未安装）"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ (Not Installed)"
-          }
-        }
-      }
-    },
     "在终端打开": {
       "localizations": {
         "zh-Hans": {
@@ -93,6 +77,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Copied %lld paths"
+          }
+        }
+      }
+    },
+    "打开 %@ 超时": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Timed out opening %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 %@ 超时"
           }
         }
       }
@@ -189,38 +189,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "No path to copy"
-          }
-        }
-      }
-    },
-    "终端": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "终端"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Terminal"
-          }
-        }
-      }
-    },
-    "编辑器": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "编辑器"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Editor"
           }
         }
       }

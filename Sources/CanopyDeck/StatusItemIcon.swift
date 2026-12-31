@@ -19,10 +19,22 @@ private let STATUS_ICON_CROP_MARGIN: CGFloat = 0.05
 private let STATUS_ICON_BELLY_SEAL_RATIO: CGFloat = 0.03
 /// 指标符号的点尺寸。18pt 的符号画出来是 22pt，比品牌徽标和旁边的菜单栏图标都大
 private let STATUS_METRIC_ICON_POINT_SIZE: CGFloat = 11.0
-/// 状态项上的指标字号。两行叠放后仍低于菜单栏厚度
+/// 单行指标符号的点尺寸（仅指标模式）。
+private let STATUS_METRIC_SINGLE_LINE_ICON_POINT_SIZE: CGFloat = 12.0
+/// 状态项上的多行指标字号。两行叠放后仍低于菜单栏厚度
 private let STATUS_METRIC_TEXT_POINT_SIZE: CGFloat = 8.0
+/// 单行指标字号（图标 + 指标、仅指标模式共用）。
+private let STATUS_METRIC_SINGLE_LINE_TEXT_POINT_SIZE: CGFloat = 11.0
 /// 符号和指标之间的间距
 private let STATUS_METRIC_ICON_GAP: CGFloat = 2.0
+/// 品牌徽标和指标文字之间的间距
+private let STATUS_METRIC_BRAND_GAP: CGFloat = 4.0
+/// 「图标 + 指标」模式下语义短前缀字号
+private let STATUS_METRIC_PREFIX_POINT_SIZE: CGFloat = 10.0
+/// 「图标 + 指标」模式下语义短前缀透明度（弱化标签突出数值）
+private let STATUS_METRIC_PREFIX_ALPHA: CGFloat = 0.78
+/// 语义短前缀与指标数值之间的间距
+private let STATUS_METRIC_PREFIX_GAP: CGFloat = 2.5
 /// 更新标记相对图标高度的比例，以及最小点尺寸已移除；更新提示由 Sparkle 原生弹窗承担。
 
 /// 托盘状态项图标（单色模板版，自适应深浅色外观）
@@ -39,17 +51,90 @@ enum StatusItemIcon {
         templateIcon() ?? coloredFallback()
     }
 
-    /// 正在显示指标时，把该指标的符号和文字画成一张模板图。换行的指标上下排列。
-    /// 符号缺失时仍画出文字；什么都没有时回到品牌徽标。
-    static func metricImage(systemName: String?, text: String) -> NSImage? {
+    /// 正在显示「图标 + 指标」时，把左侧品牌模板图标、可选语义短前缀与指标文字合成一张模板图。
+    /// 品牌图缺失时回退为无符号的纯文字指标图；文本为空时回到品牌徽标。
+    static func brandedMetricImage(prefix: String = "", text: String) -> NSImage? {
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         guard !lines.isEmpty, lines.contains(where: { !$0.isEmpty }) else { return statusImage }
-        let font = NSFont.monospacedSystemFont(ofSize: STATUS_METRIC_TEXT_POINT_SIZE, weight: .medium)
+        let cleanPrefix = prefix
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let brand = templateIcon() else {
+            return metricImage(systemName: nil, text: cleanPrefix.isEmpty ? text : "\(cleanPrefix) \(text)")
+        }
+        let isSingleLine = lines.count == 1
+        let showsPrefix = isSingleLine && !cleanPrefix.isEmpty
+        let font = isSingleLine
+            ? NSFont.monospacedDigitSystemFont(ofSize: STATUS_METRIC_SINGLE_LINE_TEXT_POINT_SIZE, weight: .medium)
+            : NSFont.monospacedSystemFont(ofSize: STATUS_METRIC_TEXT_POINT_SIZE, weight: .medium)
+        let prefixFont = NSFont.systemFont(ofSize: STATUS_METRIC_PREFIX_POINT_SIZE, weight: .regular)
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: NSColor.black
         ]
-        let configuration = NSImage.SymbolConfiguration(pointSize: STATUS_METRIC_ICON_POINT_SIZE, weight: .medium)
+        let prefixAttributes: [NSAttributedString.Key: Any] = [
+            .font: prefixFont,
+            .foregroundColor: NSColor.black.withAlphaComponent(STATUS_METRIC_PREFIX_ALPHA)
+        ]
+        let prefixWidth = showsPrefix ? ceil((cleanPrefix as NSString).size(withAttributes: prefixAttributes).width) : 0
+        let prefixGap = showsPrefix ? STATUS_METRIC_PREFIX_GAP : 0
+        let textWidth = lines
+            .map { ceil(($0 as NSString).size(withAttributes: attributes).width) }
+            .max() ?? 0
+        let brandWidth = STATUS_ICON_POINT_SIZE
+        let lineStep = ceil(font.ascender - font.descender)
+        let textBlock = lineStep * CGFloat(lines.count)
+        let size = NSSize(
+            width: max(1, ceil(brandWidth + STATUS_METRIC_BRAND_GAP + prefixWidth + prefixGap + textWidth)),
+            height: max(STATUS_ICON_POINT_SIZE, ceil(textBlock))
+        )
+        let image = NSImage(size: size, flipped: false) { bounds in
+            let brandRect = NSRect(
+                x: 0,
+                y: (bounds.height - STATUS_ICON_POINT_SIZE) / 2,
+                width: STATUS_ICON_POINT_SIZE,
+                height: STATUS_ICON_POINT_SIZE
+            )
+            brand.draw(in: brandRect)
+            // AppKit flipped: false 中 NSString.draw(at:) 的 y 为行框底边而非基线。
+            let topEdge = (bounds.height + textBlock) / 2
+            let textStartX = brandWidth + STATUS_METRIC_BRAND_GAP
+            if showsPrefix {
+                let valueOriginY = topEdge - lineStep
+                let prefixOriginY = valueOriginY - font.descender + prefixFont.descender
+                (cleanPrefix as NSString).draw(
+                    at: NSPoint(x: textStartX, y: prefixOriginY),
+                    withAttributes: prefixAttributes
+                )
+            }
+            for (index, line) in lines.enumerated() {
+                let originY = topEdge - CGFloat(index + 1) * lineStep
+                (line as NSString).draw(
+                    at: NSPoint(x: textStartX + prefixWidth + prefixGap, y: originY),
+                    withAttributes: attributes
+                )
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
+    /// 正在显示「仅指标」时，把该指标的符号和文字画成一张模板图。换行的指标上下排列。
+    /// 符号缺失时仍画出文字；什么都没有时回到品牌徽标。
+    static func metricImage(systemName: String?, text: String) -> NSImage? {
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        guard !lines.isEmpty, lines.contains(where: { !$0.isEmpty }) else { return statusImage }
+        let isSingleLine = lines.count == 1
+        let font = isSingleLine
+            ? NSFont.monospacedDigitSystemFont(ofSize: STATUS_METRIC_SINGLE_LINE_TEXT_POINT_SIZE, weight: .medium)
+            : NSFont.monospacedSystemFont(ofSize: STATUS_METRIC_TEXT_POINT_SIZE, weight: .medium)
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor.black
+        ]
+        let iconPointSize = isSingleLine ? STATUS_METRIC_SINGLE_LINE_ICON_POINT_SIZE : STATUS_METRIC_ICON_POINT_SIZE
+        let configuration = NSImage.SymbolConfiguration(pointSize: iconPointSize, weight: .medium)
         let symbol = systemName.flatMap {
             NSImage(systemSymbolName: $0, accessibilityDescription: nil)?.withSymbolConfiguration(configuration)
         }
@@ -57,12 +142,13 @@ enum StatusItemIcon {
             .map { ceil(($0 as NSString).size(withAttributes: attributes).width) }
             .max() ?? 0
         let iconWidth = symbol?.size.width ?? 0
+        let iconHeight = symbol?.size.height ?? 0
         let gap = iconWidth > 0 && textWidth > 0 ? STATUS_METRIC_ICON_GAP : 0
-        let lineStep = font.ascender - font.descender
+        let lineStep = ceil(font.ascender - font.descender)
         let textBlock = lineStep * CGFloat(lines.count)
         let size = NSSize(
             width: max(1, ceil(iconWidth + gap + textWidth)),
-            height: max(iconWidth, ceil(textBlock))
+            height: max(STATUS_ICON_POINT_SIZE, max(ceil(iconHeight), ceil(textBlock)))
         )
         let image = NSImage(size: size, flipped: false) { bounds in
             if let symbol, iconWidth > 0 {
@@ -76,11 +162,12 @@ enum StatusItemIcon {
                 NSColor.black.setFill()
                 iconRect.fill(using: .sourceAtop)
             }
-            let firstBaseline = (bounds.height + textBlock) / 2 - font.ascender
+            // AppKit flipped: false 中 NSString.draw(at:) 的 y 为行框底边而非基线。
+            let topEdge = (bounds.height + textBlock) / 2
             for (index, line) in lines.enumerated() {
-                let baseline = firstBaseline - CGFloat(index) * lineStep
+                let originY = topEdge - CGFloat(index + 1) * lineStep
                 (line as NSString).draw(
-                    at: NSPoint(x: iconWidth + gap, y: baseline),
+                    at: NSPoint(x: iconWidth + gap, y: originY),
                     withAttributes: attributes
                 )
             }

@@ -8,8 +8,8 @@ public struct UserSettings: Codable, Sendable, Equatable {
     public var launchAtLogin: Bool
     /// 是否隐藏 Dock 图标。设置窗口打开期间仍会暂时显示，以便顶部菜单属于本应用。
     public var hideDockIcon: Bool
-    /// 菜单栏图标旁是否显示当前短指标。关闭后仍保留图标与下拉面板。
-    public var showMenuBarMetric: Bool
+    /// 菜单栏状态项显示样式：默认同时展示品牌图标与短指标，空闲时自动退回仅图标。
+    public var menuBarDisplayStyle: MenuBarDisplayStyle
     /// 已被用户停用的工具或服务 ID 集合
     public var disabledPluginIDs: Set<String>
     /// 菜单栏图标旁要显示的状态标识。nil 表示按工具顺序取第一条可作指标的状态。
@@ -53,7 +53,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
     public init(
         launchAtLogin: Bool = false,
         hideDockIcon: Bool = DEFAULT_HIDE_DOCK_ICON,
-        showMenuBarMetric: Bool = true,
+        menuBarDisplayStyle: MenuBarDisplayStyle = .iconAndMetric,
         disabledPluginIDs: Set<String> = [],
         leadingStatusID: String? = nil,
         pluginOrder: [String] = [],
@@ -72,7 +72,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
     ) {
         self.launchAtLogin = launchAtLogin
         self.hideDockIcon = hideDockIcon
-        self.showMenuBarMetric = showMenuBarMetric
+        self.menuBarDisplayStyle = menuBarDisplayStyle
         self.disabledPluginIDs = disabledPluginIDs
         self.leadingStatusID = leadingStatusID
         self.pluginOrder = pluginOrder
@@ -93,7 +93,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case launchAtLogin
         case hideDockIcon
-        case showMenuBarMetric
+        case menuBarDisplayStyle
         case disabledPluginIDs
         case leadingStatusID
         case pluginOrder
@@ -133,6 +133,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         case launcherShortcut
         case installedExternalTools
         case mcpHiddenCommandIDs
+        case showMenuBarMetric
     }
 
     /// 逐字段容错解码：旧版本 JSON 缺失新字段时回落默认值，废弃字段显式忽略。
@@ -143,7 +144,19 @@ public struct UserSettings: Codable, Sendable, Equatable {
 
         self.launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? defaults.launchAtLogin
         self.hideDockIcon = try container.decodeIfPresent(Bool.self, forKey: .hideDockIcon) ?? defaults.hideDockIcon
-        self.showMenuBarMetric = try container.decodeIfPresent(Bool.self, forKey: .showMenuBarMetric) ?? defaults.showMenuBarMetric
+        if container.contains(.menuBarDisplayStyle),
+           (try? container.decodeNil(forKey: .menuBarDisplayStyle)) == false {
+            self.menuBarDisplayStyle = Self.decodeRawEnum(
+                from: container,
+                forKey: .menuBarDisplayStyle,
+                default: defaults.menuBarDisplayStyle,
+                label: "menuBarDisplayStyle"
+            )
+        } else if let legacyShowMetric = try? deprecated.decodeIfPresent(Bool.self, forKey: .showMenuBarMetric) {
+            self.menuBarDisplayStyle = legacyShowMetric ? .iconAndMetric : .iconOnly
+        } else {
+            self.menuBarDisplayStyle = defaults.menuBarDisplayStyle
+        }
         self.disabledPluginIDs = try container.decodeIfPresent(Set<String>.self, forKey: .disabledPluginIDs) ?? defaults.disabledPluginIDs
         self.leadingStatusID = try container.decodeIfPresent(String.self, forKey: .leadingStatusID)
         self.pluginOrder = try container.decodeIfPresent([String].self, forKey: .pluginOrder) ?? defaults.pluginOrder
@@ -166,8 +179,18 @@ public struct UserSettings: Codable, Sendable, Equatable {
         self.lastScriptByProject = try container.decodeIfPresent([String: String].self, forKey: .lastScriptByProject)
             ?? defaults.lastScriptByProject
         self.hasFinishedPermissionOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasFinishedPermissionOnboarding) ?? defaults.hasFinishedPermissionOnboarding
-        self.appLanguage = try container.decodeIfPresent(AppLanguagePreference.self, forKey: .appLanguage) ?? defaults.appLanguage
-        self.appAppearance = try container.decodeIfPresent(AppAppearancePreference.self, forKey: .appAppearance) ?? defaults.appAppearance
+        self.appLanguage = Self.decodeRawEnum(
+            from: container,
+            forKey: .appLanguage,
+            default: defaults.appLanguage,
+            label: "appLanguage"
+        )
+        self.appAppearance = Self.decodeRawEnum(
+            from: container,
+            forKey: .appAppearance,
+            default: defaults.appAppearance,
+            label: "appAppearance"
+        )
 
         _ = try deprecated.decodeIfPresent(Bool.self, forKey: .enableHoverToExpand)
         _ = try deprecated.decodeIfPresent(Bool.self, forKey: .isMotionReduced)
@@ -192,7 +215,7 @@ public struct UserSettings: Codable, Sendable, Equatable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(launchAtLogin, forKey: .launchAtLogin)
         try container.encode(hideDockIcon, forKey: .hideDockIcon)
-        try container.encode(showMenuBarMetric, forKey: .showMenuBarMetric)
+        try container.encode(menuBarDisplayStyle, forKey: .menuBarDisplayStyle)
         try container.encode(disabledPluginIDs, forKey: .disabledPluginIDs)
         try container.encodeIfPresent(leadingStatusID, forKey: .leadingStatusID)
         try container.encode(pluginOrder, forKey: .pluginOrder)
@@ -208,6 +231,25 @@ public struct UserSettings: Codable, Sendable, Equatable {
         try container.encode(hasFinishedPermissionOnboarding, forKey: .hasFinishedPermissionOnboarding)
         try container.encode(appLanguage, forKey: .appLanguage)
         try container.encode(appAppearance, forKey: .appAppearance)
+    }
+
+    /// 单字段容错解码字符串枚举，避免版本回退遇到未知枚举值牵连整份设置重置与权限放开。
+    private static func decodeRawEnum<T: RawRepresentable>(
+        from container: KeyedDecodingContainer<CodingKeys>,
+        forKey key: CodingKeys,
+        default defaultValue: T,
+        label: String
+    ) -> T where T.RawValue == String {
+        guard container.contains(key),
+              (try? container.decodeNil(forKey: key)) == false else {
+            return defaultValue
+        }
+        if let raw = try? container.decode(String.self, forKey: key),
+           let parsed = T(rawValue: raw) {
+            return parsed
+        }
+        SafeFileStore.logError("忽略无效 \(label) 配置值，已回落默认值", tag: "UserSettings")
+        return defaultValue
     }
 
     /// 逐元素容错解码自定义服务，防止单条损坏配置牵连整份偏好（含助手权限开关）重置。

@@ -1,6 +1,22 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "category 必须是字符串": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "category must be a string"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "category 必须是字符串"
+          }
+        }
+      }
+    },
     "commandID 必须是非空字符串": {
       "localizations": {
         "zh-Hans": {
@@ -65,6 +81,22 @@
         }
       }
     },
+    "files 必须是字符串数组且单次最多 %lld 项": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "files must be a string array with at most %lld items"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "files 必须是字符串数组且单次最多 %lld 项"
+          }
+        }
+      }
+    },
     "force 必须是布尔值": {
       "localizations": {
         "zh-Hans": {
@@ -97,6 +129,22 @@
         }
       }
     },
+    "id 必须是非空字符串": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "id must be a non-empty string"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "id 必须是非空字符串"
+          }
+        }
+      }
+    },
     "includeAlertsOnly 必须是布尔值": {
       "localizations": {
         "zh-Hans": {
@@ -109,6 +157,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "includeAlertsOnly must be a boolean"
+          }
+        }
+      }
+    },
+    "limit 必须是 1 到 %lld 的整数": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "limit must be an integer between 1 and %lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "limit 必须是 1 到 %lld 的整数"
           }
         }
       }
@@ -141,6 +205,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "lines must be an integer between 1 and 500"
+          }
+        }
+      }
+    },
+    "links 必须是字符串数组且单次最多 %lld 项": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "links must be a string array with at most %lld items"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "links 必须是字符串数组且单次最多 %lld 项"
           }
         }
       }
@@ -193,6 +273,22 @@
         }
       }
     },
+    "pinned 必须是布尔值": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pinned must be a boolean"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pinned 必须是布尔值"
+          }
+        }
+      }
+    },
     "port 必须是 1 到 65535 的整数": {
       "localizations": {
         "zh-Hans": {
@@ -237,6 +333,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "query must be a string"
+          }
+        }
+      }
+    },
+    "query 长度超出上限（%lld 字节）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "query exceeds byte limit (%lld bytes)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "query 长度超出上限（%lld 字节）"
           }
         }
       }
@@ -301,6 +413,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "sinceToken 必须是字符串"
+          }
+        }
+      }
+    },
+    "texts 必须是字符串数组且单次最多 %lld 项": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "texts must be a string array with at most %lld items"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "texts 必须是字符串数组且单次最多 %lld 项"
           }
         }
       }
@@ -433,6 +561,39 @@
         }
       }
     },
+    "列出暂存架中的文件、文本与链接摘要": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List summaries of files, text, and links in the shelf"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列出暂存架中的文件、文本与链接摘要"
+          }
+        }
+      }
+    },
+    "列出最近异常退出或已完成的一次性开发任务": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List recently exited or completed one-shot dev tasks"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列出最近异常退出或已完成的一次性开发任务"
+          }
+        }
+      }
+    },
     "列出设置里对本机助手开放的命令": {
       "localizations": {
         "zh-Hans": {
@@ -461,6 +622,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "List running managed dev services and ports"
+          }
+        }
+      }
+    },
+    "删除指定剪贴板记录（需在助手页显式开启）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete a clipboard entry (explicit opt-in required)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除指定剪贴板记录（需在助手页显式开启）"
           }
         }
       }
@@ -497,6 +674,71 @@
         }
       }
     },
+    "向暂存架加入常规文件、文本或 http(s) 链接（拒绝符号链接）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add regular files, text, or http(s) links to the shelf (symlinks rejected)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "向暂存架加入常规文件、文本或 http(s) 链接（拒绝符号链接）"
+          }
+        }
+      }
+    },
+    "将记录写回剪贴板但不自动粘贴（需在助手页显式开启）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore an entry to the clipboard without auto-pasting (explicit opt-in required)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将记录写回剪贴板但不自动粘贴（需在助手页显式开启）"
+          }
+        }
+      }
+    },
+    "幂等启动或复用开发服务（快速完成的一次性任务返回 completedExit 且 service.isRunning=false）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idempotently start or reuse a dev service (fast-completed one-shot tasks return completedExit with service.isRunning=false)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "幂等启动或复用开发服务（快速完成的一次性任务返回 completedExit 且 service.isRunning=false）"
+          }
+        }
+      }
+    },
+    "幂等固定或取消固定剪贴板项（需在助手页显式开启）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idempotently pin or unpin a clipboard item (explicit opt-in required)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "幂等固定或取消固定剪贴板项（需在助手页显式开启）"
+          }
+        }
+      }
+    },
     "当前仅授权强制终止服务（SIGKILL），须传 force=true": {
       "localizations": {
         "zh-Hans": {
@@ -529,6 +771,23 @@
         }
       }
     },
+    "忽略指定服务的退出记录（异常或已完成）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dismiss an exit record (failed or completed) for the given service"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "忽略指定服务的退出记录（异常或已完成）"
+          }
+        }
+      }
+    },
     "执行一条对本机助手开放的命令": {
       "localizations": {
         "zh-Hans": {
@@ -541,6 +800,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Run a command exposed to local assistants"
+          }
+        }
+      }
+    },
+    "按 ID 读取单条剪贴板原文（需在助手页显式开启）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read full content of a single clipboard item by ID (explicit opt-in required)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按 ID 读取单条剪贴板原文（需在助手页显式开启）"
           }
         }
       }
@@ -609,6 +884,54 @@
         }
       }
     },
+    "检索剪贴板历史摘要（不含正文；需在助手页显式开启）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search clipboard history summaries without full body (explicit opt-in required)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检索剪贴板历史摘要（不含正文；需在助手页显式开启）"
+          }
+        }
+      }
+    },
+    "清空暂存架全部条目（需在助手页显式开启）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear all shelf items (explicit opt-in required)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空暂存架全部条目（需在助手页显式开启）"
+          }
+        }
+      }
+    },
+    "移除指定暂存架条目": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove a shelf item by ID"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除指定暂存架条目"
+          }
+        }
+      }
+    },
     "缺少工具名称": {
       "localizations": {
         "zh-Hans": {
@@ -621,6 +944,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Missing tool name"
+          }
+        }
+      }
+    },
+    "至少提供 1 项且单次最多 %lld 项": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provide at least 1 item and at most %lld items per call"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "至少提供 1 项且单次最多 %lld 项"
           }
         }
       }
@@ -669,57 +1008,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Read recent logs"
-          }
-        }
-      }
-    },
-    "列出最近异常退出或已完成的一次性开发任务": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "List recently exited or completed one-shot dev tasks"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "列出最近异常退出或已完成的一次性开发任务"
-          }
-        }
-      }
-    },
-    "幂等启动或复用开发服务（快速完成的一次性任务返回 completedExit 且 service.isRunning=false）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Idempotently start or reuse a dev service (fast-completed one-shot tasks return completedExit with service.isRunning=false)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "幂等启动或复用开发服务（快速完成的一次性任务返回 completedExit 且 service.isRunning=false）"
-          }
-        }
-      }
-    },
-    "忽略指定服务的退出记录（异常或已完成）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dismiss an exit record (failed or completed) for the given service"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "忽略指定服务的退出记录（异常或已完成）"
           }
         }
       }

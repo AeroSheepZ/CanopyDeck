@@ -472,12 +472,22 @@ public enum AssistantCLILinker {
         return moved >= 0 ? moved : nil
     }
 
+    public static func isAppTranslocated(_ path: String) -> Bool {
+        SafeSymlink.isAppTranslocated(path)
+    }
+
     public static func resolveBundledSkillDirectory(bundle: Bundle = .main) -> URL? {
         guard let resourceURL = bundle.resourceURL else { return nil }
         let skillDir = resourceURL.appendingPathComponent("skills/canopy", isDirectory: true)
         return SafeSymlink.isValidSource(skillDir.path, requireExecutable: false, requiredSubpath: "SKILL.md")
             ? skillDir
             : nil
+    }
+
+    /// 复用 `lstat + S_IFREG` 校验返回内置 `SKILL.md` 文件地址，拒绝目录与符号链接伪装。
+    public static func resolveBundledSkillFileURL(bundle: Bundle = .main) -> URL? {
+        guard let skillDir = resolveBundledSkillDirectory(bundle: bundle) else { return nil }
+        return skillDir.appendingPathComponent("SKILL.md", isDirectory: false)
     }
 
     public static func mcpConfigJSON(mcpPath: String) -> String? {

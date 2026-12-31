@@ -24,9 +24,14 @@ public enum PortServiceAssociation {
                 }
                 var updated = item
                 updated.subtitle = subtitle(for: service, pid: port.pid)
+                updated.category = managedCategory
                 return updated
             }
         }
+    }
+
+    public static var managedCategory: String {
+        String(localized: "受管", bundle: .module)
     }
 
     /// 严格按 `(pid, port, startTimeSec, startTimeUsec)` 匹配；任一侧缺少指纹时拒绝猜测归属。

@@ -8,6 +8,7 @@ enum MainWindowDestination: Hashable {
     case services
     case preferences
     case tools
+    case shortcuts
     case assistant
     case system
 }
@@ -116,6 +117,13 @@ struct SettingsWindowView: View {
                     model.destination = .tools
                 }
                 MainSidebarButton(
+                    title: String(localized: "快捷键", bundle: .module),
+                    systemImage: "command",
+                    selected: model.destination == .shortcuts
+                ) {
+                    model.destination = .shortcuts
+                }
+                MainSidebarButton(
                     title: String(localized: "助手", bundle: .module),
                     systemImage: "bubble.left.and.bubble.right",
                     selected: model.destination == .assistant
@@ -174,6 +182,8 @@ struct SettingsWindowView: View {
             SettingsPreferencesForm(languageDraft: languageDraft)
         case .tools:
             SettingsToolsForm()
+        case .shortcuts:
+            SettingsShortcutsForm()
         case .assistant:
             SettingsAssistantForm()
         case .system:

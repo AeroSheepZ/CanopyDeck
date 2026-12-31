@@ -89,12 +89,14 @@ enum ClipboardToolMain {
                     id: openCommandID,
                     title: ProcessLocalization.string("剪贴板历史", bundle: .module),
                     systemImage: "doc.on.clipboard",
-                    showsPage: true
+                    showsPage: true,
+                    requiresExplicitAssistantOptIn: true
                 ),
                 ToolCommandSpec(
                     id: clearCommandID,
                     title: ProcessLocalization.string("清除未固定", bundle: .module),
-                    systemImage: "trash"
+                    systemImage: "trash",
+                    requiresExplicitAssistantOptIn: true
                 ),
                 ToolCommandSpec(
                     id: restoreCommandID,
@@ -119,6 +121,41 @@ enum ClipboardToolMain {
                     title: ProcessLocalization.string("删除", bundle: .module),
                     systemImage: "trash",
                     listed: false
+                ),
+                ToolCommandSpec(
+                    id: AssistantCommandPolicy.clipboardList,
+                    title: ProcessLocalization.string("读取剪贴板摘要", bundle: .module),
+                    systemImage: "doc.text.magnifyingglass",
+                    requiresExplicitAssistantOptIn: true,
+                    requiresParameters: true
+                ),
+                ToolCommandSpec(
+                    id: AssistantCommandPolicy.clipboardGet,
+                    title: ProcessLocalization.string("读取剪贴板原文", bundle: .module),
+                    systemImage: "doc.plaintext",
+                    requiresExplicitAssistantOptIn: true,
+                    requiresParameters: true
+                ),
+                ToolCommandSpec(
+                    id: AssistantCommandPolicy.clipboardPin,
+                    title: ProcessLocalization.string("固定或取消固定剪贴板项", bundle: .module),
+                    systemImage: "pin",
+                    requiresExplicitAssistantOptIn: true,
+                    requiresParameters: true
+                ),
+                ToolCommandSpec(
+                    id: AssistantCommandPolicy.clipboardDelete,
+                    title: ProcessLocalization.string("删除剪贴板记录", bundle: .module),
+                    systemImage: "trash",
+                    requiresExplicitAssistantOptIn: true,
+                    requiresParameters: true
+                ),
+                ToolCommandSpec(
+                    id: AssistantCommandPolicy.clipboardRestore,
+                    title: ProcessLocalization.string("写回剪贴板", bundle: .module),
+                    systemImage: "arrow.uturn.backward.square",
+                    requiresExplicitAssistantOptIn: true,
+                    requiresParameters: true
                 )
             ],
             panels: [
@@ -219,17 +256,32 @@ enum ClipboardToolMain {
                             ))
                         }
                     case .perform(let requestID, let commandID, let paths):
-                        let outcome = store.perform(commandID, itemID: paths.first)
-                        if !outcome.isFailure || commandID != ClipboardToolMain.restoreCommandID {
+                        let outcome = store.perform(commandID, paths: paths)
+                        let isReadOnly = commandID == ClipboardToolMain.openCommandID
+                            || commandID == ClipboardToolMain.openLinkCommandID
+                            || commandID == AssistantCommandPolicy.clipboardList
+                            || commandID == AssistantCommandPolicy.clipboardGet
+                        let shouldPublish = !isReadOnly && !outcome.isFailure && outcome.didChange
+                        if shouldPublish {
                             store.publish(peer)
                         }
-                        peer.send(.result(
+                        let sent = peer.send(.result(
                             requestID: requestID,
                             message: outcome.message,
                             items: [],
                             paste: outcome.paste,
-                            isFailure: outcome.isFailure
+                            isFailure: outcome.isFailure,
+                            clipboardItems: outcome.clipboardItems,
+                            clipboardItem: outcome.clipboardItem
                         ))
+                        if !sent && (outcome.clipboardItems != nil || outcome.clipboardItem != nil) {
+                            peer.send(.result(
+                                requestID: requestID,
+                                message: ProcessLocalization.string("结果超出传输上限，无法返回", bundle: .module),
+                                items: [],
+                                isFailure: true
+                            ))
+                        }
                     case .shutdown:
                         store.shutdown()
                         exit(0)
@@ -264,6 +316,9 @@ final class ClipboardStore: @unchecked Sendable {
         var message: String
         var paste: Bool
         var isFailure: Bool
+        var didChange: Bool = true
+        var clipboardItems: [ClipboardItemSummary]? = nil
+        var clipboardItem: ClipboardItemDetail? = nil
     }
 
     private struct ImagePayload: Sendable {
@@ -526,9 +581,9 @@ final class ClipboardStore: @unchecked Sendable {
         }
     }
 
-    func perform(_ commandID: String, itemID: String?) -> (message: String, paste: Bool, isFailure: Bool) {
-        let outcome = runPerform(commandID, itemID: itemID)
-        return (outcome.message, outcome.paste, outcome.isFailure)
+    func perform(_ commandID: String, paths: [String]) -> (message: String, paste: Bool, isFailure: Bool, didChange: Bool, clipboardItems: [ClipboardItemSummary]?, clipboardItem: ClipboardItemDetail?) {
+        let outcome = runPerform(commandID, paths: paths)
+        return (outcome.message, outcome.paste, outcome.isFailure, outcome.didChange, outcome.clipboardItems, outcome.clipboardItem)
     }
 
     func publish(_ peer: ToolPeer, force: Bool = false) {
@@ -580,7 +635,8 @@ final class ClipboardStore: @unchecked Sendable {
 
     // MARK: - 命令执行
 
-    private func runPerform(_ commandID: String, itemID: String?) -> PerformOutcome {
+    private func runPerform(_ commandID: String, paths: [String]) -> PerformOutcome {
+        let itemID = paths.first
         guard isDatabaseReady() else {
             return PerformOutcome(message: ProcessLocalization.string("剪贴板记录无法读取", bundle: .module), paste: false, isFailure: true)
         }
@@ -609,9 +665,179 @@ final class ClipboardStore: @unchecked Sendable {
                 return PerformOutcome(message: ProcessLocalization.string("这条记录已经不在", bundle: .module), paste: false, isFailure: true)
             }
             return delete(itemID)
+        case AssistantCommandPolicy.clipboardList:
+            let query = paths.count >= 1 ? paths[0] : ""
+            let rawCategory = paths.count >= 2 ? paths[1] : ""
+            let limit = paths.count >= 3 ? (Int(paths[2]) ?? AssistantPayloadLimits.DEFAULT_CLIPBOARD_LIST_LIMIT) : AssistantPayloadLimits.DEFAULT_CLIPBOARD_LIST_LIMIT
+            return assistantList(query: query, rawCategory: rawCategory, limit: limit)
+        case AssistantCommandPolicy.clipboardGet:
+            guard let itemID, !itemID.isEmpty else {
+                return PerformOutcome(message: ProcessLocalization.string("这条记录已经不在", bundle: .module), paste: false, isFailure: true)
+            }
+            return assistantGet(itemID)
+        case AssistantCommandPolicy.clipboardPin:
+            guard paths.count >= 2, (paths[1] == "0" || paths[1] == "1") else {
+                return PerformOutcome(message: ProcessLocalization.string("参数无效", bundle: .module), paste: false, isFailure: true)
+            }
+            let targetPinned = paths[1] == "1"
+            return assistantSetPin(paths[0], pinned: targetPinned)
+        case AssistantCommandPolicy.clipboardDelete:
+            guard let itemID, !itemID.isEmpty else {
+                return PerformOutcome(message: ProcessLocalization.string("这条记录已经不在", bundle: .module), paste: false, isFailure: true)
+            }
+            return delete(itemID)
+        case AssistantCommandPolicy.clipboardRestore:
+            guard let itemID, !itemID.isEmpty else {
+                return PerformOutcome(message: ProcessLocalization.string("这条记录已经不在", bundle: .module), paste: false, isFailure: true)
+            }
+            // 控制面写回仅放进剪贴板，严禁盲粘到当前活跃应用。
+            var outcome = restore(itemID)
+            outcome.paste = false
+            return outcome
         default:
             return PerformOutcome(message: ProcessLocalization.string("未知命令", bundle: .module), paste: false, isFailure: true)
         }
+    }
+
+    private func assistantList(query: String, rawCategory: String, limit: Int) -> PerformOutcome {
+        let clampedLimit = max(1, min(limit, AssistantPayloadLimits.MAX_CLIPBOARD_LIST_LIMIT))
+        let trimmedCategory = rawCategory.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedCategory: ClipDerivedCategory?
+        if trimmedCategory.isEmpty {
+            resolvedCategory = nil
+        } else if let mapped = Self.parseAssistantCategory(trimmedCategory) {
+            resolvedCategory = mapped
+        } else {
+            return PerformOutcome(
+                message: ProcessLocalization.string("无效分类，可选：text、link、color、image、file", bundle: .module),
+                paste: false,
+                isFailure: true
+            )
+        }
+        do {
+            let records = try database.query(text: query, category: resolvedCategory, limit: clampedLimit)
+            let encoder = JSONEncoder()
+            var summaries: [ClipboardItemSummary] = []
+            var totalBytes = 0
+            for record in records.prefix(clampedLimit) {
+                let summary = Self.assistantSummary(for: record)
+                let encodedSize = (try? encoder.encode(summary).count).map { $0 + 1 }
+                    ?? (summary.id.utf8.count + summary.preview.utf8.count * 6 + 256)
+                if !summaries.isEmpty && totalBytes + encodedSize > AssistantPayloadLimits.MAX_CLIPBOARD_LIST_BYTES {
+                    break
+                }
+                totalBytes += encodedSize
+                summaries.append(summary)
+            }
+            return PerformOutcome(message: "", paste: false, isFailure: false, didChange: false, clipboardItems: summaries)
+        } catch {
+            Self.log("assistantList failed: \(error.localizedDescription)")
+            return PerformOutcome(message: error.localizedDescription, paste: false, isFailure: true)
+        }
+    }
+
+    private func assistantGet(_ id: String) -> PerformOutcome {
+        do {
+            guard let record = try database.record(id: id) else {
+                return PerformOutcome(message: ProcessLocalization.string("这条记录已经不在", bundle: .module), paste: false, isFailure: true)
+            }
+            let summary = Self.assistantSummary(for: record)
+            let bounded = AssistantPayloadLimits.truncateUTF8(
+                record.body,
+                maxBytes: AssistantPayloadLimits.MAX_CLIPBOARD_DETAIL_BYTES
+            )
+            let cappedPaths: [String]
+            let pathsTruncated: Bool
+            if record.kind == .file {
+                cappedPaths = Array(record.filePaths.prefix(AssistantPayloadLimits.MAX_CLIPBOARD_FILE_PATHS))
+                pathsTruncated = record.filePaths.count > AssistantPayloadLimits.MAX_CLIPBOARD_FILE_PATHS
+            } else {
+                cappedPaths = []
+                pathsTruncated = false
+            }
+            let resolvedImagePath: String?
+            if record.kind == .image,
+               let imageName = record.imageName,
+               ClipClassification.isSafeRelativeFileName(imageName) {
+                let candidate = database.imagesDirectory.appendingPathComponent(imageName).path
+                resolvedImagePath = SafeFileStore.isRegularFileNoFollow(at: candidate) ? candidate : nil
+            } else {
+                resolvedImagePath = nil
+            }
+            let detail = ClipboardItemDetail(
+                id: summary.id,
+                kind: summary.kind,
+                category: summary.category,
+                preview: summary.preview,
+                body: bounded.text,
+                truncated: bounded.truncated || pathsTruncated,
+                pinned: summary.pinned,
+                createdAt: summary.createdAt,
+                filePaths: cappedPaths,
+                imagePath: resolvedImagePath
+            )
+            return PerformOutcome(message: "", paste: false, isFailure: false, didChange: false, clipboardItem: detail)
+        } catch {
+            Self.log("assistantGet failed: \(error.localizedDescription)")
+            return PerformOutcome(message: error.localizedDescription, paste: false, isFailure: true)
+        }
+    }
+
+    private func assistantSetPin(_ id: String, pinned: Bool) -> PerformOutcome {
+        do {
+            let result = try database.setPin(id: id, pinned: pinned, at: Date())
+            switch result.outcome {
+            case .pinned:
+                return PerformOutcome(message: ProcessLocalization.string("已固定", bundle: .module), paste: false, isFailure: false, didChange: result.didChange)
+            case .unpinned:
+                if result.didChange {
+                    _ = sweepExpired()
+                }
+                return PerformOutcome(message: ProcessLocalization.string("已取消固定", bundle: .module), paste: false, isFailure: false, didChange: result.didChange)
+            case .limitReached:
+                return PerformOutcome(message: ProcessLocalization.string("固定已经满了", bundle: .module), paste: false, isFailure: true)
+            case .notFound:
+                return PerformOutcome(message: ProcessLocalization.string("这条记录已经不在", bundle: .module), paste: false, isFailure: true)
+            }
+        } catch {
+            Self.log("assistantSetPin failed: \(error.localizedDescription)")
+            return PerformOutcome(message: error.localizedDescription, paste: false, isFailure: true)
+        }
+    }
+
+    private static func assistantSummary(for record: ClipRecord) -> ClipboardItemSummary {
+        let category = ClipClassification.derivedCategory(kind: record.kind, body: record.body)
+        let compactSource: String
+        switch record.kind {
+        case .text:
+            compactSource = record.body.replacingOccurrences(of: "\n", with: " ")
+        case .file:
+            compactSource = record.filePaths.prefix(2).map { URL(fileURLWithPath: $0).lastPathComponent }.joined(separator: ", ")
+        case .image:
+            compactSource = record.title
+        }
+        let preview = AssistantPayloadLimits.truncateUTF8(
+            compactSource,
+            maxBytes: AssistantPayloadLimits.MAX_CLIPBOARD_PREVIEW_BYTES
+        ).text
+        return ClipboardItemSummary(
+            id: record.id,
+            kind: record.kind.rawValue,
+            category: category.rawValue,
+            preview: preview,
+            pinned: record.pinned,
+            createdAt: record.createdAt.timeIntervalSince1970,
+            charCount: record.kind == .text ? record.body.count : 0,
+            fileCount: record.kind == .file ? record.filePaths.count : 0,
+            hasImage: record.kind == .image
+        )
+    }
+
+    private static func parseAssistantCategory(_ raw: String) -> ClipDerivedCategory? {
+        if let canonical = ClipDerivedCategory(rawValue: raw.lowercased()) {
+            return canonical
+        }
+        return parseCategory(raw)
     }
 
     private func summary() -> PerformOutcome {
@@ -648,19 +874,21 @@ final class ClipboardStore: @unchecked Sendable {
 
         if record.kind == .file {
             guard !record.filePaths.isEmpty else {
-                return PerformOutcome(message: "文件路径为空，已保留该记录", paste: false, isFailure: true)
+                return PerformOutcome(message: ProcessLocalization.string("文件路径为空，已保留该记录", bundle: .module), paste: false, isFailure: true)
             }
             let missing = record.filePaths.filter { !FileManager.default.fileExists(atPath: $0) }
             if !missing.isEmpty {
-                let previewNames = missing.prefix(3).map { URL(fileURLWithPath: $0).lastPathComponent }.joined(separator: "、")
-                let suffix = missing.count > 3 ? " 等 \(missing.count) 个文件" : ""
-                return PerformOutcome(message: "文件已不存在，已保留该记录：\(previewNames)\(suffix)", paste: false, isFailure: true)
+                let previewNames = missing.prefix(3).map { URL(fileURLWithPath: $0).lastPathComponent }.joined(separator: ", ")
+                let message = missing.count > 3
+                    ? ProcessLocalization.string("文件已不存在，已保留该记录：%@ 等 %lld 个文件", bundle: .module, previewNames, missing.count)
+                    : ProcessLocalization.string("文件已不存在，已保留该记录：%@", bundle: .module, previewNames)
+                return PerformOutcome(message: message, paste: false, isFailure: true)
             }
         } else if record.kind == .image {
             guard let imageName = record.imageName,
                   ClipClassification.isSafeRelativeFileName(imageName),
                   SafeFileStore.isRegularFileNoFollow(at: database.imagesDirectory.appendingPathComponent(imageName).path) else {
-                return PerformOutcome(message: "原图文件已不存在，已保留该记录", paste: false, isFailure: true)
+                return PerformOutcome(message: ProcessLocalization.string("原图文件已不存在，已保留该记录", bundle: .module), paste: false, isFailure: true)
             }
         }
 
@@ -715,7 +943,7 @@ final class ClipboardStore: @unchecked Sendable {
                 _ = sweepExpired()
                 return PerformOutcome(message: ProcessLocalization.string("已取消固定", bundle: .module), paste: false, isFailure: false)
             case .limitReached:
-                return PerformOutcome(message: ProcessLocalization.string("固定已经满了", bundle: .module), paste: false, isFailure: false)
+                return PerformOutcome(message: ProcessLocalization.string("固定已经满了", bundle: .module), paste: false, isFailure: false, didChange: false)
             case .notFound:
                 return PerformOutcome(message: ProcessLocalization.string("这条记录已经不在", bundle: .module), paste: false, isFailure: true)
             }
@@ -763,7 +991,7 @@ final class ClipboardStore: @unchecked Sendable {
         stateLock.unlock()
 
         if outcome.removedCount == 0 {
-            return PerformOutcome(message: ProcessLocalization.string("没有未固定的记录", bundle: .module), paste: false, isFailure: false)
+            return PerformOutcome(message: ProcessLocalization.string("没有未固定的记录", bundle: .module), paste: false, isFailure: false, didChange: false)
         }
         cleanupRemovedAssets(
             imageNames: outcome.unreferencedImageNames,

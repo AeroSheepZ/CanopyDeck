@@ -432,6 +432,7 @@ struct PortControlTests {
         let annotatedItems = kernel.items(for: BuiltInPluginIDs.portsPanel)
         let webSubtitle = annotatedItems.first { $0.id == "2001:3000" }?.subtitle ?? ""
         #expect(webSubtitle == "受管 · web-app (dev) · PID 2001" || webSubtitle == "Managed · web-app (dev) · PID 2001")
+        #expect(annotatedItems.first { $0.id == "2001:3000" }?.category == PortServiceAssociation.managedCategory)
         #expect(!webSubtitle.contains("127.0.0.1"))
         #expect(annotatedItems.first { $0.id == "2002:5432" }?.subtitle.contains("web-app") == false)
 
@@ -511,5 +512,66 @@ struct PortControlTests {
         kernel.clearOwner(BuiltInPluginIDs.services)
         let clearedItems = kernel.items(for: BuiltInPluginIDs.portsPanel)
         #expect(clearedItems.first { $0.id == "2001:3000" }?.subtitle == "PID 2001 · 127.0.0.1")
+    }
+
+    @Test("PortCategory 单轴分类与 JSON 派生编码防伪造")
+    func testPortCategoryClassificationAndEncoding() throws {
+        #expect(PortCategory.classify(isSystemProcess: true, executablePath: "/usr/libexec/rapportd", managedServiceID: nil) == .system)
+        #expect(PortCategory.classify(isSystemProcess: true, executablePath: "/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter", managedServiceID: nil) == .system)
+        #expect(PortCategory.classify(isSystemProcess: false, executablePath: "/Applications/Alma.app/Contents/Resources/alma-server/go/alma-server", managedServiceID: nil) == .app)
+        #expect(PortCategory.classify(isSystemProcess: false, executablePath: "/Applications/Foo.APP/Contents/MacOS/Foo", managedServiceID: nil) == .app)
+        #expect(PortCategory.classify(isSystemProcess: false, executablePath: "/Applications/Demo.app/Wrapper/Demo.app/Demo", managedServiceID: nil) == .app)
+        #expect(PortCategory.classify(isSystemProcess: false, executablePath: "/Applications/wechatwebdevtools.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper", managedServiceID: nil) == .app)
+        #expect(PortCategory.classify(isSystemProcess: false, executablePath: "/Applications/Xcode.app/Contents/Developer/usr/bin/python3", managedServiceID: nil) == .dev)
+        #expect(PortCategory.classify(isSystemProcess: false, executablePath: "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app/Contents/MacOS/Simulator", managedServiceID: nil) == .app)
+        #expect(PortCategory.classify(isSystemProcess: false, executablePath: "/opt/homebrew/bin/node", managedServiceID: nil) == .dev)
+        #expect(PortCategory.classify(isSystemProcess: false, executablePath: "/Applications/Foo.app/Contents/MacOS/Foo", managedServiceID: "svc-1") == .managed)
+
+        let devPort = ListeningPort(
+            pid: 7001,
+            port: 3001,
+            bindAddresses: ["*"],
+            families: ["IPv4"],
+            isLoopback: false,
+            isSystemProcess: false,
+            processName: "node",
+            executablePath: "/opt/homebrew/bin/node",
+            workingDirectory: "/Users/test/app",
+            openURL: "http://127.0.0.1:3001",
+            startTimeSec: 1_700_000_001,
+            startTimeUsec: 222
+        )
+        #expect(devPort.category == .dev)
+        let encoded = try JSONEncoder().encode(devPort)
+        let rawObj = try #require(try JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        #expect(rawObj["category"] as? String == "dev")
+
+        // 载荷篡改 category 时解码仍以真实字段派生为准。
+        var forgedObj = rawObj
+        forgedObj["category"] = "system"
+        let forgedData = try JSONSerialization.data(withJSONObject: forgedObj)
+        let decoded = try JSONDecoder().decode(ListeningPort.self, from: forgedData)
+        #expect(decoded.category == .dev)
+
+        // annotatePorts 回填 managedServiceID 后，派生分类与 JSON 编码应同步切为 managed。
+        let service = ManagedService(
+            id: "svc-dev",
+            projectName: "app",
+            projectPath: "/Users/test/app",
+            script: "dev",
+            packageManager: .pnpm,
+            pid: 7001,
+            pgid: 7001,
+            startTimeSec: 1_700_000_001,
+            startTimeUsec: 222,
+            startedBy: .user,
+            startedAt: 1_000,
+            ports: [devPort],
+            logPath: "/tmp/svc-dev.log"
+        )
+        let annotated = try #require(PortServiceAssociation.annotatePorts([devPort], with: [service]).first)
+        #expect(annotated.category == .managed)
+        let annotatedJSON = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(annotated)) as? [String: Any])
+        #expect(annotatedJSON["category"] as? String == "managed")
     }
 }

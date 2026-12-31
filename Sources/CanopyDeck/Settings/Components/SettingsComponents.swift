@@ -65,3 +65,73 @@ struct AssistantNoteBanner: View {
             )
     }
 }
+
+/// 自然有机风胶囊切换条：对齐菜单栏 Popover 标签与工作台筛选芯片视觉语言。
+struct SettingsCapsuleTabs<Option: Identifiable & Hashable>: View {
+    let options: [Option]
+    @Binding var selection: Option
+    let title: (Option) -> String
+    var systemImage: ((Option) -> String?)? = nil
+    var trackFill: Color = FluidTheme.Surface.switchWell
+
+    var body: some View {
+        HStack(spacing: FluidTheme.Panel.KEYCAP_SPACING) {
+            ForEach(options) { option in
+                SettingsCapsuleTabButton(
+                    title: title(option),
+                    systemImage: systemImage?(option),
+                    selected: selection == option
+                ) {
+                    selection = option
+                }
+            }
+        }
+        .padding(3)
+        .background(Capsule().fill(trackFill))
+        .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+private struct SettingsCapsuleTabButton: View {
+    let title: String
+    let systemImage: String?
+    let selected: Bool
+    let action: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: FluidTheme.Chrome.WING_COMPACT_STATUS_SPACING) {
+                if let systemImage, !systemImage.isEmpty {
+                    Image(systemName: systemImage)
+                        .font(.system(size: FluidTheme.Panel.ROW_HINT_FONT_SIZE, weight: .semibold))
+                }
+                ZStack {
+                    // 以 semibold 隐藏占位固定宽度，防止选中态切字重时引起水平抖动。
+                    Text(title)
+                        .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: .semibold))
+                        .lineLimit(1)
+                        .hidden()
+                    Text(title)
+                        .font(.system(size: FluidTheme.Panel.ROW_VALUE_FONT_SIZE, weight: selected ? .semibold : .regular))
+                        .lineLimit(1)
+                }
+            }
+            .foregroundStyle(selected || isHovering ? FluidTheme.Ink.primary : FluidTheme.Ink.secondary)
+            .padding(.horizontal, FluidTheme.Panel.ACTION_HORIZONTAL_PADDING + 2)
+            .padding(.vertical, FluidTheme.Panel.INPUT_VERTICAL_PADDING)
+            .background {
+                if selected {
+                    Capsule().fill(FluidTheme.Surface.sageTint)
+                } else if isHovering {
+                    Capsule().fill(FluidTheme.Surface.action)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .buttonStyle(PressButtonStyle())
+        .onHover { isHovering = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}

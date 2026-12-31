@@ -21,6 +21,8 @@ public struct StatusContribution: Identifiable, Equatable, Sendable {
     public var text: String
     /// 外壳紧凑位置和菜单栏图标旁边的短指标。空字符串表示该处不写文字。
     public var indicator: String
+    /// 菜单栏「图标 + 指标」模式下置于指标前的语义短前缀；空串表示不显示前缀。
+    public var indicatorLabel: String
     public var systemImage: String
     public var level: StatusLevel
     public var readings: [(label: String, value: String)]
@@ -42,6 +44,7 @@ public struct StatusContribution: Identifiable, Equatable, Sendable {
         readings: [(label: String, value: String)] = [],
         samples: [Double] = [],
         indicator: String = "",
+        indicatorLabel: String = "",
         figures: [StatusFigure] = [],
         alertOnly: Bool = false,
         detail: String = "",
@@ -51,6 +54,7 @@ public struct StatusContribution: Identifiable, Equatable, Sendable {
         self.ownerID = ownerID
         self.text = text
         self.indicator = indicator
+        self.indicatorLabel = indicatorLabel
         self.systemImage = systemImage
         self.level = level
         self.readings = readings
@@ -65,6 +69,7 @@ public struct StatusContribution: Identifiable, Equatable, Sendable {
         lhs.id == rhs.id
             && lhs.text == rhs.text
             && lhs.indicator == rhs.indicator
+            && lhs.indicatorLabel == rhs.indicatorLabel
             && lhs.level == rhs.level
             && lhs.alertOnly == rhs.alertOnly
             && lhs.detail == rhs.detail
@@ -368,17 +373,23 @@ public struct CommandRunResult: Equatable, Sendable {
     public var isFailure: Bool
     public var serviceEnsure: ServiceEnsureResult?
     public var serviceLogs: ServiceLogTail?
+    public var clipboardItems: [ClipboardItemSummary]?
+    public var clipboardItem: ClipboardItemDetail?
 
     public init(
         message: String,
         isFailure: Bool,
         serviceEnsure: ServiceEnsureResult? = nil,
-        serviceLogs: ServiceLogTail? = nil
+        serviceLogs: ServiceLogTail? = nil,
+        clipboardItems: [ClipboardItemSummary]? = nil,
+        clipboardItem: ClipboardItemDetail? = nil
     ) {
         self.message = message
         self.isFailure = isFailure
         self.serviceEnsure = serviceEnsure
         self.serviceLogs = serviceLogs
+        self.clipboardItems = clipboardItems
+        self.clipboardItem = clipboardItem
     }
 }
 

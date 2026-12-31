@@ -17,9 +17,11 @@ enum PortsToolMain {
     /// 发送信号后等待内核回收套接字与行内提示展示后再重扫的延时（秒）。
     static let POST_STOP_RESCAN_DELAY: TimeInterval = 0.35
 
-    static let categoryLocal = ProcessLocalization.string("本地", bundle: .module)
-    static let categoryExposed = ProcessLocalization.string("外露", bundle: .module)
+    static let categoryManaged = ProcessLocalization.string("受管", bundle: .module)
+    static let categoryDev = ProcessLocalization.string("开发", bundle: .module)
+    static let categoryApp = ProcessLocalization.string("应用", bundle: .module)
     static let categorySystem = ProcessLocalization.string("系统", bundle: .module)
+    static let lanBadge = ProcessLocalization.string("局域网", bundle: .module)
 
     static func main() {
         let peer = ToolPeer.stdio()
@@ -63,7 +65,7 @@ enum PortsToolMain {
                     title: ProcessLocalization.string("端口", bundle: .module),
                     systemImage: "network",
                     searchable: true,
-                    categories: [categoryLocal, categoryExposed, categorySystem],
+                    categories: [categoryManaged, categoryDev, categoryApp, categorySystem],
                     deleteCommandID: stopCommandID,
                     toolbarCommandID: refreshCommandID,
                     openCommandID: openCommandID,
@@ -312,17 +314,25 @@ enum PortsToolMain {
     private static func listItem(_ entry: ListeningPort) -> ToolListItem {
         let bindText = entry.bindAddresses.joined(separator: ",")
         let shortCwd = compactDirectory(entry.workingDirectory)
-        var parts = ["PID \(entry.pid)", bindText]
+        var parts = ["PID \(entry.pid)"]
+        if !entry.isLoopback {
+            parts.append("\(lanBadge) \(bindText)")
+        } else {
+            parts.append(bindText)
+        }
         if !shortCwd.isEmpty {
             parts.append(shortCwd)
         }
         let category: String
-        if entry.isSystemProcess {
+        switch entry.category {
+        case .managed:
+            category = categoryManaged
+        case .dev:
+            category = categoryDev
+        case .app:
+            category = categoryApp
+        case .system:
             category = categorySystem
-        } else if entry.isLoopback {
-            category = categoryLocal
-        } else {
-            category = categoryExposed
         }
         return ToolListItem(
             id: entry.id,
