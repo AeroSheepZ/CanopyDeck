@@ -1,0 +1,21 @@
+<?xml version="1.0" standalone="yes"?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>CanopyDeck</title>
+        <item>
+            <title>0.8.0</title>
+            <pubDate>Thu, 31 Dec 2026 18:35:44 +0800</pubDate>
+            <link>https://github.com/AeroSheepZ/CanopyDeck/releases/tag/v0.8.0</link>
+            <sparkle:version>153</sparkle:version>
+            <sparkle:shortVersionString>0.8.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[- 设置窗口重构与菜单栏指标升级：拆分出独立的「快捷键」设置页，将终端、编辑器与剪贴板保留时长等工具偏好统一收敛至「通用」页；默认终端和编辑器改为按本机已安装应用动态探测并支持自选其他应用；菜单栏新增「仅图标 / 图标 + 指标 / 仅指标」三种展示模式，在「图标 + 指标」模式下为运行中开发服务附带短前缀（「服务 N」/「SVC N」）并与数值基线对齐；「助手」页精简为「集成 / 权限」双分段，支持一键软链 CLI 及复制 MCP 与 Skill 路径，方便接入 Magpie 等统一管理工具。
+- 端口分类重构：端口列表按「受管 / 开发 / 应用 / 系统」自动归类筛选，CLI 与 MCP 同步返回对应分类，排查和清理占用端口更直观。
+- 本地助手控制面升级至 v8：canopy CLI 与 CanopyMCP 新增剪贴板检索、读取原文、固定、删除、写回，以及暂存架列表、添加、移除与清空能力；剪贴板控制面与清空暂存架默认关闭，需在「设置 → 助手 → 权限」中显式开启。
+- 菜单栏防误触与稳定性改进：移除菜单栏下拉面板顶栏的退出按钮，仅保留一键「设置…」入口（退出统一走右键菜单或 Cmd+Q）；修复系统语言模式下的跨进程多语言回退、受管服务残留日志清理、自定义应用路径校验与快捷键录入冲突等问题。
+]]></description>
+            <enclosure url="https://github.com/AeroSheepZ/CanopyDeck/releases/download/v0.8.0/CanopyDeck-macos.zip" length="9420506" type="application/octet-stream" sparkle:edSignature="pBmz7Y2iMfP+Y6Om+dEirgRF/4bt5zW01TlmXO82BpzxosuElnvy+6H06VAMFOHR5vqQlRZONqeNkbrIvSXNDw=="/>
+        </item>
+    </channel>
+</rss>
