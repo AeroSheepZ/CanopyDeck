@@ -9,7 +9,7 @@ APP_NAME="CanopyDeck"
 BUNDLE_ID="com.canopydeck.app"
 REPO_SLUG="AeroSheepZ/CanopyDeck"
 SPARKLE_PUBLIC_KEY="3qvUG0ix9E6Y8r66/QworuzK005cn8eem5hEDsU0soY="
-SPARKLE_FEED_URL="https://github.com/${REPO_SLUG}/releases/latest/download/appcast.xml"
+SPARKLE_FEED_URL="https://aerosheepz.github.io/CanopyDeck/appcast.xml"
 MIN_MACOS="14.0"
 
 # 若 xcrun 默认 SDK 不可用（例如指向缺失或损坏的 CommandLineTools SDK），回退至 Xcode 内 MacOSX.sdk。
@@ -429,11 +429,10 @@ if [[ -n "${APPLE_API_KEY_PATH:-}" && -n "${APPLE_API_KEY_ID:-}" && -n "${APPLE_
     NOTARIZED=1
 fi
 
-echo "==> 5. 生成标准发布产物（ZIP / 拖拽 DMG / SHA256SUMS.txt）..."
+echo "==> 5. 生成标准发布产物（ZIP / 拖拽 DMG）..."
 ZIP_PATH="${BUILD_DIR}/${APP_NAME}-macos.zip"
 DMG_PATH="${BUILD_DIR}/${APP_NAME}.dmg"
-SUMS_PATH="${BUILD_DIR}/SHA256SUMS.txt"
-rm -f "${ZIP_PATH}" "${DMG_PATH}" "${SUMS_PATH}"
+rm -f "${ZIP_PATH}" "${DMG_PATH}"
 
 ditto -c -k --keepParent --norsrc --noextattr "${APP_BUNDLE}" "${ZIP_PATH}"
 
@@ -453,8 +452,6 @@ if [[ "${NOTARIZED}" -eq 1 ]]; then
     xcrun stapler staple "${DMG_PATH}"
 fi
 
-(cd "${BUILD_DIR}" && shasum -a 256 "${APP_NAME}-macos.zip" "${APP_NAME}.dmg" > "$(basename "${SUMS_PATH}")")
-
 if [[ "${KEEP_APP:-0}" != "1" ]]; then
     python3 -c 'import shutil, sys; shutil.rmtree(sys.argv[1], ignore_errors=True)' "${APP_BUNDLE}"
 fi
@@ -462,4 +459,3 @@ fi
 echo "==> 完成："
 echo "    zip:  ${ZIP_PATH}"
 echo "    dmg:  ${DMG_PATH}"
-echo "    sums: ${SUMS_PATH}"

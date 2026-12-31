@@ -25,8 +25,8 @@ CanopyDeck 常驻菜单栏：
 
 ## 安装与更新
 
-从 [GitHub Releases](https://github.com/AeroSheepZ/CanopyDeck/releases/latest) 下载 `CanopyDeck.dmg`，打开后将 `CanopyDeck.app` 拖入「应用程序」文件夹即可；可通过 `SHA256SUMS.txt` 校验下载文件完整性。
+从 [GitHub Releases](https://github.com/AeroSheepZ/CanopyDeck/releases/latest) 下载 `CanopyDeck.dmg`，打开后将 `CanopyDeck.app` 拖入「应用程序」文件夹即可；可在 Release 资产条目直接查看 GitHub 原生 SHA-256 摘要。
 
 若版本未经过 Apple Developer ID 公证，首次打开被系统拦截时，请到「系统设置 → 隐私与安全性」里选择仍要打开。
 
-内置 [Sparkle 2](https://sparkle-project.org/) 更新（EdDSA 验签与 `appcast.xml`）：正式包可在右键菜单或设置窗「系统」页手动检查更新并开关自动检查，含合法 Sparkle 配置的开发包仅开放手动检查。从源码构建与发版流程见 [AGENTS.md](AGENTS.md)。
+内置 [Sparkle 2](https://sparkle-project.org/) 更新（EdDSA 验签，更新清单 `appcast.xml` 托管于 GitHub Pages）：正式包可在右键菜单或设置窗「系统」页手动检查更新并开关自动检查，含合法 Sparkle 配置的开发包仅开放手动检查。从源码构建与发版流程见 [AGENTS.md](AGENTS.md)。

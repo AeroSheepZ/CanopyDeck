@@ -74,7 +74,7 @@ jobs:
           echo "${API_KEY_P8}" > "${API_KEY_PATH}"
           echo "APPLE_API_KEY_PATH=${API_KEY_PATH}" >> "${GITHUB_ENV}"
 
-      - name: 打包正式版（ZIP / DMG / SHA256SUMS）
+      - name: 打包正式版（ZIP / DMG）
         env:
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
@@ -88,6 +88,7 @@ jobs:
             echo "错误：缺少仓库 Secret SPARKLE_ED25519_KEY，无法生成 Sparkle appcast.xml" >&2
             exit 1
           fi
+          APP_VERSION="${RELEASE_TAG#v}"
           FEED_DIR="${RUNNER_TEMP}/sparkle-feed"
           mkdir -p "${FEED_DIR}"
           cp build/CanopyDeck-macos.zip "${FEED_DIR}/CanopyDeck-macos.zip"
@@ -100,6 +101,11 @@ jobs:
             -o "${FEED_DIR}/appcast.xml" \
             "${FEED_DIR}"
           cp "${FEED_DIR}/appcast.xml" build/appcast.xml
+          if ! grep -q "<sparkle:shortVersionString>${APP_VERSION}</sparkle:shortVersionString>" build/appcast.xml || \
+             ! grep -q 'sparkle:edSignature=' build/appcast.xml; then
+            echo "错误：生成的 build/appcast.xml 缺少预期版本号或 Ed25519 签名" >&2
+            exit 1
+          fi
 
       - name: 发布 GitHub Release
         env:
@@ -111,15 +117,14 @@ jobs:
             gh release upload "${RELEASE_TAG}" \
               build/CanopyDeck.dmg \
               build/CanopyDeck-macos.zip \
-              build/appcast.xml \
-              build/SHA256SUMS.txt \
               --clobber
           else
             gh release create "${RELEASE_TAG}" \
               build/CanopyDeck.dmg \
               build/CanopyDeck-macos.zip \
-              build/appcast.xml \
-              build/SHA256SUMS.txt \
               --title "${RELEASE_TAG}" \
               --notes-file "${NOTES_FILE}"
           fi
+
+      - name: 发布 appcast.xml 到 GitHub Pages
+        run: bash .github/scripts/publish-appcast.sh build/appcast.xml "${RELEASE_TAG}"

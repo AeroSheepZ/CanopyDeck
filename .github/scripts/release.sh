@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# CanopyDeck 本地一键发版脚本：测试 -> 打包 -> 签名 appcast.xml -> 推送标签 -> 发布 GitHub Release。
+# CanopyDeck 本地一键发版脚本：测试 -> 打包 -> 签名 appcast.xml -> 推送标签 -> 发布 GitHub Release（仅 DMG/ZIP）-> 推送 gh-pages appcast.xml。
 # 用法：
 #   bash .github/scripts/release.sh vX.Y.Z [--dry-run]
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -145,12 +145,12 @@ fi
 echo "==> appcast.xml 校验通过：build/appcast.xml"
 
 if [[ "${DRY_RUN}" -eq 1 ]]; then
-    echo "==> dry-run 完成（未推送标签，未发布 GitHub Release）："
-    ls -lh build/CanopyDeck.dmg build/CanopyDeck-macos.zip build/appcast.xml build/SHA256SUMS.txt
+    echo "==> dry-run 完成（未推送标签，未发布 GitHub Release，未更新 gh-pages）："
+    ls -lh build/CanopyDeck.dmg build/CanopyDeck-macos.zip build/appcast.xml
     exit 0
 fi
 
-# 4. 推送并发布 GitHub Release
+# 4. 推送并发布 GitHub Release（先上线安装包，再发布更新源，避免下载 404）
 echo "==> 4. 推送 main 与标签 ${RELEASE_TAG}..."
 git push origin main "${RELEASE_TAG}"
 
@@ -162,19 +162,21 @@ if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
     gh release upload "${RELEASE_TAG}" \
         build/CanopyDeck.dmg \
         build/CanopyDeck-macos.zip \
-        build/appcast.xml \
-        build/SHA256SUMS.txt \
         --clobber
 else
     gh release create "${RELEASE_TAG}" \
         build/CanopyDeck.dmg \
         build/CanopyDeck-macos.zip \
-        build/appcast.xml \
-        build/SHA256SUMS.txt \
         --title "${RELEASE_TAG}" \
         --notes-file "${NOTES_FILE}"
 fi
 
-echo "==> 6. 回读校验 Release..."
+echo "==> 6. 发布 appcast.xml 到 gh-pages..."
+bash .github/scripts/publish-appcast.sh build/appcast.xml "${RELEASE_TAG}"
+
+FEED_URL="$(awk -F'"' '/^SPARKLE_FEED_URL=/{print $2; exit}' .github/scripts/package.sh)"
+echo "==> 7. 回读校验 Release 与 gh-pages..."
 gh release view "${RELEASE_TAG}" --json tagName,url,assets
+git ls-remote --heads origin refs/heads/gh-pages
+echo "==> 更新源 URL：${FEED_URL}"
 echo "==> 发版完成：${RELEASE_TAG}"
